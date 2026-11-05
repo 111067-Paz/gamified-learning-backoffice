@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -33,8 +35,10 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -64,7 +68,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportCsvIntegrationTest {
 
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
-    private static final String ADMIN = "usr-admin-s3-23";
+    private static final String RUN_PATH = "/api/backoffice/reports/run";
+    private static final String ADMIN = "da6f628f-8c33-5995-8464-1ab69615cbef";
     private static final String ADMIN_ROLES = "ADMIN";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
 
@@ -79,7 +84,12 @@ class ReportExportCsvIntegrationTest {
             + "Desafíos aprobados,Desafíos desaprobados,Vidas agotadas,Nivel de riesgo,Última actividad";
     private static final String RISK_HEADER = "Alumno,Curso,Nivel de riesgo,Intentos,Intentos aprobados,"
             + "Intentos desaprobados,Desafíos aprobados,Desafíos desaprobados,Vidas agotadas,Última actividad";
-    private static final String METRIC_HEADER = "Métrica,Curso,Valor,Generado el";
+    private static final String RISK_METRIC_HEADER = "Nivel de riesgo,Distribución de riesgo (alumnos),Período";
+    private static final String RISK_COURSE_METRIC_HEADER =
+            "Nivel de riesgo,Curso,Distribución de riesgo (alumnos),Período";
+    private static final String PERIOD_CELL = "01/10/2026 – 28/10/2026";
+    private static final Map<String, String> RISK_LABELS =
+            Map.of("RED", "Riesgo alto", "YELLOW", "Riesgo medio", "GREEN", "Riesgo bajo");
     private static final String AUDIT_HEADER = "Clave,Versión,Valor,Motivo,Modificado por,Fecha";
 
     /** Real PostgreSQL, same image as the project compose. */
@@ -121,6 +131,9 @@ class ReportExportCsvIntegrationTest {
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         clean();
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", courseId,
+                TestOrganizations.ORGANIZATION_ID);
         insertStudent(redStudent, "RED");
         insertStudent(yellowStudent, "YELLOW");
         insertStudent(greenStudent, "GREEN");
@@ -135,7 +148,11 @@ class ReportExportCsvIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
-        jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE reason LIKE ?",
+        jdbcTemplate.update("DELETE FROM reporting.survey_nps_summary");
+        jdbcTemplate.update("DELETE FROM reporting.survey_summary");
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter "
+                + "WHERE organization_id = ? AND param_key = 'PAR-18'", TestOrganizations.ORGANIZATION_ID);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
                 HISTORY_MARKER + "%");
     }
 
@@ -207,16 +224,24 @@ class ReportExportCsvIntegrationTest {
     }
 
     @Test
-    @DisplayName("A course without students exports the header row alone, not an error")
-    void cohortExport_courseWithoutStudents_hasOnlyTheHeader() throws Exception {
+    @DisplayName("A course without students is refused with BACKOFFICE_EXPORT_NO_DATA in every format, and no job is created")
+    void cohortExport_courseWithoutStudents_isRefusedWithNoDataForEveryFormat() throws Exception {
         // GIVEN a course with no students
         String emptyCourse = UUID.randomUUID().toString();
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                emptyCourse, TestOrganizations.ORGANIZATION_ID);
 
-        // WHEN it is exported
-        MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", emptyCourse);
+        // WHEN it is exported as CSV, PDF and XLSX
+        for (String format : List.of("CSV", "PDF", "XLSX")) {
+            String body = "{\"export_type\":\"COHORT_SUMMARY\",\"format\":\"" + format + "\",\"course_id\":\""
+                    + emptyCourse + "\"}";
 
-        // THEN the file has the header and nothing else
-        assertThat(linesOf(download)).containsExactly(STUDENT_HEADER);
+            // THEN the request is refused before a job exists, with the code the front words
+            mockMvc.perform(as(exportRequest(body)))
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_NO_DATA"));
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reporting.export_job", Integer.class)).isZero();
     }
 
     // ------------------------------------------------------------------
@@ -224,21 +249,172 @@ class ReportExportCsvIntegrationTest {
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("The platform metrics export names the scope in words, with or without a course")
-    void metricsExport_namesTheScopeInWords() throws Exception {
-        // GIVEN no course
-        // WHEN the metrics are exported for the whole platform
-        MockHttpServletResponse platform = exportAndDownload("DYNAMIC_METRICS", null);
-        // WHEN they are exported for a course
-        MockHttpServletResponse course = exportAndDownload("DYNAMIC_METRICS", courseId);
+    @DisplayName("A dynamic export of a course has the rows of the engine: a row per risk level, urgent first")
+    void dynamicExport_course_hasTheRowsOfTheEngine() throws Exception {
+        // GIVEN a course with one student of each risk level
+        // WHEN the risk distribution is exported as a dynamic report of that course
+        MockHttpServletResponse download = exportBodyAndDownload(
+                dynamicExportBody(courseId, "\"RISK_DISTRIBUTION\"", "\"RISK_LEVEL\""));
 
-        // THEN the scope is "Todos los cursos" for the platform and a neutral label for the course
-        assertThat(linesOf(platform).get(0)).isEqualTo(METRIC_HEADER);
-        assertThat(linesOf(platform).get(1)).contains("Todos los cursos");
-        assertThat(linesOf(course).get(1)).contains("Curso sin nombre");
-        // THEN neither file has a UUID
-        assertThat(textOf(platform)).doesNotContainPattern(UUID_SHAPE.pattern());
-        assertThat(textOf(course)).doesNotContainPattern(UUID_SHAPE.pattern());
+        // THEN the file has the readable header, a row per level and the period, and no UUID
+        assertThat(linesOf(download)).containsExactly(RISK_METRIC_HEADER,
+                "Riesgo alto,1," + PERIOD_CELL, "Riesgo medio,1," + PERIOD_CELL, "Riesgo bajo,1," + PERIOD_CELL);
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("A dynamic export has the same rows as POST /reports/run for the same definition")
+    void dynamicExport_sameDefinitionAsRun_hasTheSameRows() throws Exception {
+        // GIVEN one definition
+        String config = configJson(courseId, "\"RISK_DISTRIBUTION\"", "\"RISK_LEVEL\"");
+
+        // WHEN it is run as a report and exported
+        MvcResult run = mockMvc.perform(as(post(RUN_PATH).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"config\":" + config + "}")))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpServletResponse download = exportBodyAndDownload(
+                "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":" + config + "}");
+
+        // THEN every row of the run is a row of the file, in the same order (the last cell is the period)
+        JsonNode rows = objectMapper.readTree(run.getResponse().getContentAsString()).get("rows");
+        List<String> expected = new ArrayList<>();
+        for (JsonNode row : rows) {
+            expected.add(RISK_LABELS.get(row.get("dimensions").get("RISK_LEVEL").asText()) + ","
+                    + row.get("values").get("RISK_DISTRIBUTION").asText());
+        }
+        List<String> lines = linesOf(download);
+        List<String> exported = lines.subList(1, lines.size()).stream()
+                .map(line -> line.substring(0, line.lastIndexOf(',')))
+                .toList();
+        assertThat(expected).hasSize(3);
+        assertThat(exported).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    @DisplayName("A dynamic export without a course covers the whole platform")
+    void dynamicExport_platform_coversEveryCourse() throws Exception {
+        // GIVEN the students of one course in the platform
+        // WHEN an ADMIN exports a dynamic report with no course
+        MockHttpServletResponse download = exportBodyAndDownload(
+                dynamicExportBody(null, "\"RISK_DISTRIBUTION\"", "\"RISK_LEVEL\""));
+
+        // THEN the file counts the students of the platform
+        assertThat(linesOf(download)).containsExactly(RISK_METRIC_HEADER,
+                "Riesgo alto,1," + PERIOD_CELL, "Riesgo medio,1," + PERIOD_CELL, "Riesgo bajo,1," + PERIOD_CELL);
+    }
+
+    @Test
+    @DisplayName("A dynamic export grouped by course names the course in words, never by its identifier")
+    void dynamicExport_groupedByCourse_hasNoUuid() throws Exception {
+        // GIVEN a course identified by UUID and the resolver the application runs with, which knows no names
+        // WHEN the report is grouped by risk level and course
+        MockHttpServletResponse download = exportBodyAndDownload(
+                dynamicExportBody(courseId, "\"RISK_DISTRIBUTION\"", "\"RISK_LEVEL\",\"COURSE\""));
+
+        // THEN the course has a neutral label and no UUID reaches the file
+        assertThat(linesOf(download)).containsExactly(RISK_COURSE_METRIC_HEADER,
+                "Riesgo alto,Curso sin nombre,1," + PERIOD_CELL,
+                "Riesgo medio,Curso sin nombre,1," + PERIOD_CELL,
+                "Riesgo bajo,Curso sin nombre,1," + PERIOD_CELL);
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("A dynamic export of survey metrics has the closed survey, with PAR-18 read before the worker scope")
+    void dynamicExport_surveyMetrics_hasTheValuesOfTheClosedSurvey() throws Exception {
+        // GIVEN a closed survey of the course: 8 answers, 6 of them 4 or 5 stars, 2 abstentions, 10 people
+        insertSurvey(new int[] {0, 1, 1, 3, 3}, 2, 10, true);
+
+        // WHEN it is exported by the worker, which reads under the RLS role and cannot read PAR-18 there
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\",\"SURVEY_ABSTENTIONS\"", "\"COURSE\""));
+
+        // THEN the file has the same values as the survey, with the course named in words
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Abstenciones de encuesta,Período",
+                "Curso sin nombre,75.0,8,2," + PERIOD_CELL);
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("A dynamic export of a survey below PAR-18 has empty cells, never the small count")
+    void dynamicExport_surveyBelowTheMinimum_hasEmptyCells() throws Exception {
+        // GIVEN a closed survey that only 3 people answered (PAR-18 is 5 in the seed)
+        insertSurvey(new int[] {0, 0, 0, 1, 2}, 0, 3, true);
+
+        // WHEN
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\"", "\"COURSE\""));
+
+        // THEN
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
+                "Curso sin nombre,,," + PERIOD_CELL);
+    }
+
+    @Test
+    @DisplayName("A dynamic export uses the PAR-18 of the organization, as the screen does, not the platform one")
+    void dynamicExport_surveyBelowTheMinimumOfTheOrganization_hasEmptyCells() throws Exception {
+        // GIVEN an organization that asks for 10 people (the platform default is 5) and a survey of 6
+        insertMinimumOverride(10);
+        insertSurvey(new int[] {0, 0, 1, 2, 3}, 0, 6, true);
+
+        // WHEN the worker, which has no request to say the organization, reads PAR-18
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\"", "\"COURSE\""));
+
+        // THEN the cells are empty: with the platform default the file would show what the screen hides
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
+                "Curso sin nombre,,," + PERIOD_CELL);
+    }
+
+    @Test
+    @DisplayName("A dynamic export shows a small survey when the PAR-18 of the organization is lower")
+    void dynamicExport_surveyAboveTheMinimumOfTheOrganization_hasTheValues() throws Exception {
+        // GIVEN an organization that asks for 3 people (the platform default is 5) and a survey of 4
+        insertMinimumOverride(3);
+        insertSurvey(new int[] {0, 0, 0, 1, 2}, 0, 4, true);
+
+        // WHEN
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\"", "\"COURSE\""));
+
+        // THEN the file follows the organization in both directions
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
+                "Curso sin nombre,100.0,3," + PERIOD_CELL);
+    }
+
+    @Test
+    @DisplayName("A dynamic export without a definition is refused with 400 and saves nothing")
+    void dynamicExport_withoutDefinition_answers400AndSavesNothing() throws Exception {
+        // GIVEN no config and no template
+        // WHEN an ADMIN asks for it
+        mockMvc.perform(as(exportRequest("{\"export_type\":\"DYNAMIC_METRICS\"}")))
+                // THEN it is refused when asked for, not by a failed job
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_REPORT_SOURCE_AMBIGUOUS"));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.export_job", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("A dynamic export with a period shorter than the minimum is refused with 422 and saves nothing")
+    void dynamicExport_periodTooShort_answers422AndSavesNothing() throws Exception {
+        // GIVEN a period of three days
+        String body = "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":{\"course_id\":\"" + courseId
+                + "\",\"metrics\":[\"RISK_DISTRIBUTION\"],\"group_by\":[\"RISK_LEVEL\"],"
+                + "\"from\":\"2026-10-20\",\"to\":\"2026-10-22\"}}";
+
+        // WHEN an ADMIN asks for it
+        mockMvc.perform(as(exportRequest(body)))
+                // THEN the limits of the report apply when the export is asked for
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_REPORT_PERIOD_INVALID"));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.export_job", Integer.class))
+                .isZero();
     }
 
     @Test
@@ -264,7 +440,7 @@ class ReportExportCsvIntegrationTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"COHORT_SUMMARY", "TEACHER_PANEL", "STUDENTS_AT_RISK", "DYNAMIC_METRICS"})
+    @ValueSource(strings = {"COHORT_SUMMARY", "TEACHER_PANEL", "STUDENTS_AT_RISK"})
     @DisplayName("Every course export type answers a CSV that starts with the byte order mark and has no UUID")
     void everyCourseExportType_hasNoUuid(String exportType) throws Exception {
         // GIVEN the students of the course
@@ -314,6 +490,22 @@ class ReportExportCsvIntegrationTest {
         String body = course == null
                 ? "{\"export_type\":\"" + exportType + "\"}"
                 : "{\"export_type\":\"" + exportType + "\",\"course_id\":\"" + course + "\"}";
+        return exportBodyAndDownload(body);
+    }
+
+    /** The definition of a dynamic report for the period 01/10/2026 to 28/10/2026; no course means the platform. */
+    private static String configJson(String course, String metrics, String groupBy) {
+        String courseField = course == null ? "" : "\"course_id\":\"" + course + "\",";
+        return "{" + courseField + "\"metrics\":[" + metrics + "],\"group_by\":[" + groupBy + "],"
+                + "\"from\":\"2026-10-01\",\"to\":\"2026-10-28\"}";
+    }
+
+    private static String dynamicExportBody(String course, String metrics, String groupBy) {
+        return "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":" + configJson(course, metrics, groupBy) + "}";
+    }
+
+    /** Requests the export of a whole body as an ADMIN, waits for the worker and downloads the file. */
+    private MockHttpServletResponse exportBodyAndDownload(String body) throws Exception {
         MvcResult requested = mockMvc.perform(as(exportRequest(body)))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("PENDING"))
@@ -329,23 +521,42 @@ class ReportExportCsvIntegrationTest {
                 .andReturn().getResponse();
     }
 
+    /** A closed or open survey summary of the course of the test. */
+    private void insertSurvey(int[] stars, int abstentions, int submissions, boolean closed) {
+        jdbcTemplate.update("INSERT INTO reporting.survey_summary (course_id, dimension, organization_id, one_star, "
+                        + "two_stars, three_stars, four_stars, five_stars, abstentions, survey_closed, "
+                        + "eligible_students, submissions) "
+                        + "VALUES (?, 'COURSE', '11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                courseId, stars[0], stars[1], stars[2], stars[3], stars[4], abstentions, closed,
+                submissions + 2, submissions);
+    }
+
+    /** PAR-18 of the organization of the test, as its override of the platform default. */
+    private void insertMinimumOverride(int people) {
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter "
+                + "(organization_id, param_key, value, version) VALUES (?, 'PAR-18', CAST(? AS jsonb), 2) "
+                + "ON CONFLICT (organization_id, param_key) DO UPDATE SET value = EXCLUDED.value",
+                TestOrganizations.ORGANIZATION_ID, String.valueOf(people));
+    }
+
     private void insertStudent(String studentId, String riskLevel) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?)",
                 courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 4, 3, 1, ?)",
+                + "(organization_id, course_id, student_id, attempts, passed, failed, risk_level) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 4, 3, 1, ?)",
                 courseId, studentId, riskLevel);
     }
 
     private void insertHistory(String key, int version, String jsonValue, String reason, String updatedBy) {
-        jdbcTemplate.update("INSERT INTO administration.global_parameter_history "
-                + "(param_key, value, version, reason, updated_by) VALUES (?, CAST(? AS jsonb), ?, ?, ?)",
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                + "(organization_id, param_key, value, version, reason, updated_by) VALUES ('11111111-1111-4111-8111-111111111111', ?, CAST(? AS jsonb), ?, ?, ?)",
                 key, jsonValue, version, reason, updatedBy);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", ADMIN_ROLES);
     }
 

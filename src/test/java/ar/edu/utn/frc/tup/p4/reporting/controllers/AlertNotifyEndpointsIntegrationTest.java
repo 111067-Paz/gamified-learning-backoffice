@@ -1,8 +1,14 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.AlertBreachTracker;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
@@ -10,13 +16,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -32,6 +45,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -43,6 +57,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
@@ -56,6 +71,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -75,8 +91,8 @@ class AlertNotifyEndpointsIntegrationTest {
 
     private static final String COURSE = "CURS-NOTIFY-1";
     private static final String OTHER_COURSE = "CURS-NOTIFY-2";
-    private static final String ADMIN_ID = "usr-admin-notify";
-    private static final String PROFESSOR_ID = "usr-prof-notify";
+    private static final String ADMIN_ID = "67457ebe-3edf-5e1e-8f49-2ad7d546374b";
+    private static final String PROFESSOR_ID = "54f945ea-466b-5105-976f-6a2bdface92e";
     private static final String NOTIFY_URL = "/api/backoffice/reports/alerts/{id}/notify";
     private static final String THRESHOLDS_URL = "/api/backoffice/reports/alert-thresholds";
     private static final String NOTICE_EVENT = "MANUAL_STUDENT_NOTICE_REQUESTED";
@@ -99,17 +115,23 @@ class AlertNotifyEndpointsIntegrationTest {
     private final JdbcTemplate jdbcTemplate;
     private final AlertEvaluatorService alertEvaluatorService;
     private final TransactionTemplate writeTransaction;
+    private final AlertBreachTracker alertBreachTracker;
+    private final AlertThresholdRepository alertThresholdRepository;
 
     private MockMvc mockMvc;
 
     AlertNotifyEndpointsIntegrationTest(final WebApplicationContext webApplicationContext,
                                         final JdbcTemplate jdbcTemplate,
                                         final AlertEvaluatorService alertEvaluatorService,
-                                        final PlatformTransactionManager transactionManager) {
+                                        final PlatformTransactionManager transactionManager,
+                                        final AlertBreachTracker alertBreachTracker,
+                                        final AlertThresholdRepository alertThresholdRepository) {
         this.webApplicationContext = webApplicationContext;
         this.jdbcTemplate = jdbcTemplate;
         this.alertEvaluatorService = alertEvaluatorService;
         this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.alertBreachTracker = alertBreachTracker;
+        this.alertThresholdRepository = alertThresholdRepository;
     }
 
     @DynamicPropertySource
@@ -130,13 +152,17 @@ class AlertNotifyEndpointsIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.alert_threshold");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        jdbcTemplate.update("DELETE FROM reporting.course_organization");
 
+        registerCourse(COURSE);
+        registerCourse(OTHER_COURSE);
         enroll(COURSE, STUDENT_FAILED, 3);
         enroll(COURSE, STUDENT_PASSING, 0);
         enroll(OTHER_COURSE, STUDENT_OUTSIDE, 2);
 
-        when(teacherMembershipPort.isMember(anyString(), anyString())).thenReturn(false);
-        when(teacherMembershipPort.isMember(eq(COURSE), eq(PROFESSOR_ID))).thenReturn(true);
+        when(teacherMembershipPort.isMember(anyString(), anyString(), anyString())).thenReturn(false);
+        when(teacherMembershipPort.isMember(eq(COURSE), eq(PROFESSOR_ID),
+                eq(TestOrganizations.ORGANIZATION_ID.toString()))).thenReturn(true);
     }
 
     @AfterEach
@@ -177,6 +203,13 @@ class AlertNotifyEndpointsIntegrationTest {
         mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
                 .andExpect(status().isOk());
 
+        // The first breach starts the window; a later evaluation must wait for its duration.
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '45 minutes' "
+                + "WHERE threshold_id = ?::uuid", thresholdId);
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+
         // WHEN
         final ResultActions result = mockMvc.perform(asUser(get("/api/backoffice/reports/alerts"), "ADMIN", ADMIN_ID)
                 .param("courseId", COURSE)
@@ -188,6 +221,120 @@ class AlertNotifyEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[0].threshold_id").value(thresholdId))
                 .andExpect(jsonPath("$[0].duration_minutes").value(45))
                 .andExpect(jsonPath("$[0].notified_at").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("H-10: recovery clears the persisted window before another breach")
+    void evaluate_recoveryThenNewBreach_restartsPersistedWindow() throws Exception {
+        // GIVEN
+        mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID).content(thresholdBody(15)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '30 minutes'");
+        jdbcTemplate.update("UPDATE reporting.student_activity_summary SET challenges_failed = 0, "
+                + "challenges_passed = 4 WHERE course_id = ?", COURSE);
+        // WHEN
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        // THEN
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.student_activity_summary SET challenges_failed = 3, "
+                + "challenges_passed = 1 WHERE course_id = ?", COURSE);
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+    }
+
+    @Test
+    @DisplayName("H-10: changing a global duration clears every course window")
+    void updateThreshold_changedDuration_clearsAllCourseWindows() throws Exception {
+        // GIVEN
+        final String globalBody = thresholdBody(15)
+                .replace("\"course_id\": \"" + COURSE + "\"", "\"course_id\": null");
+        final MvcResult created = mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID)
+                        .content(globalBody))
+                .andExpect(status().isCreated()).andReturn();
+        final String thresholdId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        // WHEN
+        mockMvc.perform(asUser(put(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID)
+                        .content(globalBody.replace("\"duration_minutes\": 15", "\"duration_minutes\": 30")))
+                .andExpect(status().isOk());
+        // THEN
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+    }
+
+    @Test
+    @DisplayName("H-10: a platform window (null course) is resumed, measured and cleared")
+    void breachTracker_platformWindow_resumesMeasuresAndClears() {
+        // GIVEN a 30-minute threshold without course
+        final AlertThreshold threshold = alertThresholdRepository.findById(insertThreshold(null, "FAILURE_RATE"))
+                .orElseThrow();
+
+        // WHEN the first breach opens the window, a second one resumes it and a third one finds it elapsed
+        final Boolean first = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        final Boolean resumed = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '30 minutes' "
+                + "WHERE threshold_id = ? AND course_id IS NULL", threshold.getId());
+        final Boolean elapsed = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        final Integer windowsBeforeClear = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.alert_breach WHERE threshold_id = ? AND course_id IS NULL",
+                Integer.class, threshold.getId());
+        writeTransaction.executeWithoutResult(status -> alertBreachTracker.clear(threshold.getId(), null));
+
+        // THEN
+        assertEquals(Boolean.FALSE, first);
+        assertEquals(Boolean.FALSE, resumed);
+        assertEquals(Boolean.TRUE, elapsed);
+        assertEquals(1, windowsBeforeClear);
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.alert_breach WHERE threshold_id = ?", Integer.class, threshold.getId()));
+    }
+
+    @ParameterizedTest(name = "{0}: the stored 45 minutes become {2}")
+    @MethodSource("durationUpdates")
+    @DisplayName("H-10: PUT keeps the duration when the field is absent, clears it on null and applies a value")
+    void updateThreshold_durationFieldPresence_appliesOnlyWhatTheBodyCarries(final String scenario,
+                                                                            final String durationField,
+                                                                            final Integer expected)
+            throws Exception {
+        // GIVEN
+        final MvcResult created = mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID)
+                        .content(thresholdBody(45)))
+                .andExpect(status().isCreated()).andReturn();
+        final String thresholdId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        final String body = "{\"indicator\": \"FAILURE_RATE\", \"course_id\": \"" + COURSE + "\", "
+                + "\"min_value\": 0.00, \"max_value\": 20.00, \"enabled\": true" + durationField + "}";
+
+        // WHEN
+        mockMvc.perform(asUser(put(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID).content(body))
+                .andExpect(status().isOk());
+
+        // THEN: a later read returns what was stored, and the other fields were applied
+        final MvcResult read = mockMvc.perform(asUser(get(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk()).andReturn();
+        final Map<String, Object> threshold = JsonPath.read(read.getResponse().getContentAsString(), "$");
+        assertEquals(expected, threshold.get("duration_minutes"));
+        assertEquals(expected, jdbcTemplate.queryForObject(
+                "SELECT duration_minutes FROM reporting.alert_threshold WHERE id = ?::uuid",
+                Integer.class, thresholdId));
+        assertEquals(0, new BigDecimal("20").compareTo(jdbcTemplate.queryForObject(
+                "SELECT max_value FROM reporting.alert_threshold WHERE id = ?::uuid",
+                BigDecimal.class, thresholdId)));
+    }
+
+    static Stream<Arguments> durationUpdates() {
+        return Stream.of(
+                Arguments.of("absent field", "", 45),
+                Arguments.of("presence flag without the field", ", \"durationMinutesPresent\": true", 45),
+                Arguments.of("explicit null", ", \"duration_minutes\": null", null),
+                Arguments.of("valid duration", ", \"duration_minutes\": 60", 60));
     }
 
     @ParameterizedTest(name = "duration_minutes = {0} is rejected with 400")
@@ -232,8 +379,8 @@ class AlertNotifyEndpointsIntegrationTest {
         // WHEN
         final DataIntegrityViolationException exception = assertThrows(DataIntegrityViolationException.class,
                 () -> jdbcTemplate.update(
-                        "INSERT INTO reporting.alert (id, threshold_id, indicator, course_id, current_value, "
-                                + "duration_minutes) VALUES (?, ?, 'FAILURE_RATE', ?, 50, 14)",
+                        "INSERT INTO reporting.alert (organization_id, id, threshold_id, indicator, course_id, current_value, "
+                                + "duration_minutes) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 'FAILURE_RATE', ?, 50, 14)",
                         UUID.randomUUID(), thresholdId, COURSE));
 
         // THEN
@@ -311,7 +458,7 @@ class AlertNotifyEndpointsIntegrationTest {
         final OffsetDateTime firstNotifiedAt = notifiedAt(alertId);
 
         // WHEN
-        final ResultActions result = mockMvc.perform(asUser(post(NOTIFY_URL, alertId), "ADMIN", "usr-admin-other"));
+        final ResultActions result = mockMvc.perform(asUser(post(NOTIFY_URL, alertId), "ADMIN", "b96519b1-804b-5a4b-a96d-4af42943f9ce"));
 
         // THEN
         result.andExpect(status().isConflict())
@@ -486,10 +633,7 @@ class AlertNotifyEndpointsIntegrationTest {
                 ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
 
         // WHEN
-        final AlertResponseDto response = writeTransaction.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
-            return alertEvaluatorService.notifyAlert(alertId, null);
-        });
+        final AlertResponseDto response = notifyUnderRls(alertId, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertNotNull(response);
@@ -497,42 +641,117 @@ class AlertNotifyEndpointsIntegrationTest {
         assertNotNull(notifiedAt(alertId));
     }
 
-    @Test
-    @DisplayName("S3-28 under RLS: a professor can notify students of their course")
-    void notifyAlert_underRowLevelSecurityAsProfessor_marksTheAlert() {
-        // GIVEN a non-superuser database role and an authorized professor
+    @ParameterizedTest
+    @CsvSource({"true,false,ADMIN", "true,true,ADMIN", "false,false,ADMIN", "false,true,ADMIN",
+            "true,false,PROFESSOR", "true,true,PROFESSOR", "false,false,PROFESSOR", "false,true,PROFESSOR"})
+    @DisplayName("Cross-organization notification is hidden with or without database RLS")
+    void notifyAlert_otherOrganization_leavesAllNotificationStateUnchanged(
+            boolean restrictedRole, boolean nullCourse, String role) {
+        // GIVEN
+        createApplicationRole();
+        final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
+        if (nullCourse) {
+            jdbcTemplate.update("UPDATE reporting.alert SET course_id = NULL WHERE id = ?", alertId);
+        }
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        final Integer before = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM administration.outbox_message", Integer.class);
+
+        // WHEN
+        ResponseStatusException failure = assertThrows(ResponseStatusException.class,
+                () -> notifyUnderScope(alertId, TestOrganizations.OTHER_ORGANIZATION_ID, restrictedRole, role));
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, failure.getStatusCode());
+        assertNull(notifiedAt(alertId));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.notice_dispatch", Integer.class));
+        assertEquals(before, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM administration.outbox_message", Integer.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("Cross-organization resolve is hidden with or without database RLS")
+    void resolveAlert_otherOrganization_leavesTheAlertActive(final boolean restrictedRole) {
+        // GIVEN
         createApplicationRole();
         final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                PROFESSOR_ID, null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))));
+                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
 
         // WHEN
-        final AlertResponseDto response = writeTransaction.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
-            return alertEvaluatorService.notifyAlert(alertId, null);
-        });
+        final Executable action = () -> resolveUnderScope(alertId, TestOrganizations.OTHER_ORGANIZATION_ID,
+                restrictedRole);
 
         // THEN
-        assertNotNull(response);
-        assertEquals(1, response.getDispatchedNoticesCount());
-        assertNotNull(notifiedAt(alertId));
+        assertThrows(ResourceNotFoundException.class, action);
+        assertEquals("ACTIVE", jdbcTemplate.queryForObject(
+                "SELECT status FROM reporting.alert WHERE id = ?", String.class, alertId));
     }
 
     @Test
-    @DisplayName("S3-28 under RLS: a professor cannot notify another course")
-    void notifyAlert_underRowLevelSecurityAsForeignProfessor_deniesAccess() {
-        // GIVEN a non-superuser database role and an alert in another course
-        createApplicationRole();
-        final UUID alertId = insertActiveAlert(OTHER_COURSE, "FAILURE_RATE");
+    @DisplayName("resolveAlert: an ADMIN of the organization resolves its alert without RLS")
+    void resolveAlert_sameOrganizationWithoutRls_resolvesTheAlert() {
+        // GIVEN
+        final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                PROFESSOR_ID, null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))));
+                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
 
-        // WHEN / THEN the course authorization runs before any write
-        assertThrows(AccessDeniedException.class, () -> writeTransaction.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
-            return alertEvaluatorService.notifyAlert(alertId, null);
-        }));
-        assertNull(notifiedAt(alertId));
+        // WHEN
+        final AlertResponseDto response = resolveUnderScope(alertId, TestOrganizations.ORGANIZATION_ID, false);
+
+        // THEN
+        assertNotNull(response);
+        assertEquals("RESOLVED", jdbcTemplate.queryForObject(
+                "SELECT status FROM reporting.alert WHERE id = ?", String.class, alertId));
+    }
+
+    private AlertResponseDto resolveUnderScope(final UUID alertId, final UUID organizationId,
+                                               final boolean restrictedRole) {
+        final MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", ADMIN_ID);
+        request.addHeader("X-User-Roles", "ADMIN");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            return writeTransaction.execute(status -> {
+                if (restrictedRole) {
+                    jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+                }
+                return alertEvaluatorService.resolveAlert(alertId);
+            });
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    private AlertResponseDto notifyUnderRls(final UUID alertId, final UUID organizationId) {
+        return notifyUnderScope(alertId, organizationId, true, "ADMIN");
+    }
+
+    private AlertResponseDto notifyUnderScope(final UUID alertId, final UUID organizationId,
+                                             final boolean restrictedRole, final String role) {
+        final MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", ADMIN_ID);
+        request.addHeader("X-User-Roles", role);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            return writeTransaction.execute(status -> {
+                if (restrictedRole) {
+                    jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+                } else {
+                    assertEquals(true, jdbcTemplate.queryForObject(
+                            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user", Boolean.class));
+                }
+                return alertEvaluatorService.notifyAlert(alertId, null);
+            });
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 
     private static MockHttpServletRequestBuilder asUser(final MockHttpServletRequestBuilder builder,
@@ -542,7 +761,8 @@ class AlertNotifyEndpointsIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", role);
+                .header("X-User-Roles", role)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static String thresholdBody(final int durationMinutes) {
@@ -551,12 +771,17 @@ class AlertNotifyEndpointsIntegrationTest {
                 + "\"duration_minutes\": " + durationMinutes + "}";
     }
 
+    private void registerCourse(final String courseId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                courseId, TestOrganizations.ORGANIZATION_ID);
+    }
+
     private void enroll(final String courseId, final UUID studentId, final int challengesFailed) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) VALUES (?, ?, now())",
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id, enrolled_at) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, now())",
                 courseId, studentId.toString());
         jdbcTemplate.update(
-                "INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, failed, "
-                        + "challenges_passed, challenges_failed, risk_level) VALUES (?, ?, 4, ?, 1, ?, 'YELLOW')",
+                "INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id, attempts, failed, "
+                        + "challenges_passed, challenges_failed, risk_level) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 4, ?, 1, ?, 'YELLOW')",
                 courseId, studentId.toString(), challengesFailed, challengesFailed);
     }
 
@@ -564,8 +789,8 @@ class AlertNotifyEndpointsIntegrationTest {
         final UUID id = UUID.randomUUID();
         final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbcTemplate.update(
-                "INSERT INTO reporting.alert_threshold (id, indicator, course_id, min_value, max_value, enabled, "
-                        + "created_at, updated_at, duration_minutes) VALUES (?, ?, ?, ?, ?, true, ?, ?, 30)",
+                "INSERT INTO reporting.alert_threshold (organization_id, id, indicator, course_id, min_value, max_value, enabled, "
+                        + "created_at, updated_at, duration_minutes) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, true, ?, ?, 30)",
                 id, indicator, courseId, BigDecimal.ZERO, BigDecimal.TEN, now, now);
         return id;
     }
@@ -574,8 +799,8 @@ class AlertNotifyEndpointsIntegrationTest {
         final UUID thresholdId = insertThreshold(courseId, indicator);
         final UUID id = UUID.randomUUID();
         jdbcTemplate.update(
-                "INSERT INTO reporting.alert (id, threshold_id, indicator, course_id, current_value, status, "
-                        + "details, duration_minutes) VALUES (?, ?, ?, ?, 50, 'ACTIVE', "
+                "INSERT INTO reporting.alert (organization_id, id, threshold_id, indicator, course_id, current_value, status, "
+                        + "details, duration_minutes) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, 50, 'ACTIVE', "
                         + "'Failure rate above the threshold', 30)",
                 id, thresholdId, indicator, courseId);
         return id;

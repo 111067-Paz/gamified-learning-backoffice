@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.controllers;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
@@ -54,6 +55,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.Method;
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -83,6 +85,11 @@ public class GlobalExceptionHandlerTest {
     @BeforeEach
     void setUp() {
         exceptionHandler = new GlobalExceptionHandler();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
     }
 
     private void assertErrorApi(ResponseEntity<ProblemDetail> response, HttpStatus status, String message) {
@@ -420,6 +427,38 @@ public class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("organization-required is an application/problem+json 403 with the canonical type")
+    public void handleBackofficeException_organizationRequired_returnsCanonicalProblem() {
+        // GIVEN
+        BackofficeException exception = new BackofficeException(HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_REQUIRED, Map.of(), "Organization context is required");
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(exception);
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertEquals(MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+        assertEquals(URI.create("https://tpi.utn.frc/errors/organization-required"), response.getBody().getType());
+    }
+
+    @Test
+    @DisplayName("organization-mismatch is an application/problem+json 403 with the canonical type")
+    public void handleBackofficeException_organizationMismatch_returnsCanonicalProblem() {
+        // GIVEN
+        BackofficeException exception = new BackofficeException(HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_MISMATCH, Map.of(), "organization_id does not match");
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(exception);
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertEquals(MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+        assertEquals(URI.create("https://tpi.utn.frc/errors/organization-mismatch"), response.getBody().getType());
+    }
+
+    @Test
     @DisplayName("Spring resolves BackofficeException subclasses to the explicit handler")
     public void resolveMethod_backofficeException_prefersExplicitHandler() {
         // GIVEN
@@ -674,6 +713,57 @@ public class GlobalExceptionHandlerTest {
 
         // THEN
         assertErrorApi(response, HttpStatus.INTERNAL_SERVER_ERROR, "Unknown status");
+    }
+
+    @Test
+    @DisplayName("handlePermissionDenied returns 403 FORBIDDEN with FORBIDDEN error code")
+    public void handlePermissionDenied_accessDenied_returnsForbidden() {
+        // GIVEN
+        ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException ex =
+                new ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException();
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handlePermissionDenied(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.FORBIDDEN, "Access denied: insufficient permissions");
+        assertEquals(BackofficeErrorCode.FORBIDDEN.name(), response.getBody().getProperties().get("code"));
+    }
+
+    @Test
+    @DisplayName("handleProtocolException with HttpMediaTypeNotAcceptableException returns 406 NOT_ACCEPTABLE with NOT_ACCEPTABLE code")
+    public void handleProtocolException_mediaTypeNotAcceptable_returnsNotAcceptable() {
+        // GIVEN
+        org.springframework.web.HttpMediaTypeNotAcceptableException ex =
+                new org.springframework.web.HttpMediaTypeNotAcceptableException("Not acceptable");
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleProtocolException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.NOT_ACCEPTABLE, "Requested media type is not acceptable");
+        assertEquals(BackofficeErrorCode.NOT_ACCEPTABLE.name(), response.getBody().getProperties().get("code"));
+    }
+
+    @Test
+    @DisplayName("resolveInstanceUri returns about:blank when request URI is invalid URI")
+    public void resolveInstanceUri_invalidUri_returnsAboutBlank() {
+        // GIVEN
+        org.springframework.mock.web.MockHttpServletRequest request =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRequestURI("http://invalid uri with spaces");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response =
+                exceptionHandler.handleBadRequestExceptions(new IllegalArgumentException("test"));
+
+        // THEN
+        assertNotNull(response.getBody());
+        assertEquals(URI.create("about:blank"), response.getBody().getInstance());
+        assertEquals(HttpStatus.BAD_REQUEST.value(), response.getBody().getStatus());
+        assertEquals("test", response.getBody().getDetail());
     }
 
     /** ErrorResponse with a non-standard status code HttpStatus cannot resolve. */

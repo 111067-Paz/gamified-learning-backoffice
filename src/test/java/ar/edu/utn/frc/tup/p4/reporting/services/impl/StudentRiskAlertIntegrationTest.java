@@ -84,8 +84,8 @@ class StudentRiskAlertIntegrationTest {
         jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE event_type = ?", EVENT_TYPE);
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) "
-                + "VALUES (?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(30).toInstant()));
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id, enrolled_at) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(30).toInstant()));
     }
 
     @AfterEach
@@ -95,7 +95,7 @@ class StudentRiskAlertIntegrationTest {
     }
 
     @Test
-    @DisplayName("Moving from GREEN to RED writes one alert for notifications.events, keyed by course")
+    @DisplayName("Moving from GREEN to RED writes one alert for notifications.events, keyed by student")
     void recomputeStudentRisk_greenToRed_appendsOneHighRiskEvent() throws Exception {
         // GIVEN: evaluated GREEN, now failing 4 of 5 attempts (80% > 60%)
         insertEvaluatedSummary("GREEN", 1, 4);
@@ -108,7 +108,7 @@ class StudentRiskAlertIntegrationTest {
         Map<String, Object> event = jdbcTemplate.queryForMap("SELECT topic, param_key, aggregate_id, status, "
                 + "payload FROM administration.outbox_message WHERE event_type = ?", EVENT_TYPE);
         assertEquals("notifications.events", event.get("topic"));
-        assertEquals(COURSE, event.get("param_key"));
+        assertEquals(STUDENT, event.get("param_key"));
         assertEquals(COURSE + ":" + STUDENT, event.get("aggregate_id"));
         assertEquals("PENDING", event.get("status"));
         JsonNode envelope = objectMapper.readTree((String) event.get("payload"));
@@ -116,6 +116,8 @@ class StudentRiskAlertIntegrationTest {
         JsonNode payload = envelope.path("payload");
         assertEquals(COURSE, payload.path("course_id").asText());
         assertEquals(STUDENT, payload.path("student_id").asText());
+        // #182: the Kafka key is the recipient the payload names
+        assertEquals(payload.path("student_id").asText(), event.get("param_key"));
         assertEquals("HIGH", payload.path("risk_level").asText());
         // #312: IDs without PII. The final field list is coordinated with notifications-service,
         // so this checks that no personal data travels, not the exact field set.
@@ -192,9 +194,9 @@ class StudentRiskAlertIntegrationTest {
     // passed and failed are settled challenges: the risk rule reads the
     // challenge counters (V30), and the attempt ones match them here.
     private void insertEvaluatedSummary(String riskLevel, int passed, int failed) {
-        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (course_id, student_id, "
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id, "
                         + "last_activity_at, attempts, passed, failed, challenges_passed, challenges_failed, "
-                        + "risk_level, risk_computed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "risk_level, risk_computed_at) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 COURSE, STUDENT, Timestamp.from(NOW.minusDays(1).toInstant()), passed + failed, passed, failed,
                 passed, failed, riskLevel, Timestamp.from(NOW.minusDays(1).toInstant()));
     }

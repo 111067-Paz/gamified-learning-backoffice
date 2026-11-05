@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
@@ -199,7 +200,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, 0, 0, 0, 8, 12, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 8, 12, 0, true, null, null);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -217,7 +218,24 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, 0, 0, 0, 1, 2, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 1, 2, 0, true, null, null);
+        when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
+                .thenReturn(Optional.of(summary));
+
+        // WHEN
+        final BigDecimal csat = calculator.computeMetric(AlertIndicator.CSAT_SATISFACTION, COURSE_ID);
+
+        // THEN
+        assertNull(csat);
+    }
+
+    @Test
+    @DisplayName("computeMetric: CSAT returns null, without failing, for a closed survey with no star answers")
+    void computeMetric_csatWithoutStarAnswers_returnsNull() {
+        // GIVEN: 31 people submitted, but the template had no CSAT scale (every star is zero)
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
+        final SurveySummary summary = new SurveySummary(
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 0, 0, 0, true, 40, 31);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -234,7 +252,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, 5, 5, 0, 0, 10, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 5, 5, 0, 0, 10, 0, true, null, null);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -266,7 +284,7 @@ class AlertMetricCalculatorImplTest {
     void computeMetric_withExplicitMinimumSample_computesCorrectly() {
         // GIVEN
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, 2, 1, 0, 3, 4, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 2, 1, 0, 3, 4, 0, true, null, null);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 

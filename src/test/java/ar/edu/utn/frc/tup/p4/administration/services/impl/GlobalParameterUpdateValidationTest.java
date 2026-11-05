@@ -3,12 +3,16 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
@@ -22,6 +26,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.strategies.impl.JsonStructu
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.impl.StringValidationStrategy;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -31,12 +36,16 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -45,6 +54,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 /**
  * The PUT of a global parameter with the real validation service and the real
@@ -56,6 +66,8 @@ import static org.mockito.Mockito.when;
 @DisplayName("GlobalParameterServiceImpl.update with the real validation")
 class GlobalParameterUpdateValidationTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
+
     /** Definitions as V35 seeds them, for the keys of these scenarios. */
     private static final Map<String, ParameterDefinition> DEFINITIONS = seededDefinitions();
 
@@ -63,7 +75,13 @@ class GlobalParameterUpdateValidationTest {
     private GlobalParameterRepository globalParameterRepository;
 
     @Mock
-    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+    private OrganizationParameterRepository organizationParameterRepository;
+
+    @Mock
+    private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
+
+    @Mock
+    private OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
@@ -80,10 +98,16 @@ class GlobalParameterUpdateValidationTest {
     @Mock
     private ParameterCapabilityRepository parameterCapabilityRepository;
 
+    @Mock
+    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+
     private GlobalParameterServiceImpl service;
 
     @BeforeEach
     void setUp() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Organization-Id", ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         List<ParameterValidationStrategy> strategies = List.of(
                 new IntegerValidationStrategy(),
                 new DecimalValidationStrategy(),
@@ -93,9 +117,20 @@ class GlobalParameterUpdateValidationTest {
                 new JsonStructureValidationStrategy());
         ParameterValidationServiceImpl validation =
                 new ParameterValidationServiceImpl(strategies, parameterDefinitionRepository);
-        service = new GlobalParameterServiceImpl(globalParameterRepository, globalParameterHistoryRepository,
-                new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
-                administrativeAuditPublisher, validation, parameterDefinitionRepository, parameterCapabilityRepository);
+        service = new GlobalParameterServiceImpl(globalParameterRepository, organizationParameterRepository,
+                organizationParameterHistoryRepository,
+                organizationParameterDefinitionRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
+                administrativeAuditPublisher, validation,
+                parameterDefinitionRepository, parameterCapabilityRepository, globalParameterHistoryRepository);
+        org.mockito.Mockito.lenient().when(idempotencyKeyGuard.findCached(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(ORGANIZATION_ID))).thenReturn(Optional.empty());
+        lenient().when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @AfterEach
+    void tearDown() {
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @ParameterizedTest(name = "{0}: {4}")
@@ -124,7 +159,8 @@ class GlobalParameterUpdateValidationTest {
         // GIVEN
         String key = "PAR-13";
         givenStoredParameter(key);
-        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Change").build();
 
         // WHEN
@@ -132,7 +168,7 @@ class GlobalParameterUpdateValidationTest {
 
         // THEN
         assertEquals(5, response.getValue());
-        verify(globalParameterRepository).saveAndFlush(any());
+        verify(organizationParameterRepository).saveAndFlush(any(OrganizationParameter.class));
     }
 
     @Test
@@ -140,8 +176,7 @@ class GlobalParameterUpdateValidationTest {
     void update_keyWithoutDefinition_isNotFoundAndNothingIsWritten() {
         // GIVEN: the global parameter exists but no definition describes it
         String key = "PAR-13";
-        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
-        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(storedParameter(key)));
+        when(globalParameterRepository.findDefinitionForUpdate(key)).thenReturn(Optional.of(storedParameter(key)));
         when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.empty());
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Change").build();
 
@@ -228,6 +263,7 @@ class GlobalParameterUpdateValidationTest {
                 .paramKey(key)
                 .valueType(valueType)
                 .validationRules(rules)
+                .scope("ORGANIZATION")
                 .build();
     }
 
@@ -244,14 +280,15 @@ class GlobalParameterUpdateValidationTest {
     }
 
     private void givenStoredParameter(String key) {
-        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
-        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(storedParameter(key)));
+        lenient().when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(storedParameter(key)));
+        when(globalParameterRepository.findDefinitionForUpdate(key)).thenReturn(Optional.of(storedParameter(key)));
         when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(DEFINITIONS.get(key)));
     }
 
     private void verifyNothingWasWritten() {
         verify(globalParameterRepository, never()).saveAndFlush(any());
-        verify(globalParameterHistoryRepository, never()).save(any());
+        verify(organizationParameterRepository, never()).saveAndFlush(any());
+        verify(organizationParameterHistoryRepository, never()).save(any());
         verifyNoInteractions(parameterChangeRecorder, administrativeAuditPublisher);
     }
 }

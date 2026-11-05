@@ -1,6 +1,6 @@
 # 02 — Arquitectura del Backend
 
-> Describe la arquitectura **implementada** en `develop` (`b59b61eb`, 23/10/2026).
+> Describe la arquitectura **implementada** en `develop` (`cc5c1dfb`, 02/11/2026).
 
 ## Estilo
 
@@ -38,7 +38,9 @@ backoffice-service (Spring Boot 4, Java 21)
         ├── Eureka (registro como backoffice-service)
         ├── T01 Identity (token de servicio, auditoría)
         ├── T02 Courses (pertenencia docente, configuración de cohorte)
-        └── T07 LLM (fachada ADMIN de calibración y modelos)
+        ├── T07 LLM (fachada ADMIN de calibración y modelos)
+        ├── T08 Accounting (siembra REST de vidas en segundo plano)
+        └── T05 Prácticos (verificación de la instalación Git de una organización)
 ```
 
 ## Capas y paquetes
@@ -78,7 +80,10 @@ common/
 └── integration/             → token de servicio, clientes HTTP, idempotencia
 
 configs/                     → Security, GatewayAuthenticationFilter, Kafka,
-                               OpenAPI, Clock, Eureka, Mappers
+                               OpenAPI, Clock, Eureka, Mappers,
+                               OrganizationContext (tenant del request),
+                               security/ (SecurityExpressions, BackofficePermissions,
+                               ParameterReadAuthorization)
 controllers/                 → PingController, GlobalExceptionHandler
 ```
 
@@ -92,7 +97,9 @@ acceden a repositorios ni contienen reglas de negocio.
 - Alias legacy que el servicio sigue exponiendo mientras el front migra:
   `/api/administration/parameters/**` y `/api/reports/**`.
 - El servicio **no valida JWT**: confía en los headers del Gateway y autoriza con
-  `@PreAuthorize` (ver [`07-seguridad.md`](07-seguridad.md)).
+  `@PreAuthorize` y `@RequirePermission` (ver [`07-seguridad.md`](07-seguridad.md)).
+- La organización activa llega en `X-Organization-Id`; los datos de reporting se aíslan por
+  organización y curso con RLS, y los overrides de parámetros viven en tablas `organization_*`.
 
 ## Sincronía vs. asincronía
 
@@ -112,7 +119,7 @@ poder operar sin T07 levantado (`app.integration.t07.enabled=false`).
 - `ddl-auto=validate`: Hibernate valida, no crea ni altera.
 - Dev: `baseline-on-migrate=true` y `out-of-order=true`.
 - Prod: ambos en `false`; una migración fuera de orden detiene el arranque.
-- 42 migraciones (`V1`..`V48`, con números salteados) y 23 tablas. Ver
+- 63 migraciones (`V1`..`V170`, con huecos) y 41 tablas. Ver
   [`04-modelo-datos.md`](04-modelo-datos.md).
 
 ## Consistencia e idempotencia
@@ -182,3 +189,12 @@ cátedra. Ver [`skills/SKILL-error-problemdetail.md`](../skills/SKILL-error-prob
   `requestId` en el patrón de log).
 - Access log en prod con duración del request y `rid`.
 - Sin exponer detalles de health (`show-details=never`).
+
+## Lectura de vidas sin bloquear el panel
+
+`LivesAwareTeacherPanelService` decora el panel por curso y completa `current_lives` desde
+`reporting.student_lives_balance` bajo RLS. Encola la siembra REST en un pool independiente
+(2 hilos, cola de 20, un trabajo por curso en vuelo); el request no espera a T08 ni retiene una
+conexión mientras responde ese servicio. Lo sembrado aparece en el próximo refresco.
+`StudentLivesEventProjection` mantiene el saldo desde `accounting.events`; un evento prevalece
+sobre la siembra. La migración real es V51, aunque descripciones iniciales de PR citan V49.

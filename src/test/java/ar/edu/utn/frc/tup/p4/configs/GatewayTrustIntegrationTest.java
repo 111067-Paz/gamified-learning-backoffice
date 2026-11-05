@@ -53,7 +53,7 @@ class GatewayTrustIntegrationTest {
     void adminOnly_validRoleButNoSecretHeader_returns401() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-admin-1")
+                        .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isUnauthorized());
     }
@@ -64,7 +64,7 @@ class GatewayTrustIntegrationTest {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Gateway-Auth", "not-the-secret")
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-admin-1")
+                        .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isUnauthorized());
     }
@@ -75,7 +75,7 @@ class GatewayTrustIntegrationTest {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Gateway-Auth", "integration-test-secret")
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-admin-1")
+                        .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isOk());
     }

@@ -1,15 +1,20 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -20,12 +25,19 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -51,6 +64,7 @@ import static org.mockito.Mockito.when;
 class ReportTemplateServiceImplTest {
 
     private static final String OWNER = "usr-professor-1";
+    private static final UUID ORGANIZATION = UUID.fromString("10000000-0000-4000-8000-000000000001");
 
     @Mock
     private ReportTemplateRepository reportTemplateRepository;
@@ -58,16 +72,31 @@ class ReportTemplateServiceImplTest {
     @Mock
     private ReportTemplateCourseGuard courseGuard;
 
+    @Mock
+    private ReportPeriodResolver periodResolver;
+
+    @Mock
+    private ObjectProvider<ReportPeriodResolver> periodResolverProvider;
+
     private ReportTemplateMapper mapper;
 
     private ReportTemplateServiceImpl service;
 
     @BeforeEach
     void setUp() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         ObjectMapper objectMapper = JsonMapper.builder().findAndAddModules()
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
         mapper = new ReportTemplateMapper(objectMapper);
-        service = new ReportTemplateServiceImpl(reportTemplateRepository, courseGuard, mapper);
+        lenient().when(periodResolverProvider.getIfAvailable()).thenReturn(periodResolver);
+        service = new ReportTemplateServiceImpl(reportTemplateRepository, courseGuard, mapper, periodResolverProvider);
+    }
+
+    @AfterEach
+    void cleanUpOrganizationContext() {
+        RequestContextHolder.resetRequestAttributes();
     }
 
     private static ReportTemplateDto request(String templateCourse, String configCourse) {
@@ -87,6 +116,7 @@ class ReportTemplateServiceImplTest {
     private ReportTemplate stored(long id, String ownerId, String courseId) {
         ReportTemplate entity = mapper.toEntity(ownerId, request(courseId, courseId));
         entity.setId(id);
+        entity.setOrganizationId(ORGANIZATION);
         entity.setName("Weekly approval");
         return entity;
     }
@@ -112,6 +142,69 @@ class ReportTemplateServiceImplTest {
         assertEquals("C-1", saved.getValue().getCourseId());
         assertEquals(7L, created.getId());
         assertFalse(created.isFavorite());
+    }
+
+    @Test
+    @DisplayName("Creating a template with a period shorter than SYS-05 min_days is rejected")
+    void create_periodShorterThanMinDays_isRejectedAndSavesNothing() {
+        // GIVEN
+        LocalDate from = LocalDate.of(2026, 10, 10);
+        LocalDate to = LocalDate.of(2026, 10, 12);
+        ReportConfigDto config = ReportConfigDto.builder()
+                .courseId("C-1")
+                .metrics(List.of(ReportMetric.APPROVAL_RATE))
+                .from(from)
+                .to(to)
+                .build();
+        ReportTemplateDto request = ReportTemplateDto.builder()
+                .name("Short window")
+                .courseId("C-1")
+                .config(config)
+                .build();
+        when(periodResolver.resolve(from, to)).thenThrow(new BusinessRuleViolationException(
+                BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_INVALID,
+                Map.of("days", 3L, "min", 7),
+                "The period covers 3 days and the minimum is 7"));
+
+        // WHEN
+        Executable creating = () -> service.create(OWNER, request);
+
+        // THEN
+        assertThrows(BusinessRuleViolationException.class, creating);
+        verify(reportTemplateRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Updating a template with a period longer than SYS-05 max_days is rejected")
+    void update_periodLongerThanMaxDays_isRejectedAndSavesNothing() {
+        // GIVEN
+        ReportTemplate existing = stored(7L, OWNER, "C-1");
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER))
+                .thenReturn(Optional.of(existing));
+        LocalDate from = LocalDate.of(2026, 1, 1);
+        LocalDate to = LocalDate.of(2026, 10, 1);
+        ReportConfigDto config = ReportConfigDto.builder()
+                .courseId("C-1")
+                .metrics(List.of(ReportMetric.APPROVAL_RATE))
+                .from(from)
+                .to(to)
+                .build();
+        ReportTemplateDto replacement = ReportTemplateDto.builder()
+                .name("Long window")
+                .courseId("C-1")
+                .config(config)
+                .build();
+        when(periodResolver.resolve(from, to)).thenThrow(new BusinessRuleViolationException(
+                BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_TOO_LONG,
+                Map.of("days", 274L, "max", 180),
+                "The period covers 274 days and the maximum is 180"));
+
+        // WHEN
+        Executable updating = () -> service.update(OWNER, 7L, replacement);
+
+        // THEN
+        assertThrows(BusinessRuleViolationException.class, updating);
+        verify(reportTemplateRepository, never()).save(any());
     }
 
     @Test
@@ -336,7 +429,7 @@ class ReportTemplateServiceImplTest {
     @DisplayName("The list asks only for the templates of the caller")
     void list_caller_returnsOnlyTheirTemplates() {
         // GIVEN
-        when(reportTemplateRepository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc(OWNER))
+        when(reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER))
                 .thenReturn(List.of(stored(1L, OWNER, "C-1"), stored(2L, OWNER, null)));
 
         // WHEN
@@ -344,7 +437,9 @@ class ReportTemplateServiceImplTest {
 
         // THEN
         assertEquals(List.of(1L, 2L), templates.stream().map(ReportTemplateDto::getId).toList());
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
+        verify(courseGuard).authorize("C-1");
+        verify(courseGuard).authorize(null);
     }
 
     @Test
@@ -353,7 +448,7 @@ class ReportTemplateServiceImplTest {
         // GIVEN: the second template names a metric the catalog no longer has
         ReportTemplate retired = stored(2L, OWNER, "C-1");
         ((ArrayNode) retired.getConfig().get("metrics")).add("RETIRED_METRIC");
-        when(reportTemplateRepository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc(OWNER))
+        when(reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER))
                 .thenReturn(List.of(stored(1L, OWNER, "C-1"), retired, stored(3L, OWNER, null)));
 
         // WHEN
@@ -370,7 +465,7 @@ class ReportTemplateServiceImplTest {
     void update_ownTemplate_authorizesAndReplacesIt() {
         // GIVEN
         ReportTemplate existing = stored(7L, OWNER, "C-1");
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER)).thenReturn(Optional.of(existing));
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER)).thenReturn(Optional.of(existing));
         when(reportTemplateRepository.save(existing)).thenReturn(existing);
         ReportTemplateDto replacement = request("C-2", "C-2");
         replacement.setFavorite(true);
@@ -392,7 +487,7 @@ class ReportTemplateServiceImplTest {
     @DisplayName("A missing replacement is rejected as a bad request and keeps the stored template")
     void update_nullRequest_isRejectedAndSavesNothing() {
         // GIVEN
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER))
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER))
                 .thenReturn(Optional.of(stored(7L, OWNER, "C-1")));
         ReportTemplateDto replacement = null;
 
@@ -402,14 +497,14 @@ class ReportTemplateServiceImplTest {
         // THEN
         assertThrows(IllegalArgumentException.class, updating);
         verify(reportTemplateRepository, never()).save(any());
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
     }
 
     @Test
     @DisplayName("A template of someone else answers 404, as if it did not exist, and nothing is saved")
     void update_otherOwnersTemplate_returns404AndSavesNothing() {
         // GIVEN: the query filters by owner, so the other owner's row is not found
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER)).thenReturn(Optional.empty());
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER)).thenReturn(Optional.empty());
         ReportTemplateDto replacement = request("C-1", "C-1");
 
         // WHEN
@@ -419,14 +514,14 @@ class ReportTemplateServiceImplTest {
         ResponseStatusException error = assertThrows(ResponseStatusException.class, updating);
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
         verify(reportTemplateRepository, never()).save(any());
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
     }
 
     @Test
     @DisplayName("Moving an own template to a course the caller may not use is denied")
     void update_foreignNewCourse_isDeniedAndKeepsTheStoredTemplate() {
         // GIVEN
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER))
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER))
                 .thenReturn(Optional.of(stored(7L, OWNER, "C-1")));
         doThrow(new AccessDeniedException("denied")).when(courseGuard).authorize("C-9");
         ReportTemplateDto replacement = request("C-9", "C-9");
@@ -446,21 +541,21 @@ class ReportTemplateServiceImplTest {
     void delete_ownTemplate_deletesItWithoutCheckingTheCourse() {
         // GIVEN
         ReportTemplate existing = stored(7L, OWNER, "C-1");
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER)).thenReturn(Optional.of(existing));
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER)).thenReturn(Optional.of(existing));
 
         // WHEN
         service.delete(OWNER, 7L);
 
         // THEN
         verify(reportTemplateRepository).delete(existing);
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
     }
 
     @Test
     @DisplayName("A template of someone else cannot be deleted and answers 404")
     void delete_otherOwnersTemplate_returns404AndDeletesNothing() {
         // GIVEN
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER)).thenReturn(Optional.empty());
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER)).thenReturn(Optional.empty());
 
         // WHEN
         Executable deleting = () -> service.delete(OWNER, 7L);
@@ -478,7 +573,7 @@ class ReportTemplateServiceImplTest {
     void setFavorite_ownTemplate_changesOnlyTheFlag() {
         // GIVEN
         ReportTemplate existing = stored(7L, OWNER, "C-1");
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER)).thenReturn(Optional.of(existing));
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER)).thenReturn(Optional.of(existing));
         when(reportTemplateRepository.save(existing)).thenReturn(existing);
 
         // WHEN
@@ -487,14 +582,14 @@ class ReportTemplateServiceImplTest {
         // THEN
         assertTrue(updated.isFavorite());
         assertEquals("Weekly approval", updated.getName());
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
     }
 
     @Test
     @DisplayName("A template of someone else cannot be marked as favorite and answers 404")
     void setFavorite_otherOwnersTemplate_returns404() {
         // GIVEN
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER)).thenReturn(Optional.empty());
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER)).thenReturn(Optional.empty());
 
         // WHEN
         Executable marking = () -> service.updateFavorite(OWNER, 7L, true);
@@ -509,7 +604,7 @@ class ReportTemplateServiceImplTest {
     @DisplayName("The list of an owner without templates is empty")
     void list_noTemplates_returnsEmptyList() {
         // GIVEN
-        when(reportTemplateRepository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc(OWNER))
+        when(reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER))
                 .thenReturn(List.of());
 
         // WHEN
@@ -525,7 +620,7 @@ class ReportTemplateServiceImplTest {
         // GIVEN
         ReportTemplate existing = stored(7L, OWNER, "C-1");
         existing.setFavorite(true);
-        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER)).thenReturn(Optional.of(existing));
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER)).thenReturn(Optional.of(existing));
         when(reportTemplateRepository.save(existing)).thenReturn(existing);
 
         // WHEN

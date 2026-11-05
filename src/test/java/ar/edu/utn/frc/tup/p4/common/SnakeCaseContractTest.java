@@ -2,13 +2,12 @@ package ar.edu.utn.frc.tup.p4.common;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
-import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07DeployModelRequestDto;
-import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07EvaluatorModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -35,6 +34,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -65,14 +65,13 @@ class SnakeCaseContractTest {
 
     /** Internal types and external client bodies that declare no wire name. */
     private static final Set<Class<?>> NOT_WIRE_BODIES = Set.of(
-            // llm-service (T07) wire, still camelCase in its published OpenAPI.
-            T07DeployModelRequestDto.class,
-            T07EvaluatorModelDto.class,
             // Query parameters of GET /audit, not a body.
             AuditQueryDto.class,
             // Internal in-memory values, never serialized to the wire.
             CohortRosterDto.class,
             ExportDownloadDto.class,
+            ExportReportMeta.class,
+            ExportReportMeta.Organization.class,
             ExportTable.class,
             OutboxEventRequestDto.class);
 
@@ -154,6 +153,12 @@ class SnakeCaseContractTest {
         assertEquals("C-1", read.getCourseId());
         assertEquals(0, new BigDecimal("1.5").compareTo(read.getMinValue()));
         assertEquals(0, new BigDecimal("9").compareTo(read.getMaxValue()));
+        assertNull(read.getEnabled());
+
+        String withExplicitFalse = """
+                {"indicator": "FAILURE_RATE", "course_id": "C-1", "enabled": false}""";
+        AlertThresholdRequestDto readDisabled = mapper.readValue(withExplicitFalse, AlertThresholdRequestDto.class);
+        assertFalse(readDisabled.getEnabled());
     }
 
     @Test

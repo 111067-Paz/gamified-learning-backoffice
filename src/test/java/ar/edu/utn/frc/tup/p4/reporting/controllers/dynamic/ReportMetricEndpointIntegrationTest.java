@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.ContractMechanism;
 import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.ContractStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.SourceContract;
@@ -52,7 +54,8 @@ class ReportMetricEndpointIntegrationTest {
     private static MockHttpServletRequestBuilder asRole(String role) {
         return get(METRICS_URL)
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role)
                 .accept(MediaType.APPLICATION_JSON);
     }

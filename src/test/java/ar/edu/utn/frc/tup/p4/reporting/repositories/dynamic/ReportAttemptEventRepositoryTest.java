@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories.dynamic;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.AttemptFact;
@@ -15,6 +16,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,6 +49,7 @@ class ReportAttemptEventRepositoryTest {
 
     private void save(String eventId, String sourceTeam, String eventType, OffsetDateTime occurredAt) {
         IngestedEvent event = new IngestedEvent();
+        event.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         event.setEventId(eventId);
         event.setSourceTeam(sourceTeam);
         event.setTopic("challenges.events");
@@ -59,8 +62,8 @@ class ReportAttemptEventRepositoryTest {
     }
 
     private List<AttemptEventRow> read() {
-        try (Stream<AttemptEventRow> rows = repository.streamAttempts(List.of(T03), AttemptFactParser.EVENT_TYPES,
-                START, END)) {
+        try (Stream<AttemptEventRow> rows = repository.streamAttempts(TestOrganizations.ORGANIZATION_ID,
+                List.of(T03), AttemptFactParser.EVENT_TYPES, START, END)) {
             return rows.sorted((left, right) -> left.getEventId().compareTo(right.getEventId())).toList();
         }
     }
@@ -123,5 +126,33 @@ class ReportAttemptEventRepositoryTest {
         assertEquals("u-1", fact.studentId());
         assertEquals("ch-1", fact.challengeId());
         assertEquals(AttemptFact.Verdict.APPROVED, fact.verdict());
+    }
+    @Test
+    @DisplayName("streamAttempts - with organizationId filters attempts by organization")
+    void streamAttempts_withOrganizationId_filtersByOrganization() {
+        // GIVEN
+        UUID otherOrg = UUID.fromString("99999999-9999-4999-8999-999999999999");
+        save("e-org-1", T03, COMPLETED, START);
+
+        IngestedEvent otherEvent = new IngestedEvent();
+        otherEvent.setOrganizationId(otherOrg);
+        otherEvent.setEventId("e-org-2");
+        otherEvent.setSourceTeam(T03);
+        otherEvent.setTopic("challenges.events");
+        otherEvent.setEventType(COMPLETED);
+        otherEvent.setProducer("challenges-service");
+        otherEvent.setOccurredAt(START);
+        otherEvent.setReceivedAt(START.plusSeconds(1));
+        otherEvent.setPayload(PAYLOAD);
+        ingestedEvents.saveAndFlush(otherEvent);
+
+        // WHEN
+        try (Stream<AttemptEventRow> rows = repository.streamAttempts(TestOrganizations.ORGANIZATION_ID,
+                List.of(T03), AttemptFactParser.EVENT_TYPES, START, END)) {
+            List<String> ids = rows.map(AttemptEventRow::getEventId).toList();
+
+            // THEN
+            assertEquals(List.of("e-org-1"), ids);
+        }
     }
 }

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
@@ -11,7 +13,10 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionFailureRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceDeadLetterCount;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventCount;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventTotals;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +28,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -36,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -57,13 +66,150 @@ class IngestionReportServiceImplTest {
     @Mock
     private GlobalParameterService globalParameterService;
 
+    @Mock
+    private IngestionFailureRepository ingestionFailureRepository;
+
     private IngestionReportServiceImpl service;
 
     @BeforeEach
     void setUp() {
+        RequestContextHolder.resetRequestAttributes();
         service = new IngestionReportServiceImpl(
-                ingestionCounterRepository, ingestedEventRepository, globalParameterService, new ModelMapper(),
-                new EventCourseResolver(new ObjectMapper()));
+                ingestionCounterRepository, ingestedEventRepository, ingestionFailureRepository,
+                globalParameterService, new ModelMapper(), new EventCourseResolver(new ObjectMapper()));
+    }
+
+    @Test
+    @DisplayName("An organization with no activity gets every source team with zero events and no last event")
+    void findAllSourceStats_organizationWithoutActivity_returnsZeroedTeams() {
+        // GIVEN platform counters full of other organizations' activity and nothing for this one
+        setOrganizationContext();
+        givenPar23(15);
+        when(ingestionCounterRepository.findAllByOrderBySourceTeamAsc()).thenReturn(List.of(
+                counter("T02", OffsetDateTime.now(ZoneOffset.UTC)), counter("T03", OffsetDateTime.now(ZoneOffset.UTC))));
+        when(ingestedEventRepository.summarizeBySourceTeamForOrganization(TestOrganizations.ORGANIZATION_ID))
+                .thenReturn(List.of());
+        when(ingestedEventRepository.countBySourceTeamReceivedSinceForOrganization(
+                eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class))).thenReturn(List.of());
+        when(ingestionFailureRepository.countDeadLetteredBySourceTeamForOrganization(
+                TestOrganizations.ORGANIZATION_ID)).thenReturn(List.of());
+
+        // WHEN
+        List<SourceIngestionStatsDto> stats = service.findAllSourceStats();
+
+        // THEN
+        assertEquals(List.of("T02", "T03"), stats.stream().map(SourceIngestionStatsDto::getSourceTeam).toList());
+        for (SourceIngestionStatsDto team : stats) {
+            assertEquals(0L, team.getEventsProcessed());
+            assertEquals(0L, team.getDeadLettered());
+            assertEquals(0L, team.getDuplicatesDiscarded());
+            assertEquals(0L, team.getEventsLastHour());
+            assertNull(team.getLastEventAt());
+            assertNull(team.getMinutesSinceLastEvent());
+        }
+    }
+
+    @Test
+    @DisplayName("An organization only gets its own counters, never the platform ones")
+    void findAllSourceStats_organizationWithActivity_returnsItsOwnNumbers() {
+        // GIVEN platform counters of 10 events and organization data of 3 events and 1 dead letter on T03
+        setOrganizationContext();
+        givenPar23(15);
+        OffsetDateTime lastEvent = OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(2);
+        when(ingestionCounterRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(counter("T02", lastEvent), counter("T03", lastEvent)));
+        when(ingestedEventRepository.summarizeBySourceTeamForOrganization(TestOrganizations.ORGANIZATION_ID))
+                .thenReturn(List.of(new EventTotals("T03", 3L, lastEvent)));
+        when(ingestedEventRepository.countBySourceTeamReceivedSinceForOrganization(
+                eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class)))
+                .thenReturn(List.of(new EventCount("T03", 2L)));
+        when(ingestionFailureRepository.countDeadLetteredBySourceTeamForOrganization(
+                TestOrganizations.ORGANIZATION_ID)).thenReturn(List.of(new DeadLetterCount("T03", 1L)));
+
+        // WHEN
+        List<SourceIngestionStatsDto> stats = service.findAllSourceStats();
+
+        // THEN
+        SourceIngestionStatsDto idle = stats.get(0);
+        assertEquals(0L, idle.getEventsProcessed());
+        assertNull(idle.getLastEventAt());
+        SourceIngestionStatsDto active = stats.get(1);
+        assertEquals(3L, active.getEventsProcessed());
+        assertEquals(1L, active.getDeadLettered());
+        assertEquals(0L, active.getDuplicatesDiscarded());
+        assertEquals(2L, active.getEventsLastHour());
+        assertEquals(lastEvent, active.getLastEventAt());
+        assertEquals(new BigDecimal("0.2500"), active.getErrorRatio());
+        verify(ingestedEventRepository, never()).countBySourceTeamReceivedSince(any());
+    }
+
+    @Test
+    @DisplayName("Platform callers still read the platform-wide counters")
+    void findAllSourceStats_platformContext_returnsPlatformCounters() {
+        // GIVEN no organization in the request
+        givenPar23(15);
+        when(ingestionCounterRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(counter("T03", OffsetDateTime.now(ZoneOffset.UTC))));
+        when(ingestedEventRepository.countBySourceTeamReceivedSince(any())).thenReturn(List.of());
+
+        // WHEN
+        List<SourceIngestionStatsDto> stats = service.findAllSourceStats();
+
+        // THEN
+        assertEquals(10L, stats.get(0).getEventsProcessed());
+        assertEquals(2L, stats.get(0).getDuplicatesDiscarded());
+        verifyNoInteractions(ingestionFailureRepository);
+    }
+
+    @Test
+    @DisplayName("The report variant is scoped to the organization too")
+    void findStatsForReport_organizationContext_returnsItsOwnNumbers() {
+        // GIVEN
+        setOrganizationContext();
+        givenPar23(15);
+        when(ingestionCounterRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(counter("T03", OffsetDateTime.now(ZoneOffset.UTC))));
+        when(ingestedEventRepository.summarizeBySourceTeamForOrganization(TestOrganizations.ORGANIZATION_ID))
+                .thenReturn(List.of());
+        when(ingestedEventRepository.countBySourceTeamReceivedSinceForOrganization(
+                eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class))).thenReturn(List.of());
+        when(ingestionFailureRepository.countDeadLetteredBySourceTeamForOrganization(
+                TestOrganizations.ORGANIZATION_ID)).thenReturn(List.of());
+
+        // WHEN
+        List<SourceIngestionStatsDto> stats = service.findStatsForReport();
+
+        // THEN
+        assertEquals(0L, stats.get(0).getEventsProcessed());
+    }
+
+    @Test
+    @DisplayName("Organization users only read the events of their organization")
+    void findLatestEvents_organizationContext_readsOnlyItsOrganization() {
+        // GIVEN
+        setOrganizationContext();
+        when(ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDesc(
+                TestOrganizations.ORGANIZATION_ID, PageRequest.of(0, 50))).thenReturn(List.of());
+        when(ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                TestOrganizations.ORGANIZATION_ID, "T03", PageRequest.of(0, 50))).thenReturn(List.of());
+
+        // WHEN
+        service.findLatestEvents(null, 50);
+        service.findLatestEvents(" T03 ", 50);
+
+        // THEN
+        verify(ingestedEventRepository).findByOrganizationIdOrderByReceivedAtDesc(
+                TestOrganizations.ORGANIZATION_ID, PageRequest.of(0, 50));
+        verify(ingestedEventRepository).findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                TestOrganizations.ORGANIZATION_ID, "T03", PageRequest.of(0, 50));
+        verify(ingestedEventRepository, never()).findAllByOrderByReceivedAtDesc(any());
+        verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDesc(anyString(), any());
+    }
+
+    private static void setOrganizationContext() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
     private static IngestionCounter counter(String team, OffsetDateTime lastEventAt) {
@@ -94,6 +240,40 @@ class IngestionReportServiceImplTest {
 
         @Override
         public long getEvents() {
+            return count;
+        }
+    }
+
+    /** Row of the per-organization totals query. */
+    private record EventTotals(String team, long count, OffsetDateTime lastReceivedAt)
+            implements SourceEventTotals {
+
+        @Override
+        public String getSourceTeam() {
+            return team;
+        }
+
+        @Override
+        public long getEvents() {
+            return count;
+        }
+
+        @Override
+        public OffsetDateTime getLastReceivedAt() {
+            return lastReceivedAt;
+        }
+    }
+
+    /** Row of the per-organization dead letter query. */
+    private record DeadLetterCount(String team, long count) implements SourceDeadLetterCount {
+
+        @Override
+        public String getSourceTeam() {
+            return team;
+        }
+
+        @Override
+        public long getFailures() {
             return count;
         }
     }
@@ -466,7 +646,8 @@ class IngestionReportServiceImplTest {
     @DisplayName("Limit out of 1..200 range is rejected without querying repository")
     void findLatestEvents_limitOutOfRange_throwsIllegalArgument() {
         // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> service.findLatestEvents(null, 0));
+        final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> service.findLatestEvents(null, 0));
+        assertEquals("Limit must be between 1 and " + IngestionReportServiceImpl.MAX_EVENTS_LIMIT, ex.getMessage());
         assertThrows(IllegalArgumentException.class,
                 () -> service.findLatestEvents(null, IngestionReportServiceImpl.MAX_EVENTS_LIMIT + 1));
         verifyNoInteractions(ingestedEventRepository);
@@ -484,7 +665,7 @@ class IngestionReportServiceImplTest {
         event.setProducer("tema-03-desafios");
         event.setOccurredAt(NOW.minusSeconds(5));
         event.setReceivedAt(NOW);
-        event.setPayload("{\"courseId\":\"cur-1\"}");
+        event.setPayload("{\"courseId\":\"cur-1\",\"challenge_id\":\"ch-1\"}");
         when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50)))
                 .thenReturn(List.of(event));
 
@@ -501,6 +682,7 @@ class IngestionReportServiceImplTest {
         assertEquals(NOW, dto.getReceivedAt());
         assertEquals("cur-1", dto.getCourseId());
         assertEquals(IngestionScope.COURSE, dto.getScope());
+        assertEquals("ch-1", dto.getChallengeId());
     }
 
     @Test
@@ -519,6 +701,7 @@ class IngestionReportServiceImplTest {
         // THEN
         assertNull(dto.getCourseId());
         assertEquals(IngestionScope.PLATFORM, dto.getScope());
+        assertNull(dto.getChallengeId());
     }
 
     @Test
@@ -537,5 +720,6 @@ class IngestionReportServiceImplTest {
         // THEN
         assertNull(dto.getCourseId());
         assertEquals(IngestionScope.PLATFORM, dto.getScope());
+        assertNull(dto.getChallengeId());
     }
 }

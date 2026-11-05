@@ -25,4 +25,12 @@ public class CourseParameterDefaultDto extends ParameterResponseDto {
             example = "{\"min\": 1, \"max\": 10}")
     @JsonProperty("constraints")
     private Object constraints;
+
+    /**
+     * Lifecycle status of parameter definition (ACTIVE/DEPRECATED).
+     */
+    @Schema(description = "Lifecycle status of the parameter definition: ACTIVE or DEPRECATED",
+            example = "ACTIVE")
+    @JsonProperty("lifecycle_status")
+    private String lifecycleStatus;
 }

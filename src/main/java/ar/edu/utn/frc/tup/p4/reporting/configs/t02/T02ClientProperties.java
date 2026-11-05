@@ -51,7 +51,7 @@ public class T02ClientProperties {
 
     /** Scope that course-service checks on the cohort configuration read. */
     @NotBlank
-    private String courseConfigScope = "course.cohort-configuration.read";
+    private String courseConfigScope = "course.parameters.read";
 
     /**
      * Effective configuration of a cohort, relative to the base path; the
@@ -60,9 +60,12 @@ public class T02ClientProperties {
     @NotBlank
     private String courseConfigPath = "/course-cohorts/{courseCohortId}/configuration";
 
-    /** Cohort roles that count as teaching staff; a student never does. */
+    /**
+     * Cohort roles that count as teaching staff, the three staff roles of
+     * course-service (CohortProfessorRole); a student never does.
+     */
     @NotEmpty
-    private List<String> teacherRoles = List.of("PROFESSOR", "PROFESSOR_READ_ONLY");
+    private List<String> teacherRoles = List.of("GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY");
 
     /** Connect timeout, in ms. */
     @Positive

@@ -1,8 +1,14 @@
 # 05 — Endpoints y autorización
 
-> Inventario real al 23/10/2026: **25 controladores** y **65 operaciones** (cada una puede responder
-> además por sus alias legacy). La fuente siempre actualizada es `/v3/api-docs` y
+> Inventario real de `develop` al 02/11/2026 (`cc5c1dfb`): **30 controladores** y **79
+> operaciones**, incluyendo `PingController` y `/ping` (29 y 78 sin ping; los alias legacy no se
+> cuentan de nuevo). El corte histórico del 27/10 (28 y 71) está en
+> [14](14-avances-y-pendientes.md). La fuente siempre actualizada es `/v3/api-docs` y
 > `/swagger-ui.html`.
+>
+> La columna **Rol** de las tablas describe la decisión legacy por rol. Los endpoints adoptados
+> llevan además `@RequirePermission` con un código `backoffice.*`; ese permiso decide solo con
+> `authz.mode=on` (ver [07](07-seguridad.md#organización-y-permisos)).
 
 ## Prefijos y alias
 
@@ -27,8 +33,9 @@ autoriza localmente con `@PreAuthorize`.
 | `ADMIN` | `hasRole('ADMIN')` |
 | `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
 | `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` (o el legacy `SCOPE_READ_PARAMS`) |
-| `GIT_GLOBAL_REPOSITORY_READER` | ADMIN, o `MS` con `backoffice.git.global-repository.read` |
-| `SETTINGS_READERS` | ADMIN/PROFESSOR, o `MS` con el scope de lectura de sistema |
+| `GIT_ORGANIZATION_REPOSITORY_READER` | `MS` con `backoffice.git.organization-repository.read`; la organización llega en el query `organization_id` |
+| `SETTINGS_READERS` | `isAuthenticated()`: cualquier persona o servicio autenticado; sin scope específico |
+| `PERSONS_ONLY` | `hasAnyRole('ADMIN','GESTOR','PROFESSOR','STUDENT')`: personas, sin tokens de servicio |
 
 Roles reconocidos por el filtro: `ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`; `MS` solo para tokens
 de servicio. `PROFESOR` y `ALUMNO` **no** son roles válidos: el contrato es `PROFESSOR`/`STUDENT`.
@@ -40,17 +47,19 @@ Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
 
 | Grupo | Base | Operaciones | Rol mínimo |
 |---|---|---:|---|
-| Parámetros | `/parameters` | 10 | Lectura: `PARAMETER_READERS`; escritura: `ADMIN` |
-| Sistema | `/system-settings` | 2 | Lectura: ADMIN/PROFESSOR/MS; escritura: `ADMIN` |
-| Git global | `/git-integrations/global-repository` | 4 + callback | `ADMIN`; resolución con scope |
+| Parámetros | `/parameters` | 15 | Lectura: `PARAMETER_READERS`; escritura y descarga: `ADMIN` con `@RequirePermission` |
+| Sistema | `/system-settings` | 2 | Lectura: autenticado; escritura: `ADMIN` con `backoffice.settings.write` |
+| Git por organización | `/git-integrations/organization-repository` | 4 + callback | `ADMIN` con contexto de organización; resolución M2M con scope |
 | Auditoría | `/audit` | 1 | `ADMIN` |
-| LLM | `/llm/**` | 15 | `ADMIN` |
+| LLM | `/llm/**` | 16 | `ADMIN` |
 | Contratos y frescura | `/reports/contracts`, `/reports/health/freshness`, `/reports/ingestion/events` | 3 | `ADMIN` |
+| Monitor de ingesta | `/reports/ingestion/overview`, `/failures`, `/history`, `/history/{id}` | 4 | `ADMIN` (`backoffice.ingestion.read`) |
 | Reportes dinámicos | `/reports/metrics`, `/reports/run`, `/reports/templates` | 7 | `ADMIN_OR_PROFESSOR` |
 | Exportaciones | `/reports/exports` | 3 | `ADMIN_OR_PROFESSOR` |
-| Panel y KPIs | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform` | 3 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Panel, KPIs y resumen global | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform`, `/reports/platform/overview`, `/reports/platform/teacher` | 5 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Exportación de KPIs | `/reports/courses/{courseId}/kpis/export`, `/reports/platform/kpis/export` | 2 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 16 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Ping | `/ping` | 1 | Público |
 
 ## Parámetros
 
@@ -60,22 +69,73 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 |---|---|---|---|---|---|
 | GET | `/parameters` | `PARAMETER_READERS` | — | `List<ParameterResponseDto>` | 200 |
 | GET | `/parameters/{key}` | `PARAMETER_READERS` | `key` (ej. `PAR-13`) | `ParameterResponseDto` | 200 / 404 |
+| GET | `/parameters/{key}/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `ParameterResponseDto` efectivo | 200 / 403 / 404 |
 | PUT | `/parameters/{key}` | `ADMIN` | `UpdateParameterRequestDto` + `Idempotency-Key` | `ParameterResponseDto` | 200 / 400 / 404 / 409 / 422 |
+| DELETE | `/parameters/{key}` | `ADMIN` | — | `ParameterResponseDto` (override eliminado o definición tenant dada de baja) | 200 / 403 / 404 / 409 |
 | GET | `/parameters/{key}/history` | `ADMIN` | — | `List<ParameterHistoryResponseDto>` | 200 |
-| POST | `/parameters` | `ADMIN` | `ParameterDefinitionRequestDto` | `ParameterDefinitionResponseDto` | 201 / 400 / 409 |
+| POST | `/parameters` | `ADMIN` | `ParameterDefinitionRequestDto` | `ParameterDefinitionResponseDto` | 201 / 400 / 403 / 409 |
 | GET | `/parameters/definitions` | `PARAMETER_READERS` | — | `List<ParameterDefinitionResponseDto>` | 200 |
 | GET | `/parameters/definitions/{key}` | `PARAMETER_READERS` | — | `ParameterDefinitionResponseDto` | 200 / 404 |
 | GET | `/parameters/capabilities?owner=T0X` | `PARAMETER_READERS` | `owner` obligatorio | `ParameterCatalogResponseDto` | 200 / 400 |
 | GET | `/parameters/course-defaults` | `PARAMETER_READERS` | — | `List<CourseParameterDefaultDto>` | 200 |
+| GET | `/parameters/course-defaults/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `List<CourseParameterDefaultDto>` efectivo | 200 / 403 |
 | GET | `/parameters/course-defaults/{key}` | `PARAMETER_READERS` | — | `CourseParameterDefaultDto` | 200 / 404 |
 | POST | `/parameters/{key}/validate` | `PARAMETER_READERS` | `ValidateParameterRequestDto` (body opcional) | `ValidationResult` | 200 |
+| GET | `/parameters/export` | `ADMIN` (`backoffice.parameter.read`) | `type` obligatorio (`SYSTEM` o `COURSE`), `format` (`csv` por defecto, `pdf`, `xlsx`) | archivo | 200 / 400 / 403 |
+
+`GET /parameters/export` descarga una pestaña del catálogo: las mismas filas que `GET /parameters`
+(valores efectivos de la organización del header, o los de plataforma sin él), filtradas por
+`parameter_type`, sin importar su estado. Un parámetro dado de baja sale con estado `Inactivo` y
+cualquier otro con `Activo`, como el filtro de la pantalla. Columnas: Clave, Nombre, Descripción,
+Valor, Versión (numérica en Excel), Estado, Consumidores y Actualizado; el valor que no es texto se
+escribe como el JSON guardado y las filas siguen el orden de la pantalla (el número de la clave). El
+archivo no lleva quién cambió un parámetro. Se llama `export_parameters_{system|course}_<yyyyMMdd_HHmmss>.<ext>`,
+sale sin caché, y un `type` ausente o desconocido y un `format` desconocido responden 400. Usa los
+mismos escritores CSV/PDF/XLSX que el resto de las descargas (`ExportFileWriters`); el JSON de la
+pantalla se arma en el navegador y no pasa por este endpoint. El literal `/export` precede a
+`/{key}`, así que una clave que se llame `export` no se puede leer por clave.
+
+`GET /parameters` omite PAR-26 (se administra desde SYS-06). La lectura/escritura por clave,
+el historial y las definiciones se conservan. El owner canónico de T08 es `T08_ACCOUNTING`.
+
+Los GET `/parameters/definitions`, `/parameters/capabilities`, `/parameters/course-defaults` y
+`/parameters/course-defaults/{key}` son lecturas globales de catálogo/default de plataforma y
+funcionan sin organización. `GET /parameters` y `GET /parameters/{key}` devuelven defaults de
+plataforma sin header y valores efectivos cuando llega `X-Organization-Id`; el endpoint explícito
+`/effective` siempre exige ese header. Las operaciones de escritura, validación, historial y
+exportes tenant requieren organización. El header confiable es la fuente de contexto; el query
+`organization_id`, si aparece, solo se compara: un mismatch responde `403` `organization-mismatch`,
+y una operación tenant de servicio sin header responde `403` `organization-required` como
+`application/problem+json`.
+
+`POST /parameters` crea una definición de plataforma sin header, o una definición tenant con header.
+En modo tenant, una clave libre debe cumplir `org.<name>`, ser `COURSE`, omitir
+`owner_microservice` (Backoffice fija `T12_BACKOFFICE`) y usar un tipo de valor admitido. Una clave
+declarada por un micro requiere una capacidad `OFFERED` con `scope=ORGANIZATION`; el alcance omitido
+en el evento de catálogo se interpreta como `ORGANIZATION`, mientras `PLATFORM` no admite alta
+tenant. `GET /parameters/definitions/{key}`, listar, actualizar, borrar y consultar historial solo
+resuelven definiciones y filas de la organización del header; una clave `org.*` de otra organización
+responde 404.
+
+Courses puede validar un override de cohorte `org.*` con `POST /parameters/{key}/validate`; la clave
+debe ser `COURSE`. Backoffice devuelve las reglas y la versión tenant, mientras Courses conserva la
+persistencia del valor por cohorte en su mecanismo actual.
+
+`PUT /parameters/{key}` y `DELETE /parameters/{key}` operan sobre la organización activa (V151) y
+exigen contexto de organización; el catálogo compartido nunca se escribe desde ese contexto (PR #288
+y #292). `DELETE` elimina el override de la organización, registra la baja en
+`organization_parameter_history` con una versión nueva y devuelve el parámetro tal como lo ve la
+organización. Si la clave es una definición propia de la organización (`org.*`), la deprecia. Una clave
+de plataforma sin override responde `403` y cualquier otra sin override, `409`; la descripción OpenAPI
+del endpoint ya refleja ese comportamiento.
 
 **`UpdateParameterRequestDto`**: `value` (obligatorio, JSON libre) y `reason` (opcional, ≤ 500).
 **`ParameterResponseDto`**: `key`, `name`, `description`, `value`, `version`, `status`, `value_type`,
 `consumers`, `parameter_type`, `updated_at`, `owner_microservice`, `origin`, `readiness`,
-`dynamic`, `drift`.
+`organization_id`, `scope`, `dynamic`, `drift`.
 **`ParameterDefinitionRequestDto`**: `param_key`, `name`, `description`, `owner_microservice`
-(`T01_USERS`…`T12_BACKOFFICE`), `parameter_type` (`COURSE`/`SYSTEM`), `value_type`
+(`T01_USERS`…`T12_BACKOFFICE` para plataforma/capacidad; opcional para `org.*`),
+`parameter_type` (`COURSE`/`SYSTEM`), `value_type`
 (`INTEGER`/`DECIMAL`/`BOOLEAN`/`STRING`/`OBJECT`/`ARRAY`), `validation_rules`, `default_value`.
 **`ValidationResult`**: `valid`, `errors[]` (`field`, `code`, `params`, `message`), `global_version`.
 
@@ -83,31 +143,44 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 
 | Método | Path | Rol | Request | Response |
 |---|---|---|---|---|
-| GET | `/system-settings` | ADMIN/PROFESSOR/MS con scope | — | `List<SystemSettingResponseDto>` (`key`, `value`, `version`) |
+| GET | `/system-settings` | Cualquier identidad autenticada, sin scope específico | — | `List<SystemSettingResponseDto>` (`key`, `value`, `version`) |
 | PUT | `/system-settings/{key}` | `ADMIN` | `UpdateSystemSettingRequestDto` (`value` libre) | `SystemSettingResponseDto` |
 
-`SYS-07` acepta `null` para borrar el logo; el resto valida contra `SystemSettingRules`.
+`SYS-07` acepta `null` para borrar el logo. `SYS-08` acepta `null` o una data URL base64 de
+SVG/PNG/ICO/WebP de hasta 512 KiB para el favicon. Las reglas viven en `SystemSettingRules`.
 
-## Git global
+## Git por organización
 
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
-| POST | `/git-integrations/global-repository/installations` | `ADMIN` | Body opcional, ignorado en runtime y documentado en OpenAPI: `{}` o `StartInstallationRequestDto` (`organization` legacy, deprecado) | `StartInstallationResponseDto` (`authorization_url`, `expires_at`) | 201 / 409 / 503 |
-| GET | `/git-integrations/global-repository` | `ADMIN` | — | `GitIntegrationResponseDto` | 200 / 404 |
-| PUT | `/git-integrations/global-repository` | `ADMIN` | `UpdateGitIntegrationRequestDto` (`enabled`) + `Idempotency-Key` | `GitIntegrationResponseDto` | 200 / 409 |
-| GET | `/git-integrations/global-repository/resolved` | `GIT_GLOBAL_REPOSITORY_READER` | — | `ResolvedGitIntegrationDto` | 200 / 404 |
-| GET | `/api/backoffice/public/git-integrations/github/callback` | público | `installation_id`, `setup_action`, `state` | redirect `302` a `frontend-return-url` con `result`; sin URL de retorno: `204` cancelación, `200` éxito | 302 / 204 / 200 / 400 / 409 |
+| POST | `/git-integrations/organization-repository/installations` | `ADMIN` de la organización | Body opcional `{ "return_path": "/o/<slug>/admin/settings" }`; `organization` legacy se ignora | `StartInstallationResponseDto` (`authorization_url`, `expires_at`) | 201 / 400 / 409 / 503 |
+| GET | `/git-integrations/organization-repository` | `ADMIN` de la organización | — | `GitIntegrationResponseDto` con `organization_id` | 200 / 404 |
+| PUT | `/git-integrations/organization-repository` | `ADMIN` de la organización | `UpdateGitIntegrationRequestDto` (`enabled`) + `Idempotency-Key` | `GitIntegrationResponseDto` con `organization_id` | 200 / 404 / 409 |
+| GET | `/git-integrations/organization-repository/resolved` | `GIT_ORGANIZATION_REPOSITORY_READER` | `organization_id` UUID obligatorio | `ResolvedGitIntegrationDto` con `organization_id` | 200 / 400 / 404 / 409 |
+| GET | `/api/backoffice/public/git-integrations/github/callback` | público | `installation_id`, `setup_action`, `state` | redirect `302` al origen frontend configurado + `return_path` persistido con `result`; sin ruta persistida: `204` cancelación, `200` éxito | 302 / 204 / 200 / 400 / 409 / 422 |
 
-> **Git global:** el `POST /installations` ya no recibe `organization`; el campo legacy del body está deprecado, se ignora y no determina el vínculo. La organización canónica sale de la verificación contra Practical Challenges. El callback vincula el `installation_id` al `state` antes de la llamada remota, permite reintentar el mismo id, rechaza uno distinto y conserva el switch `enabled` al reinstalar. Sin `frontend-return-url`, una cancelación válida responde `204` sin cuerpo y una instalación completada responde `200`. Los rechazos terminales del verificador son `400/404/422` (target no organización); `401/403` de autenticación M2M, los `5xx`/timeout/rate limit y la respuesta inconsistente del verificador son transitorios. La verificación saliente requiere el scope `practical-challenge.github.installation.verify` para `backoffice-service`; su grant debe comprobarse en plataforma y no se infiere del catálogo local.
+> **Git por organización:** el tenant de una persona sale sólo de `X-Organization-Id`; nunca de body, query ni header libre. `POST /installations` sólo acepta `return_path` relativo con la allowlist `/o/<slug>/admin/settings` (sin host, query, fragmento, `..` ni segmentos codificados); un valor inválido es `400` y no crea flujo. La ruta se guarda con el flujo y el callback la usa bajo el origen configurado; la sesión del navegador no puede cambiarla. Sin ruta persistida no se inventa un redirect (`200`/`204`). El callback vincula el `installation_id` al `state` antes de la llamada remota, permite reintentar el mismo id, rechaza uno distinto y conserva el switch `enabled` al reinstalar. El login de organización de GitHub sale de la verificación contra Practical Challenges; el tenant de AulaQuest sale del flujo persistido. La verificación no acredita la propiedad externa de la instalación: rige el primer registro exitoso de `installation_id`, sin prueba de ownership externo. Los rechazos terminales del verificador son `400/404/422` (target no organización); `401/403` de autenticación M2M, los `5xx`/timeout/rate limit y la respuesta inconsistente del verificador son transitorios. La verificación saliente requiere el scope `practical-challenge.github.installation.verify` para `backoffice-service`; su grant debe comprobarse en plataforma y no se infiere del catálogo local.
+
+**Callback compartido (#281):** si el `state` no pertenece a Backoffice y existe
+`GIT_COURSE_CALLBACK_URL`, responde `302` a ese destino con `state` y, cuando llegan,
+`installation_id`/`setup_action`. No consume ni valida el estado de Cursos; Cursos lo valida.
+Un estado propio, incluso vencido, sigue el flujo local. Sin destino configurado se conserva
+el tratamiento local anterior. El destino sale de configuración del servidor.
 
 ## Auditoría
 
 | Método | Path | Rol | Query | Response |
 |---|---|---|---|---|
-| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
+| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key` o `actor_id`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
 
 Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`, `actor_id`, `role`,
 `source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `old_value`, `new_value`.
+
+`q` busca por coincidencia parcial, sin distinguir mayúsculas, en la clave, el nombre del parámetro (catálogo
+compartido o definición propia de la organización) y el autor; `%` y `_` se buscan literales. **No ignora
+tildes**: `maximo` no encuentra `máximo` (hace falta la extensión `unaccent` de la base). `sort` ordena todo el
+historial, no solo la página; un valor distinto de los listados responde 400. La exportación (` PARAMETERS_AUDIT`)
+todavía **no toma** `q` ni `sort`.
 
 ## Gobernanza LLM
 
@@ -163,6 +236,22 @@ Los cuerpos se retransmiten tal como los devuelve T07: sus claves **no** se norm
 `threshold_minutes`, `events_last_hour`, `error_ratio`, `health_status`
 (`HEALTHY`/`DEGRADED`/`STALE`).
 
+### Monitor de ingesta por período (PR #294, V155)
+
+Base: `/api/backoffice/reports/ingestion` (alias `/api/reports/ingestion`). Todas las operaciones
+son `GET` y exigen `backoffice.ingestion.read` (legacy `ADMIN`).
+
+| Path | Query | Response |
+|---|---|---|
+| `/overview` | `from`, `to` | `IngestionOverviewDto`: fuentes totales, activas, inactivas, con fallas, desconectadas y deshabilitadas; eventos procesados; fallos, abiertos y recuperados; `error_rate`; `last_processed_at` |
+| `/failures` | `sourceTeam`, `status` (`FAILED`/`RECOVERED`), `stage` (`ENVELOPE`/`PAYLOAD`/`PROCESSING`), `eventType`, `q`, `from`, `to`, `page`, `size` | `IngestionPageDto<IngestionFailureDto>` |
+| `/history` | `sourceTeam`, `eventType`, `q`, `from`, `to`, `page`, `size` | `IngestionPageDto<IngestedEventDto>` |
+| `/history/{id}` | `id` UUID | `IngestedEventDetailDto` |
+
+Cada fallo es una fila de `reporting.ingestion_failure` y no guarda el payload. Un fallo sin
+organización resuelta (`organization_id` nulo) solo lo ve la plataforma, nunca una cuenta de
+organización. Los fallos anteriores a V155 existen únicamente como `ingestion_counter.dead_lettered`.
+
 `ReadContractResponseDto`: `source_team`, `source_name`, `topic`, `mechanism`, `event_types`,
 `contract_status`, `contract_version`, `freshness`, `last_event_at`, `events_processed`,
 `duplicates_discarded`, `dead_lettered`, `minutes_since_last_event`, `threshold_minutes`.
@@ -172,7 +261,7 @@ Los cuerpos se retransmiten tal como los devuelve T07: sus claves **no** se norm
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
 | GET | `/reports/metrics` | `ADMIN_OR_PROFESSOR` | — | `List<ReportMetricInfoDto>` | 200 |
-| POST | `/reports/run` | `ADMIN_OR_PROFESSOR` | `ReportRunRequestDto` | `ReportRunResponseDto` | 200 / 400 |
+| POST | `/reports/run` | `ADMIN_OR_PROFESSOR` | `ReportRunRequestDto` | `ReportRunResponseDto` | 200 / 400 / 422 |
 | GET | `/reports/templates` | `ADMIN_OR_PROFESSOR` | — | `List<ReportTemplateDto>` | 200 |
 | POST | `/reports/templates` | `ADMIN_OR_PROFESSOR` | `ReportTemplateDto` | `ReportTemplateDto` + `Location` | 201 |
 | PUT | `/reports/templates/{id}` | `ADMIN_OR_PROFESSOR` | `ReportTemplateDto` | `ReportTemplateDto` | 200 |
@@ -185,21 +274,99 @@ Los cuerpos se retransmiten tal como los devuelve T07: sus claves **no** se norm
 **`ReportRunResponseDto`**: `metrics`, `group_by`, `rows[]`, `unavailable_metrics`, `page`, `size`,
 `total_elements`, `freshness`.
 
+`ReportPeriodResolver` lee min/default/max de SYS-05 en cada pedido (#264). Si el setting no
+es válido, `SystemSettingService` usa 7/30/180; si el servicio no existe o falla la lectura, el
+último respaldo es `reporting.dynamic.*`. Los errores de período son `422` y exponen el límite
+real en `params`.
+
 Catálogo cerrado de métricas: `ACTIVE_STUDENTS`, `WEEKLY_ACTIVITY`, `RESOLUTION_PACE`,
 `APPROVAL_RATE`, `FAILURE_RATE`, `AVG_RESOLUTION_TIME`, `AI_TUTOR_USAGE`, `XP_EARNED`,
 `RISK_DISTRIBUTION`, `CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`, `PROMOTION_RATE`, `DROPOUT_RATE`, `LATE_SUBMISSIONS`.
 Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDED`.
 
+**Métricas de promoción y abandono** (`PROMOTION_RATE`, `DROPOUT_RATE`): vienen de los conteos de estado
+académico final que Cursos agrega a `COURSE_COHORT_ARCHIVED` (`final_academic_status_counts`, código literal a
+cantidad, y `validated_enrollments`, tpi-course#289; contrato en `V172`, hace falta
+`INGESTION_T02_COHORT_ARCHIVED_ENABLED` para que haya datos). Cursos no clasifica los códigos: el Backoffice
+decide cuáles son promoción y cuáles abandono (`reporting.dynamic.promoted-statuses`, por defecto `PROMOTED`, y
+`reporting.dynamic.dropout-statuses`, por defecto `DROPPED_OUT`).
+
+- Cada tasa es un porcentaje (un decimal) de las matrículas `VALIDATED` y activas de la cohorte al archivarse.
+  Las bajas (`STUDENT_UNENROLLED`) no entran en el denominador ni se cuentan como abandono.
+- Solo agregados, con el mismo mínimo de personas que las encuestas (PAR-18, sobre `validated_enrollments`): una
+  cohorte por debajo deja sus celdas vacías. Se agrupan solo por `COURSE` o sin agrupar, y no admiten filtro por
+  nivel de riesgo. Sin agrupar, el total suma **solo las cohortes que muestran sus valores**.
+- El período del reporte no aplica: solo hay dato de cohortes archivadas, una cohorte activa o archivada antes de
+  que Cursos enviara los conteos tiene celdas vacías.
+
+**Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
+`SURVEY_ABSTENTIONS`): vienen del resumen de encuesta cerrada que publica Cursos
+(`SURVEY_SUMMARY_CLOSED`, contrato acordado en V170; hace falta `INGESTION_T02_SURVEY_ENABLED` para que haya datos).
+Se calculan con las mismas reglas de anonimato que los KPI de CSAT (`CsatKpiCalculator`):
+
+- Solo agregados, y solo si la encuesta cerró y la cantidad de **personas** que la entregaron llega al mínimo
+  de PAR-18. Si no, **todas** las celdas del curso quedan vacías, también el conteo.
+- Se agrupan solo por `COURSE` o sin agrupar. Sin agrupar, el total suma **solo los cursos que muestran sus
+  valores**: los de encuesta abierta o por debajo del mínimo de PAR-18 no participan, así que no es el total
+  de todas las cohortes (la nota de cada métrica en `GET /reports/metrics` lo dice). Con `risk_levels` se
+  rechazan (400).
+- **El período del reporte no se aplica**: la encuesta es la que cerró en cada curso.
+- Mezcladas con métricas de actividad en un mismo reporte, comparten la fila del curso; el curso que una
+  familia no tiene queda con la celda vacía. Aplican igual en el export `DYNAMIC_METRICS`: PAR-18 se lee
+  antes de que el trabajo abra su transacción con el rol de RLS, que no puede leer los parámetros.
 ## Exportaciones
 
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
-| POST | `/reports/exports` | `ADMIN_OR_PROFESSOR` | `ExportRequestDto` | `ExportJobResponseDto` | 202 |
+| POST | `/reports/exports` | `ADMIN_OR_PROFESSOR` | `ExportRequestDto` | `ExportJobResponseDto` | 202 / 422 |
 | GET | `/reports/exports/{id}` | `ADMIN_OR_PROFESSOR` | — | `ExportJobResponseDto` | 200 / 404 |
 | GET | `/reports/exports/{id}/download` | `ADMIN_OR_PROFESSOR` | — | bytes + `Content-Disposition` | 200 / 404 / 409 / 410 |
 
-**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `filters` (`AuditExportFiltersDto`).
+**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `filters` (`AuditExportFiltersDto`, solo
+`PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`).
+
+**Reporte sin datos.** Antes de crear el job, el backend cuenta las filas con la misma consulta y el mismo
+alcance que usará el archivo. Si no hay ninguna responde **422 `BACKOFFICE_EXPORT_NO_DATA`** y no crea el job,
+para CSV, PDF y XLSX. Vale para las exportaciones asíncronas de este endpoint; `CsatKpiExportServiceImpl` no
+pasa por esta comprobación.
+
+**Export `DYNAMIC_METRICS`**: ejecuta el motor de `POST /reports/run` con la definición del pedido y escribe
+**todas** sus filas (sin paginar) en CSV, PDF o Excel. El pedido lleva **exactamente una** de dos fuentes, con
+los mismos nombres y reglas que `/reports/run`:
+
+```json
+{ "export_type": "DYNAMIC_METRICS", "format": "CSV",
+  "config": { "course_id": "COH-2026-2W2", "metrics": ["APPROVAL_RATE"], "group_by": ["WEEK"],
+              "from": "2026-10-01", "to": "2026-10-28" } }
+```
+```json
+{ "export_type": "DYNAMIC_METRICS", "format": "XLSX", "template_id": 12 }
+```
+
+- El curso sale de la definición: sin `course_id` es toda la plataforma (solo ADMIN). Un `course_id` del
+  pedido solo puede repetir el de la definición; si es otro, 400 `BACKOFFICE_EXPORT_COURSE_MISMATCH`.
+- La plantilla es la del usuario que pide el export (otra o inexistente: 404). Se resuelve al pedirlo.
+- Las reglas de la definición y los límites del período (SYS-05) se juzgan **al pedir el export**: un error
+  responde 400, 403, 404 o 422 y no crea el job. El período queda resuelto (`from` y `to`) en
+  `export_job.report_definition`.
+- Columnas: una por dimensión del `group_by`, una por métrica que se puede calcular hoy (con su unidad) y
+  `Período`. Una métrica no calculable no tiene columna; si no queda ninguna, 400
+  `BACKOFFICE_REPORT_METRIC_REQUIRED`. Sin dato es una celda vacía, nunca `0`.
+- **El archivo no avisa qué métricas se omitieron.** `/reports/run` las informa en `unavailable_metrics` y
+  el constructor del front deshabilita las que el catálogo no ofrece, así que solo se omiten en una
+  definición vieja (una plantilla guardada antes de que cambiara el catálogo, por ejemplo).
+- **Los nombres de los cursos.** Salen por su nombre cuando el `ExportNameResolver` lo conoce. Hoy el único
+  que existe es `NoOpExportNameResolver`, que no resuelve nombres: un reporte de plataforma agrupado por
+  curso los nombra por su posición («Curso 1», «Curso 2»…) y uno de un solo curso dice «Curso sin nombre».
+  Para nombrarlos falta el adaptador a Cursos (T02). Un identificador nunca llega al archivo.
+- Un valor del motor que el archivo no puede leer (una semana que no es una fecha, un nivel de riesgo que no
+  existe) queda como celda vacía; el job no falla por eso.
+- Sin `config` ni `template_id`, o con las dos: 400 `BACKOFFICE_REPORT_SOURCE_AMBIGUOUS`. `config` y
+  `template_id` en otro tipo de export: 400 `BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED`.
+- Un reporte que supera los intentos permitidos (`reporting.dynamic.max-facts`) deja el job en `FAILED` con
+  el mensaje del error de negocio en `error_message`.
+
 **`ExportType`**: `COHORT_SUMMARY`, `TEACHER_PANEL`, `DYNAMIC_METRICS`, `PARAMETERS_AUDIT`,
 `AI_CONSUMPTION_METRICS`, `STUDENTS_AT_RISK`.
 **`ExportFormat`**: `CSV`, `PDF`, `XLSX`.
@@ -212,13 +379,33 @@ Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDE
 | GET | `/reports/courses/{courseId}/teacher` | `ADMIN_OR_PROFESSOR` | — | `TeacherPanelResponseDto` |
 | GET | `/reports/courses/{courseId}/kpis` | `ADMIN_OR_PROFESSOR` | — | `CsatKpiDto` |
 | GET | `/reports/platform` | `ADMIN` | — | `List<CsatKpiDto>` |
+| GET | `/reports/platform/overview` | `ADMIN` | — | `PlatformOverviewDto` |
+| GET | `/reports/platform/teacher` | `ADMIN` (`backoffice.org-reports.read`) | — | `TeacherPanelResponseDto` |
 | GET | `/reports/courses/{courseId}/kpis/export` | `ADMIN_OR_PROFESSOR` | `format` (`csv` por defecto, `pdf`, `xlsx`) | archivo |
 | GET | `/reports/platform/kpis/export` | `ADMIN` | `format` | archivo |
 
 `TeacherPanelResponseDto`: `course_id`, `students[]`, `risk_distribution`, `course_approval_rate`,
 `freshness`, `lives_config` (`initial_lives`, `max_lives`, `source`).
-`CsatKpiDto`: `course_id`, `distribution`, `responses`, `abstentions`, `satisfied_pct`,
-`detractor_pct`, `insufficient_sample`, `available_after_course_close`, `freshness`.
+Cada alumno del panel por curso agrega `current_lives`: entero ≥ 0 o `null` sin dato, que puede
+superar `lives_config.max_lives`. No es el contador `lives_exhausted`. Se completa desde V51 y
+se siembra en segundo plano con los flags de T08; ver `12-riesgo-read-model.md`.
+
+`PlatformOverviewDto`: `generated_at`, `freshness`, `risk_distribution`, `active_students`,
+`approval_rate`, `open_alerts`. Riesgo cuenta inscripciones; actividad cuenta alumnos distintos
+en ventanas de 7/30 días; aprobación divide desafíos aprobados entre aprobados + reprobados.
+Cada bloque informa `AVAILABLE`, `NO_DATA` o `INSUFFICIENT_SAMPLE` (PAR-18); en los dos últimos
+sus valores son `null`. Alertas siempre es `AVAILABLE`, con 0 como conteo válido. No incluye
+identidades ni IDs/nombres de curso. `/reports/platform` conserva CSAT. El panel docente de
+toda la organización (`/reports/platform/teacher`, PR #290) reutiliza `TeacherPanelResponseDto` y
+exige `backoffice.org-reports.read`.
+
+`CsatKpiDto` (#307, V162): `course_id`, `status` (`AVAILABLE`, `INSUFFICIENT_SAMPLE`,
+`AVAILABLE_AFTER_COURSE_CLOSE` o `NO_DATA`), `distribution`, `responses`, `abstentions`,
+`satisfied_pct`, `detractor_pct`, `insufficient_sample`, `available_after_course_close`,
+`participation` (`eligible`, `submissions`, `rate_pct`), `nps` (`score`, `promoters_pct`,
+`passives_pct`, `detractors_pct`, `responses`, `distribution`), `targets` (`satisfied_pct`,
+`detractor_pct`) y `freshness`. `participation` y `nps` son `null` mientras estén ocultos o sin
+datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos agregados.
 
 ## Alertas
 
@@ -232,7 +419,7 @@ Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDE
 | POST | `/reports/alerts/evaluate` | `ADMIN` | — | `List<AlertResponseDto>` | 200 |
 | POST | `/reports/alerts/{id}/resolve` | `ADMIN` | — | `AlertResponseDto` | 200 |
 | POST | `/reports/alerts/{id}/notify` | `ADMIN_OR_PROFESSOR` | `AlertNotificationRequestDto` (`student_ids[]`, `reason` ≤ 450) | `AlertResponseDto` | 200 |
-| DELETE | `/reports/alerts/{id}` | `ADMIN` | UUID `id`; no body | No body; `ErrorApi` on failure | 204 / 400 / 401 / 403 / 404 |
+| DELETE | `/reports/alerts/{id}` | `ADMIN` | UUID `id`; no body | Sin cuerpo; `ProblemDetail` en errores | 204 / 400 / 401 / 403 / 404 |
 | POST | `/reports/alerts/manual` | `ADMIN_OR_PROFESSOR` | `ManualAlertRequestDto` + `Idempotency-Key` | `ManualAlertResponseDto` | 201 (200 si replay) |
 | GET | `/reports/alerts/manual` | `ADMIN_OR_PROFESSOR` | `courseId` | `List<ManualAlertResponseDto>` | 200 |
 | POST | `/reports/alert-thresholds` | `ADMIN` | `AlertThresholdRequestDto` | `AlertThresholdResponseDto` | 201 |
@@ -264,6 +451,30 @@ The command is isolated in `AlertDeletionController` / `AlertDeletionService`.
 
 **`AlertThresholdRequestDto`**: `indicator`, `course_id` (null = global), `min_value`, `max_value`,
 `enabled`, `duration_minutes`.
+
+**Duración sostenida (H-10 / #13202):** `duration_minutes` es opcional; null activa
+la alerta en la primera evaluación fuera del rango. Si se configura, debe ser al menos
+15 y múltiplo de 15: la primera infracción observada inicia una ventana persistente y
+la alerta se crea cuando una evaluación posterior sigue fuera del rango y ya transcurrió
+esa duración. No cambia la frecuencia del scheduler ni constituye un monitoreo continuo
+entre evaluaciones. Volver al rango, editar, deshabilitar o eliminar el umbral reinicia
+la ventana. En el PUT, `duration_minutes: null` explícito elimina la duración anterior
+y un cuerpo sin el campo la conserva (un cliente que no lo envía no la borra). La ventana
+persiste ante reinicios, se mantiene separada para cada curso de un umbral global y
+pertenece a la organización del umbral (V168).
+
+Límites de la medición:
+- **Margen de 1 minuto.** La duración se da por cumplida cuando falta menos de un minuto
+  (`AlertBreachTracker.OBSERVATION_TOLERANCE`). Dos corridas del cron de 15 minutos
+  pueden llegar a un mismo curso unos segundos antes de los 15 minutos; sin el margen, la
+  alerta se correría una corrida entera. Una evaluación manual puede dispararla, como
+  mucho, un minuto antes de la duración.
+- **Los huecos no cortan la ventana.** Solo la cortan una medición dentro del rango o un
+  cambio del umbral. Una corrida que no mide (métrica sin dato o muestra insuficiente) o un
+  período sin evaluaciones, por ejemplo con el servicio caído, no la reinician: la
+  siguiente medición fuera del rango cuenta desde la primera infracción observada.
+- **Cada PUT reinicia las ventanas**, aunque no cambie nada o solo cambie `enabled`.
+
 **`AlertIndicator`**: `FAILURE_RATE`, `INACTIVITY_DAYS`, `HIGH_RISK_STUDENTS_RATE`, `DROPOUT_RATE`,
 `CSAT_SATISFACTION`, `CSAT_DETRACTORS`.
 **`ManualAlertRequestDto`**: `course_id`, `title` (≤ 120), `message` (≤ 450), `recipients`
@@ -273,7 +484,7 @@ The command is isolated in `AlertDeletionController` / `AlertDeletionService`.
 
 | Header | Cuándo | Quién lo manda |
 |---|---|---|
-| `Idempotency-Key` | `PUT /parameters/{key}`, `PUT /git-integrations/...`, `POST /alerts/manual`, `POST /llm/golden-set/runs` (opcional) | Cliente |
+| `Idempotency-Key` | `PUT /parameters/{key}`, `PUT /git-integrations/organization-repository`, `POST /alerts/manual`, `POST /llm/golden-set/runs` (opcional) | Cliente |
 | `X-User-Id` | Todas las rutas privadas | Gateway (el servicio lo lee para auditoría) |
 | `traceparent`, `X-Request-Id` | Todas | Gateway |
 

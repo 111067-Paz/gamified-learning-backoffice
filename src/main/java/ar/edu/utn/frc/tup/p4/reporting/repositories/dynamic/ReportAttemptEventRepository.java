@@ -18,10 +18,12 @@ import java.util.stream.Stream;
  * Its only query is constant text: every value travels as a bind parameter
  * and none of them comes from the request.
  */
+@SuppressWarnings("PMD.CommentSize") // Checkstyle requires one @param per argument
 public interface ReportAttemptEventRepository extends Repository<IngestedEvent, UUID> {
 
     /**
      * Streams the events that close an attempt inside [start, end).
+     * @param organizationId organization read; null reads every organization
      * @param sourceTeams teams that publish the events
      * @param eventTypes event types that close an attempt
      * @param periodStart first instant of the period, inclusive
@@ -31,13 +33,15 @@ public interface ReportAttemptEventRepository extends Repository<IngestedEvent, 
     @Query("""
             select e.eventId as eventId, e.occurredAt as occurredAt, e.eventType as eventType, e.payload as payload
             from IngestedEvent e
-            where e.sourceTeam in :sourceTeams and e.eventType in :eventTypes
+            where (:organizationId is null or e.organizationId = :organizationId)
+              and e.sourceTeam in :sourceTeams and e.eventType in :eventTypes
               and e.occurredAt >= :periodStart and e.occurredAt < :periodEnd
             """)
     // Without a fetch size the PostgreSQL driver loads the whole result in
     // memory before the stream gives its first row: 500 rows per round trip.
     @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = "500"))
-    Stream<AttemptEventRow> streamAttempts(@Param("sourceTeams") Collection<String> sourceTeams,
+    Stream<AttemptEventRow> streamAttempts(@Param("organizationId") UUID organizationId,
+            @Param("sourceTeams") Collection<String> sourceTeams,
             @Param("eventTypes") Collection<String> eventTypes,
             @Param("periodStart") OffsetDateTime periodStart,
             @Param("periodEnd") OffsetDateTime periodEnd);

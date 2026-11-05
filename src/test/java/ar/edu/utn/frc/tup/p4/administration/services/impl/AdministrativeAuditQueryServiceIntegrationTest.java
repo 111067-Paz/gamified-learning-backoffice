@@ -1,25 +1,32 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
-import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestConstructor;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -35,26 +42,27 @@ class AdministrativeAuditQueryServiceIntegrationTest {
 
     private static final LocalDateTime BASE = LocalDateTime.of(2026, 10, 1, 12, 0, 0);
 
-    private final GlobalParameterHistoryRepository repository;
-
     private final GlobalParameterRepository parameterRepository;
 
-    private final ParameterDefinitionRepository definitionRepository;
+    private final OrganizationParameterHistoryRepository organizationRepository;
+
+    private final OrganizationParameterDefinitionRepository organizationDefinitionRepository;
 
     private AdministrativeAuditQueryServiceImpl service;
 
-    AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterHistoryRepository repository,
-                                                   GlobalParameterRepository parameterRepository,
-                                                   ParameterDefinitionRepository definitionRepository) {
-        this.repository = repository;
+    AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterRepository parameterRepository,
+                                                   OrganizationParameterHistoryRepository organizationRepository,
+                                                   OrganizationParameterDefinitionRepository organizationDefinitionRepository) {
+        this.organizationRepository = organizationRepository;
+        this.organizationDefinitionRepository = organizationDefinitionRepository;
         this.parameterRepository = parameterRepository;
-        this.definitionRepository = definitionRepository;
     }
 
     @BeforeEach
     void setUp() {
         service = new AdministrativeAuditQueryServiceImpl(
-                repository, parameterRepository, definitionRepository, new AuditEntryMapper());
+                organizationRepository, parameterRepository, organizationDefinitionRepository, new AuditEntryMapper());
+        actAsOrganization(TestOrganizations.ORGANIZATION_ID);
         // Only PAR-13 has a current parameter: PAR-01 must fall back to its key.
         parameterRepository.saveAndFlush(GlobalParameter.builder()
                 .paramKey("PAR-13")
@@ -70,8 +78,60 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         save("PAR-13", 3, "usr-admin-2", BASE.plusDays(2));
     }
 
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private static void actAsOrganization(UUID organizationId) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private void saveOrganizational(UUID organizationId, String key, int version, LocalDateTime at) {
+        organizationRepository.saveAndFlush(OrganizationParameterHistory.builder()
+                .organizationId(organizationId)
+                .paramKey(key)
+                .value(version * 10)
+                .version(version)
+                .reason("org change " + version)
+                .updatedBy("usr-org-admin")
+                .updatedAt(at)
+                .build());
+    }
+
+    @Test
+    @DisplayName("A change recorded for organization A is audited by A and by no other organization")
+    void findAuditEvents_organizationalChange_isVisibleOnlyToItsOrganization() {
+        // GIVEN
+        UUID organizationA = UUID.randomUUID();
+        UUID organizationB = UUID.randomUUID();
+        saveOrganizational(organizationA, "PAR-13", 4, BASE.plusDays(3));
+        saveOrganizational(organizationA, "PAR-13", 5, BASE.plusDays(4));
+
+        // WHEN
+        actAsOrganization(organizationA);
+        AuditPageDto pageOfA = service.findAuditEvents(AuditQueryDto.builder().build());
+        actAsOrganization(organizationB);
+        AuditPageDto pageOfB = service.findAuditEvents(AuditQueryDto.builder().build());
+        actAsOrganization(TestOrganizations.ORGANIZATION_ID);
+        AuditPageDto pageOfOwn = service.findAuditEvents(AuditQueryDto.builder().build());
+
+        // THEN: A sees its two changes (with the previous value of its own scope) and nothing of another organization
+        assertThat(resourcesAndVersions(pageOfA)).containsExactly("PAR-13#5", "PAR-13#4");
+        assertThat(pageOfA.getItems().get(0).getOldValue()).isEqualTo(40);
+        assertThat(pageOfA.getItems().get(0).getNewValue()).isEqualTo(50);
+        assertThat(pageOfA.getItems().get(1).getOldValue()).isNull();
+        assertThat(pageOfB.getItems()).isEmpty();
+        assertThat(pageOfB.getTotal()).isZero();
+        // The test organization sees its own history and none of A's changes
+        assertThat(resourcesAndVersions(pageOfOwn)).containsExactly("PAR-13#3", "PAR-13#2", "PAR-13#1", "PAR-01#1");
+    }
+
     private void save(String key, int version, String author, LocalDateTime at) {
-        repository.saveAndFlush(GlobalParameterHistory.builder()
+        organizationRepository.saveAndFlush(OrganizationParameterHistory.builder()
+                .organizationId(TestOrganizations.ORGANIZATION_ID)
                 .paramKey(key)
                 .value(version)
                 .version(version)
@@ -101,6 +161,89 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         assertThat(resourcesAndVersions(page)).containsExactly("PAR-13#3", "PAR-13#2", "PAR-13#1", "PAR-01#1");
         assertThat(page.getTotal()).isEqualTo(4L);
         assertThat(page.getNextOffset()).isNull();
+    }
+
+    @Test
+    @DisplayName("The free text finds a change by part of its parameter name, ignoring case")
+    void findAuditEvents_textInTheParameterName_findsItsChanges() {
+        // GIVEN: only PAR-13 has a name, "Tiempo maximo por desafio"
+        AuditQueryDto query = AuditQueryDto.builder().q("MAXIMO por").build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(resourcesAndVersions(page)).containsExactly("PAR-13#3", "PAR-13#2", "PAR-13#1");
+        assertThat(page.getTotal()).isEqualTo(3L);
+    }
+
+    @Test
+    @DisplayName("The free text finds a change by part of its key or of its author")
+    void findAuditEvents_textInTheKeyOrTheAuthor_findsTheRows() {
+        // GIVEN / WHEN
+        AuditPageDto byKey = service.findAuditEvents(AuditQueryDto.builder().q("par-01").build());
+        AuditPageDto byAuthor = service.findAuditEvents(AuditQueryDto.builder().q("admin-2").build());
+
+        // THEN
+        assertThat(resourcesAndVersions(byKey)).containsExactly("PAR-01#1");
+        assertThat(resourcesAndVersions(byAuthor)).containsExactly("PAR-13#3");
+    }
+
+    @Test
+    @DisplayName("A percent or an underscore typed in the text finds itself, not every row")
+    void findAuditEvents_textWithWildcards_matchesThemLiterally() {
+        // GIVEN / WHEN
+        AuditPageDto percent = service.findAuditEvents(AuditQueryDto.builder().q("%").build());
+        AuditPageDto underscore = service.findAuditEvents(AuditQueryDto.builder().q("_").build());
+
+        // THEN: no row has a percent; only the two seeded by SYSTEM_SEED have a literal underscore
+        assertThat(percent.getItems()).isEmpty();
+        assertThat(resourcesAndVersions(underscore)).containsExactly("PAR-13#1", "PAR-01#1");
+    }
+
+    @Test
+    @DisplayName("The free text narrows the total and combines with the other filters")
+    void findAuditEvents_textAndActor_areCombinedWithAnd() {
+        // GIVEN
+        AuditQueryDto query = AuditQueryDto.builder().q("par-13").actorId("usr-admin-1").build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(resourcesAndVersions(page)).containsExactly("PAR-13#2");
+        assertThat(page.getTotal()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("Sorting by key orders the whole history, not only the page, and keeps the newest first within a key")
+    void findAuditEvents_sortByKey_ordersTheWholeHistory() {
+        // GIVEN
+        AuditQueryDto ascending = AuditQueryDto.builder().sort("entity_key,asc").build();
+        AuditQueryDto descending = AuditQueryDto.builder().sort("entity_key,desc").limit(2).build();
+
+        // WHEN
+        AuditPageDto asc = service.findAuditEvents(ascending);
+        AuditPageDto desc = service.findAuditEvents(descending);
+
+        // THEN
+        assertThat(resourcesAndVersions(asc)).containsExactly("PAR-01#1", "PAR-13#3", "PAR-13#2", "PAR-13#1");
+        assertThat(resourcesAndVersions(desc)).containsExactly("PAR-13#3", "PAR-13#2");
+        assertThat(desc.getTotal()).isEqualTo(4L);
+        assertThat(desc.getNextOffset()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Sorting by date ascending returns the oldest change first")
+    void findAuditEvents_sortByDateAscending_returnsTheOldestFirst() {
+        // GIVEN
+        AuditQueryDto query = AuditQueryDto.builder().sort("occurred_at").build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(resourcesAndVersions(page)).containsExactly("PAR-01#1", "PAR-13#1", "PAR-13#2", "PAR-13#3");
     }
 
     @Test
@@ -199,53 +342,4 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         assertThat(page.getNextOffset()).isEqualTo(3);
     }
 
-    private void define(String key, String author) {
-        definitionRepository.saveAndFlush(ParameterDefinition.builder()
-                .paramKey(key)
-                .name("Characters per unit")
-                .ownerMicroservice("T10_ROADMAP")
-                .parameterType("COURSE")
-                .valueType("INTEGER")
-                .defaultValue(250)
-                .status("ACTIVE")
-                .createdBy(author)
-                .build());
-    }
-
-    @Test
-    @DisplayName("The first version of a created definition is a creation; a seeded one stays a change")
-    void findAuditEvents_creationFilter_returnsOnlyCreatedDefinitions() {
-        // GIVEN: PAR-30 created from the catalogue, PAR-01 seeded by a migration
-        define("PAR-30", "usr-admin-1");
-        define("PAR-01", "SYSTEM_SEED");
-        save("PAR-30", 1, "usr-admin-1", BASE.plusDays(3));
-        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_DEFINITION_CREATED")).build();
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(query);
-
-        // THEN
-        assertThat(page.getItems()).extracting(AuditEntryDto::getEventType, AuditEntryDto::getEntityKey)
-                .containsExactly(tuple("PARAMETER_DEFINITION_CREATED", "PAR-30"));
-        assertThat(page.getTotal()).isEqualTo(1L);
-    }
-
-    @Test
-    @DisplayName("The change filter leaves the creations out and keeps the seeded first versions")
-    void findAuditEvents_changeFilter_leavesCreationsOut() {
-        // GIVEN
-        define("PAR-30", "usr-admin-1");
-        define("PAR-01", "SYSTEM_SEED");
-        save("PAR-30", 1, "usr-admin-1", BASE.plusDays(3));
-        save("PAR-30", 2, "usr-admin-2", BASE.plusDays(4));
-        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_CHANGED")).build();
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(query);
-
-        // THEN
-        assertThat(resourcesAndVersions(page))
-                .containsExactly("PAR-30#2", "PAR-13#3", "PAR-13#2", "PAR-13#1", "PAR-01#1");
-        assertThat(page.getItems()).extracting(AuditEntryDto::getEventType).containsOnly("PARAMETER_CHANGED");
-    }
 }

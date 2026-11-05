@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReadModelFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportMetricAvailability;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportRunService;
@@ -64,6 +65,9 @@ public class ReportRunServiceImpl implements ReportRunService {
     /** Metric catalog (15-T1). */
     private final ReportMetricAvailability availability;
 
+    /** Minimum people a survey needs to show its values (PAR-18). */
+    private final MinimumSampleProvider minimumSampleProvider;
+
     /**
      * Definition ready to run.
      *
@@ -90,7 +94,7 @@ public class ReportRunServiceImpl implements ReportRunService {
         ReportPlan plan = new ReportPlan(executable, config.getGroupBy(), config.getRiskLevels(),
                 definition.period());
         // Always called, even with nothing to execute: the 403 comes first.
-        List<ReportRowDto> rows = runner.run(plan, config.getCourseId());
+        List<ReportRowDto> rows = runner.run(plan, config.getCourseId(), minimumSampleOf(executable));
         DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics());
         return ReportRunResponseDto.builder()
                 .metrics(executable)
@@ -102,6 +106,17 @@ public class ReportRunServiceImpl implements ReportRunService {
                 .totalElements(rows.size())
                 .freshness(freshness)
                 .build();
+    }
+
+    // PAR-18 lives in the administration schema, so it is read here, before
+    // the runner opens the scoped transaction, and only when a survey or
+    // an academic outcome metric runs.
+    private int minimumSampleOf(List<ReportMetric> executable) {
+        boolean readsCohortCounts = executable.stream().anyMatch(metric -> {
+            MetricRules.Family family = MetricRules.ruleOf(metric).family();
+            return family == MetricRules.Family.SURVEY || family == MetricRules.Family.ACADEMIC_OUTCOME;
+        });
+        return readsCohortCounts ? minimumSampleProvider.getMinimumSample() : 0;
     }
 
     // The request rule is checked again: the service may be called directly.

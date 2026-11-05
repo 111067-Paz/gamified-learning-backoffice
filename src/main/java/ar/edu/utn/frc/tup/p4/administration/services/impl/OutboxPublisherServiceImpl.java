@@ -5,8 +5,10 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.OutboxPublisherService;
 import ar.edu.utn.frc.tup.p4.configs.OutboxPublisherProperties;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -16,7 +18,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
@@ -42,8 +46,17 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     /** Kafka header carrying the W3C trace context of the originating HTTP request. */
     private static final String TRACEPARENT_HEADER = "traceparent";
 
+    /** Kafka header carrying the organization associated with the event. */
+    private static final String ORGANIZATION_HEADER = "organization_id";
+
     /** Suffix of the Dead Letter Topic that T11 provisions for every topic. */
     private static final String DLT_SUFFIX = ".DLT";
+
+    /** Longest time one replica holds the publisher (ShedLock lockAtMostFor). */
+    static final String LOCK_AT_MOST_FOR = "PT5M";
+
+    /** End of the lease kept free for the queries and saves of the last row. */
+    static final Duration LEASE_MARGIN = Duration.ofSeconds(30);
 
     /** Access to the Outbox rows. */
     private final OutboxMessageRepository outboxMessageRepository;
@@ -54,28 +67,81 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     /** Settings of this publisher. */
     private final OutboxPublisherProperties outboxPublisherProperties;
 
+    /** Measures how much of the lease the batch has used. */
+    private final Clock clock;
+
+    // A row can take two sends (the topic, then the DLT), each up to
+    // send-block-ms (send() waiting for metadata) plus send-timeout-ms (the
+    // ack). With such values no row fits in the lease, so the service does
+    // not start instead of never publishing.
+    /**
+     * Checks that one row in its worst case fits in the lease of the publisher.
+     *
+     * @throws IllegalStateException when two sends plus the margin exceed the lease
+     */
+    @PostConstruct
+    void checkLeaseFitsOneRow() {
+        if (latestRowStart().compareTo(Duration.ZERO) <= 0) {
+            throw new IllegalStateException("outbox.publisher.send-timeout-ms="
+                    + outboxPublisherProperties.getSendTimeoutMs() + " and send-block-ms="
+                    + outboxPublisherProperties.getSendBlockMs() + " leave no time for one row in the "
+                    + LOCK_AT_MOST_FOR + " lease of the outbox publisher");
+        }
+    }
+
+    // ShedLock frees the lock after LOCK_AT_MOST_FOR even if this replica is
+    // still publishing, and then another replica could publish the same keys
+    // in parallel. So the batch starts a row only while that row, in its
+    // worst case, still ends inside the lease; the rest waits for the next
+    // cycle, oldest first, so the order per key holds. A longer lease would
+    // fit bigger batches but delay the takeover after a replica dies.
     /**
      * Publishes the pending batch, from the oldest row to the newest one.
      * Only rows whose backoff window has elapsed are picked. A row that stays
-     * pending holds back the newer rows of its key until the next cycle.
+     * pending holds back the newer rows of its key until the next cycle. The
+     * batch stops before the lock of the publisher can expire.
      */
     @Override
     @Scheduled(
             initialDelayString = "${outbox.publisher.initial-delay-ms}",
             fixedDelayString = "${outbox.publisher.fixed-delay-ms}")
+    @SchedulerLock(name = "outboxPublisher", lockAtMostFor = LOCK_AT_MOST_FOR)
     public void publishPendingMessages() {
+        Instant lastRowStart = clock.instant().plus(latestRowStart());
         Pageable batch = PageRequest.of(0, outboxPublisherProperties.getBatchSize());
         List<OutboxMessage> pendingMessages = outboxMessageRepository.findReadyToPublish(
                 OutboxStatus.PENDING, OffsetDateTime.now(ZoneOffset.UTC), batch);
         Set<String> blockedKeys = new HashSet<>();
-        for (OutboxMessage pendingMessage : pendingMessages) {
+        for (int index = 0; index < pendingMessages.size(); index++) {
+            if (Thread.currentThread().isInterrupted()) {
+                log.info("Outbox batch publishing cancelled due to thread interruption");
+                return;
+            }
+            OutboxMessage pendingMessage = pendingMessages.get(index);
             if (blockedKeys.contains(pendingMessage.getParamKey())) {
                 continue;
+            }
+            if (clock.instant().isAfter(lastRowStart)) {
+                log.info("Outbox batch stopped before the end of its lock, {} rows left for the next cycle",
+                        pendingMessages.size() - index);
+                return;
             }
             if (!publishOne(pendingMessage)) {
                 blockedKeys.add(pendingMessage.getParamKey());
             }
         }
+    }
+
+    /**
+     * Time after the start of a batch until which a row may still start.
+     *
+     * @return the lease minus the margin and the worst case of one row
+     */
+    private Duration latestRowStart() {
+        Duration worstSend = Duration.ofMillis(
+                outboxPublisherProperties.getSendTimeoutMs() + outboxPublisherProperties.getSendBlockMs());
+        Duration worstRow = worstSend.multipliedBy(2);
+        return Duration.parse(LOCK_AT_MOST_FOR).minus(LEASE_MARGIN).minus(worstRow);
     }
 
     /**
@@ -188,6 +254,8 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
                 new ProducerRecord<>(topic, message.getParamKey(), message.getPayload());
         addHeaderIfPresent(producerRecord, REQUEST_ID_HEADER, message.getRequestId());
         addHeaderIfPresent(producerRecord, TRACEPARENT_HEADER, message.getTraceparent());
+        addHeaderIfPresent(producerRecord, ORGANIZATION_HEADER,
+                message.getOrganizationId() == null ? null : message.getOrganizationId().toString());
         return producerRecord;
     }
 

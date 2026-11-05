@@ -126,4 +126,5 @@ class IngestionCounterRepositoryTest {
         assertEquals(0, updated);
         assertEquals(0, repository.count());
     }
+
 }

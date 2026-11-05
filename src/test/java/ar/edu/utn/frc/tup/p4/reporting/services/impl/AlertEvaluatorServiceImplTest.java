@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
@@ -19,6 +21,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +41,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -77,6 +83,9 @@ class AlertEvaluatorServiceImplTest {
     private AlertThresholdRepository alertThresholdRepository;
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
 
     @Mock
@@ -100,6 +109,11 @@ class AlertEvaluatorServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        RequestContextHolder.resetRequestAttributes();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
+                TestOrganizations.ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         modelMapper = new ModelMapper();
         final AlertNotificationDispatcher alertNotificationDispatcher = new AlertNotificationDispatcher(
                 cohortSummaryQuery,
@@ -111,7 +125,7 @@ class AlertEvaluatorServiceImplTest {
                 reportScopeResolver,
                 tenantContext,
                 modelMapper,
-                new AlertEvaluationEngine(alertRepository),
+                new AlertEvaluationEngine(alertRepository, breachTracker),
                 alertSystemEvaluator,
                 alertNotificationDispatcher
         );
@@ -509,12 +523,48 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
+    @DisplayName("resolveAlert: an alert of another organization is not found and stays active")
+    void resolveAlert_otherOrganization_throwsNotFoundWithoutResolving() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.OTHER_ORGANIZATION_ID);
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setCourseId(COURSE_ID);
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.resolveAlert(alertId);
+
+        // THEN
+        assertThrows(ResourceNotFoundException.class, action);
+        assertEquals(AlertStatus.ACTIVE, alert.getStatus());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("resolveAlert: missing organization is rejected before reading an alert")
+    void resolveAlert_withoutOrganizationContext_failsBeforeReadingAlert() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.resolveAlert(UUID.randomUUID());
+
+        // THEN
+        assertThrows(ResponseStatusException.class, action);
+        verify(alertRepository, never()).findById(any(UUID.class));
+    }
+
+    @Test
     @DisplayName("resolveAlert: applies admin scope before querying repository")
     void resolveAlert_existingAlert_appliesScopeBeforeRepository() {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setStatus(AlertStatus.RESOLVED);
         alert.setCourseId(COURSE_ID);
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
@@ -535,6 +585,7 @@ class AlertEvaluatorServiceImplTest {
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setStatus(AlertStatus.RESOLVED);
         alert.setCourseId(COURSE_ID);
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
@@ -555,6 +606,7 @@ class AlertEvaluatorServiceImplTest {
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setStatus(AlertStatus.ACTIVE);
         alert.setCourseId(COURSE_ID);
         alert.setDetails("Breach detected on failure rate");
@@ -589,6 +641,36 @@ class AlertEvaluatorServiceImplTest {
         assertNotNull(result);
         assertEquals(1, result.size());
         verify(alertSystemEvaluator).evaluateAll();
+    }
+
+    @Test
+    @DisplayName("evaluateOrganization: delegates with the trusted organization context")
+    void evaluateOrganization_withOrganizationContext_delegatesForThatOrganization() {
+        // GIVEN
+        UUID organizationId = TestOrganizations.ORGANIZATION_ID;
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        AlertResponseDto dto = new AlertResponseDto();
+        when(alertSystemEvaluator.evaluateOrganization(organizationId)).thenReturn(List.of(dto));
+
+        // WHEN
+        List<AlertResponseDto> result = alertEvaluatorService.evaluateOrganization();
+
+        // THEN
+        assertEquals(List.of(dto), result);
+        verify(alertSystemEvaluator).evaluateOrganization(organizationId);
+    }
+
+    @Test
+    @DisplayName("evaluateOrganization: a platform request without organization is not allowed")
+    void evaluateOrganization_withoutOrganizationContext_throwsNotFound() {
+        // GIVEN: no organization header in the request context
+        RequestContextHolder.resetRequestAttributes();
+
+        // WHEN / THEN
+        assertThrows(ResponseStatusException.class, () -> alertEvaluatorService.evaluateOrganization());
+        verify(alertSystemEvaluator, never()).evaluateOrganization(any());
     }
 
     @Test
@@ -796,6 +878,7 @@ class AlertEvaluatorServiceImplTest {
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setStatus(AlertStatus.ACTIVE);
         alert.setCourseId(COURSE_ID);
         alert.setDetails(null);
@@ -810,6 +893,19 @@ class AlertEvaluatorServiceImplTest {
         assertNotNull(result);
         assertEquals("Alert resolved manually by administrator", alert.getDetails());
         assertEquals(AlertStatus.RESOLVED, result.getStatus());
+    }
+
+    @Test
+    @DisplayName("notifyAlert: missing organization is rejected before reading an alert")
+    void notifyAlert_withoutOrganizationContext_failsBeforeReadingAlert() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+
+        // WHEN / THEN
+        assertThrows(ResponseStatusException.class,
+                () -> alertEvaluatorService.notifyAlert(UUID.randomUUID(), null));
+        verify(alertRepository, never()).findById(any(UUID.class));
+        verify(tenantContext, never()).apply(any());
     }
 
     @Test
@@ -847,6 +943,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.RESOLVED);
@@ -867,8 +964,32 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(null);
+        alert.setStatus(AlertStatus.ACTIVE);
+
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, null);
+
+        // THEN
+        final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("Alert must be associated with a course"));
+        verify(alertRepository, never()).markNotified(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("notifyAlert: alert with blank courseId throws BAD_REQUEST and does not mark notified")
+    void notifyAlert_alertWithBlankCourseId_throwsBadRequestException() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        alert.setId(alertId);
+        alert.setCourseId("   ");
         alert.setStatus(AlertStatus.ACTIVE);
 
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
@@ -889,6 +1010,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -910,6 +1032,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -932,6 +1055,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
@@ -948,7 +1072,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -959,8 +1083,12 @@ class AlertEvaluatorServiceImplTest {
         assertNotNull(alert.getNotifiedAt());
         assertNotNull(alert.getNotifiedBy());
         assertEquals(2, result.getDispatchedNoticesCount());
+        InOrder organizationScopeOrder = inOrder(tenantContext, alertRepository);
+        organizationScopeOrder.verify(tenantContext)
+                .apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
+        organizationScopeOrder.verify(alertRepository).findById(alertId);
         verify(reportScopeResolver).resolve(COURSE_ID);
-        verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class));
+        verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class), any());
         verify(alertRepository).markNotified(eq(alertId), any(), any());
     }
 
@@ -970,6 +1098,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
@@ -986,7 +1115,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -995,7 +1124,8 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(1, result.getDispatchedNoticesCount());
-        verify(manualNoticeService, times(1)).notify(any(ManualNoticeRequestDto.class), eq("alert-" + alertId + "-student-" + highRiskStudentId), any(String.class));
+        verify(manualNoticeService, times(1)).notify(any(ManualNoticeRequestDto.class), eq("alert-" + alertId + "-student-" + highRiskStudentId), any(String.class),
+                any());
     }
 
     @Test
@@ -1004,6 +1134,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.FAILURE_RATE);
@@ -1019,7 +1150,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -1028,7 +1159,8 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(1, result.getDispatchedNoticesCount());
-        verify(manualNoticeService, times(1)).notify(any(ManualNoticeRequestDto.class), eq("alert-" + alertId + "-student-" + failedStudentId), any(String.class));
+        verify(manualNoticeService, times(1)).notify(any(ManualNoticeRequestDto.class), eq("alert-" + alertId + "-student-" + failedStudentId), any(String.class),
+                any());
     }
 
     @Test
@@ -1037,6 +1169,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -1060,6 +1193,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
@@ -1084,7 +1218,7 @@ class AlertEvaluatorServiceImplTest {
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertTrue(ex.getReason().contains("No affected students found"));
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -1093,6 +1227,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId("UNAUTHORIZED-COURSE");
         alert.setStatus(AlertStatus.ACTIVE);
@@ -1107,7 +1242,7 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertThrows(AccessDeniedException.class, action);
         verify(alertRepository, never()).markNotified(any(), any(), any());
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -1116,6 +1251,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
@@ -1133,7 +1269,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
         doThrow(new RuntimeException("Kafka notice dispatch failure"))
-                .when(manualNoticeService).notify(any(), any(), any());
+                .when(manualNoticeService).notify(any(), any(), any(), any());
 
         // WHEN
         final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, null);
@@ -1149,6 +1285,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -1169,7 +1306,7 @@ class AlertEvaluatorServiceImplTest {
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertTrue(ex.getReason().contains("is not enrolled in course"));
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -1178,6 +1315,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -1192,7 +1330,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -1203,7 +1341,8 @@ class AlertEvaluatorServiceImplTest {
         verify(manualNoticeService).notify(
                 argThat(req -> req.getReason().length() == 450),
                 any(String.class),
-                any(String.class)
+                any(String.class),
+                any()
         );
     }
 
@@ -1212,7 +1351,15 @@ class AlertEvaluatorServiceImplTest {
                                                  final BigDecimal maxValue, final boolean enabled,
                                                  final OffsetDateTime createdAt,
                                                  final OffsetDateTime updatedAt) {
-        return new AlertThreshold(id, indicator, courseId, minValue, maxValue,
-                enabled, null, createdAt, updatedAt, null);
+        AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(id);
+        threshold.setIndicator(indicator);
+        threshold.setCourseId(courseId);
+        threshold.setMinValue(minValue);
+        threshold.setMaxValue(maxValue);
+        threshold.setEnabled(enabled);
+        threshold.setCreatedAt(createdAt);
+        threshold.setUpdatedAt(updatedAt);
+        return threshold;
     }
 }

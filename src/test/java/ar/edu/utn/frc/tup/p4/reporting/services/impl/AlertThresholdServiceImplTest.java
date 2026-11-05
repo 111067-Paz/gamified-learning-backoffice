@@ -8,10 +8,15 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.BeforeEach;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -23,6 +28,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -34,14 +42,17 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 /**
  * Unit tests for {@link AlertThresholdServiceImpl}.
@@ -52,12 +63,19 @@ import static org.mockito.Mockito.when;
 class AlertThresholdServiceImplTest {
 
     private static final String COURSE_ID = "CS-101";
+    private static final UUID ORGANIZATION = UUID.fromString("10000000-0000-4000-8000-000000000001");
 
     @Mock
     private AlertThresholdRepository alertThresholdRepository;
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
+
+    @Mock
+    private CourseOrganizationRepository courseOrganizationRepository;
 
     @Mock
     private ReportScopeResolver reportScopeResolver;
@@ -68,14 +86,33 @@ class AlertThresholdServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        lenient().when(courseOrganizationRepository.findById(anyString())).thenAnswer(invocation ->
+                Optional.of(courseOrganization(invocation.getArgument(0))));
         modelMapper = new ModelMapper();
         alertThresholdService = new AlertThresholdServiceImpl(
                 alertThresholdRepository,
                 alertRepository,
+                courseOrganizationRepository,
                 reportScopeResolver,
                 modelMapper,
-                new AlertThresholdValidator()
+                new AlertThresholdValidator(),
+                breachTracker
         );
+    }
+
+    @AfterEach
+    void cleanUpOrganizationContext() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private static CourseOrganization courseOrganization(String courseId) {
+        CourseOrganization course = new CourseOrganization();
+        course.setCourseId(courseId);
+        course.setOrganizationId(ORGANIZATION);
+        return course;
     }
 
     @Test
@@ -276,7 +313,7 @@ class AlertThresholdServiceImplTest {
     }
 
     @Test
-    @DisplayName("updateThreshold: valid update modifies boundaries and returns DTO")
+    @DisplayName("updateThreshold: valid update modifies boundaries, keeps the duration it did not receive and returns DTO")
     void updateThreshold_validPayload_updatesAndReturnsDto() {
         // GIVEN
         final UUID id = UUID.randomUUID();
@@ -284,6 +321,8 @@ class AlertThresholdServiceImplTest {
                 id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        existing.setDurationMinutes(15);
 
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
@@ -303,8 +342,64 @@ class AlertThresholdServiceImplTest {
         assertNotNull(response);
         assertEquals(BigDecimal.valueOf(15), existing.getMinValue());
         assertEquals(BigDecimal.valueOf(35), existing.getMaxValue());
+        assertEquals(15, existing.getDurationMinutes());
+        verify(breachTracker).reset(id);
         verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("updateThreshold: an explicit null duration clears the stored one")
+    void updateThreshold_explicitNullDuration_clearsTheDuration() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
+                BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        existing.setDurationMinutes(45);
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .maxValue(BigDecimal.valueOf(30))
+                .build();
+        request.setDurationMinutes(null);
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing)).thenReturn(existing);
+
+        // WHEN
+        alertThresholdService.updateThreshold(id, request);
+
+        // THEN
+        assertNull(existing.getDurationMinutes());
+        verify(breachTracker).reset(id);
+    }
+
+    @Test
+    @DisplayName("updateThreshold: a new duration replaces the stored one")
+    void updateThreshold_newDuration_replacesTheDuration() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
+                BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        existing.setDurationMinutes(45);
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .maxValue(BigDecimal.valueOf(30))
+                .durationMinutes(60)
+                .build();
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing)).thenReturn(existing);
+
+        // WHEN
+        alertThresholdService.updateThreshold(id, request);
+
+        // THEN
+        assertEquals(60, existing.getDurationMinutes());
+        verify(breachTracker).reset(id);
     }
 
     @Test
@@ -420,6 +515,7 @@ class AlertThresholdServiceImplTest {
         assertFalse(existing.isEnabled());
         assertEquals(AlertStatus.RESOLVED, activeAlert.getStatus());
         verify(alertRepository).save(activeAlert);
+        verify(breachTracker).reset(id);
     }
 
     @Test
@@ -457,7 +553,7 @@ class AlertThresholdServiceImplTest {
     }
 
     @Test
-    @DisplayName("deleteThreshold: soft-deletes and resolves active alerts")
+    @DisplayName("deleteThreshold: soft-deletes, clears its sustained windows and resolves active alerts")
     void deleteThreshold_existingThreshold_performsSoftDelete() {
         // GIVEN
         final UUID id = UUID.randomUUID();
@@ -484,6 +580,8 @@ class AlertThresholdServiceImplTest {
         verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
         verify(alertRepository).save(activeAlert);
+        // The soft delete does not fire ON DELETE CASCADE, so the windows are removed here.
+        verify(breachTracker).reset(id);
     }
 
     @Test
@@ -907,12 +1005,158 @@ class AlertThresholdServiceImplTest {
         verify(alertThresholdRepository, never()).findByCourseIdAndDeletedAtIsNull(any(String.class));
     }
 
+    @Test
+    @DisplayName("createThreshold: course not found throws ResourceNotFoundException")
+    void createThreshold_courseNotFound_throwsResourceNotFoundException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+        when(courseOrganizationRepository.findById(COURSE_ID)).thenReturn(Optional.empty());
+
+        // WHEN
+        final Executable action = () -> alertThresholdService.createThreshold(request);
+
+        // THEN
+        final ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, action);
+        assertEquals("Alert threshold course not found", exception.getMessage());
+        verify(alertThresholdRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("createThreshold: course belonging to another organization throws ResourceNotFoundException")
+    void createThreshold_courseBelongingToAnotherOrganization_throwsResourceNotFoundException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+        CourseOrganization otherOrgCourse = new CourseOrganization();
+        otherOrgCourse.setCourseId(COURSE_ID);
+        otherOrgCourse.setOrganizationId(TestOrganizations.OTHER_ORGANIZATION_ID);
+        when(courseOrganizationRepository.findById(COURSE_ID)).thenReturn(Optional.of(otherOrgCourse));
+
+        // WHEN
+        final Executable action = () -> alertThresholdService.createThreshold(request);
+
+        // THEN
+        final ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, action);
+        assertEquals("Alert threshold course not found", exception.getMessage());
+        verify(alertThresholdRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("createThreshold: duplicate indicator and null courseId throws BusinessConflictException")
+    void createThreshold_duplicateIndicatorNullCourse_throwsConflictException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(null)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+        when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, null))
+                .thenReturn(Optional.of(new AlertThreshold()));
+
+        // WHEN
+        final Executable action = () -> alertThresholdService.createThreshold(request);
+
+        // THEN
+        assertThrows(BusinessConflictException.class, action);
+    }
+
+    @Test
+    @DisplayName("createThreshold: data integrity violation with null courseId throws BusinessConflictException")
+    void createThreshold_dataIntegrityViolationNullCourse_throwsConflictException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(null)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+        when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, null))
+                .thenReturn(Optional.empty());
+        when(alertThresholdRepository.saveAndFlush(any(AlertThreshold.class)))
+                .thenThrow(new DataIntegrityViolationException("ux_alert_threshold_indicator_course"));
+
+        // WHEN
+        final Executable action = () -> alertThresholdService.createThreshold(request);
+
+        // THEN
+        assertThrows(BusinessConflictException.class, action);
+    }
+
     private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
                                                  final String courseId, final BigDecimal minValue,
                                                  final BigDecimal maxValue, final boolean enabled,
                                                  final OffsetDateTime createdAt,
                                                  final OffsetDateTime updatedAt) {
-        return new AlertThreshold(id, indicator, courseId, minValue, maxValue,
-                enabled, null, createdAt, updatedAt, null);
+        AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(id);
+        threshold.setIndicator(indicator);
+        threshold.setOrganizationId(ORGANIZATION);
+        threshold.setCourseId(courseId);
+        threshold.setMinValue(minValue);
+        threshold.setMaxValue(maxValue);
+        threshold.setEnabled(enabled);
+        threshold.setCreatedAt(createdAt);
+        threshold.setUpdatedAt(updatedAt);
+        return threshold;
+    }
+
+    @Test
+    @DisplayName("getThresholdById: threshold belonging to another organization throws ResourceNotFoundException")
+    void getThresholdById_otherOrganization_throwsResourceNotFound() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold threshold = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID, BigDecimal.TEN, BigDecimal.valueOf(30),
+                true, OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        threshold.setOrganizationId(UUID.fromString("99999999-9999-4999-8999-999999999999"));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(threshold));
+
+        // WHEN / THEN
+        assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.getThresholdById(id));
+    }
+
+    @Test
+    @DisplayName("updateThreshold: threshold belonging to another organization throws ResourceNotFoundException")
+    void updateThreshold_otherOrganization_throwsResourceNotFound() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold threshold = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID, BigDecimal.TEN, BigDecimal.valueOf(30),
+                true, OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        threshold.setOrganizationId(UUID.fromString("99999999-9999-4999-8999-999999999999"));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(threshold));
+
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .minValue(BigDecimal.valueOf(15))
+                .maxValue(BigDecimal.valueOf(35))
+                .build();
+
+        // WHEN / THEN
+        assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.updateThreshold(id, request));
+    }
+
+    @Test
+    @DisplayName("deleteThreshold: threshold belonging to another organization throws ResourceNotFoundException")
+    void deleteThreshold_otherOrganization_throwsResourceNotFound() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold threshold = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID, BigDecimal.TEN, BigDecimal.valueOf(30),
+                true, OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        threshold.setOrganizationId(UUID.fromString("99999999-9999-4999-8999-999999999999"));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(threshold));
+
+        // WHEN / THEN
+        assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.deleteThreshold(id));
     }
 }

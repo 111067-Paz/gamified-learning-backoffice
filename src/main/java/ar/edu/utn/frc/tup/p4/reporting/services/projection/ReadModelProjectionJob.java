@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -19,7 +20,8 @@ import java.util.function.IntFunction;
 // Risk is recomputed only once both projections have caught up: a batch is
 // a slice of history, so evaluating it against "now" raised false alerts.
 // The students changed meanwhile wait in pendingRisk. Both scheduled methods
-// are synchronized, so a risk refresh never runs halfway through a catch-up.
+// share one lock (LOCK_NAME), which is what keeps them from overlapping, in
+// this replica or in another one; synchronized only guards the shared maps.
 /**
  * Runs the cohort read model projector every few minutes and refreshes the
  * risk of every course periodically (#305). Each batch is its own
@@ -29,6 +31,9 @@ import java.util.function.IntFunction;
 @Component
 @RequiredArgsConstructor
 public class ReadModelProjectionJob {
+
+    /** Lock shared by the projection and the risk refresh, across replicas. */
+    static final String LOCK_NAME = "readModelProjection";
 
     /** Batch size used while looking for the event that keeps failing. */
     private static final int ISOLATED_BATCH_SIZE = 1;
@@ -53,9 +58,6 @@ public class ReadModelProjectionJob {
     /** Failed risk recomputations in a row, per student. */
     private final Map<CohortStudentId, Integer> riskFailures = new HashMap<>();
 
-    /** True while the last run left events behind: the model is partial. */
-    private boolean backlog;
-
     /**
      * Projects the pending batches, up to the per-run limit, and recomputes the
      * risk of the changed students once both projections have caught up.
@@ -63,21 +65,19 @@ public class ReadModelProjectionJob {
     @Scheduled(
             initialDelayString = "${reporting.projection.initial-delay-ms:15000}",
             fixedDelayString = "${reporting.projection.fixed-delay-ms:60000}")
+    @SchedulerLock(name = LOCK_NAME, lockAtMostFor = "PT15M")
     public synchronized void run() {
         if (!properties.isEnabled()) {
             return;
         }
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        boolean rosterDrained = !properties.isT02RosterEnabled()
-                || drain(rosterRetry, size -> readModelProjector.projectRosterBatch(now, size), now);
-        boolean challengesDrained =
-                drain(challengeRetry, size -> readModelProjector.projectChallengeBatch(now, size), now);
-        backlog = !(rosterDrained && challengesDrained);
-        if (!backlog) {
-            recomputePendingRisk(now);
-        }
+        catchUp(OffsetDateTime.now(ZoneOffset.UTC));
     }
 
+    // Whether the model is behind is read from the checkpoints, not from what
+    // this replica remembers: the last run may have been another replica's.
+    // So the refresh first catches up itself, and gives up while events
+    // remain. A student another replica left pending is covered by the
+    // course refresh, and evaluated again there on its next run.
     /**
      * Recomputes the risk of every course: without new events this is what
      * moves an inactive student to YELLOW or RED. Skipped while catching up.
@@ -85,16 +85,16 @@ public class ReadModelProjectionJob {
     @Scheduled(
             initialDelayString = "${reporting.projection.risk-refresh-ms:3600000}",
             fixedDelayString = "${reporting.projection.risk-refresh-ms:3600000}")
+    @SchedulerLock(name = LOCK_NAME, lockAtMostFor = "PT15M")
     public synchronized void refreshRisk() {
         if (!properties.isEnabled()) {
             return;
         }
-        if (backlog) {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        if (!catchUp(now)) {
             log.info("Periodic risk refresh skipped: the read model is still catching up");
             return;
         }
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        recomputePendingRisk(now);
         List<String> courses;
         try {
             courses = readModelProjector.coursesWithReadModel();
@@ -112,6 +112,25 @@ public class ReadModelProjectionJob {
             }
         }
         log.info("Periodic risk refresh done for {} of {} courses", refreshed, courses.size());
+    }
+
+    /**
+     * Projects the pending batches of both projections, up to the per-run
+     * limit, and recomputes the risk of the changed students once both caught up.
+     *
+     * @param now instant of the run
+     * @return true when both projections have caught up
+     */
+    private boolean catchUp(OffsetDateTime now) {
+        boolean rosterDrained = !properties.isT02RosterEnabled()
+                || drain(rosterRetry, size -> readModelProjector.projectRosterBatch(now, size), now);
+        boolean challengesDrained =
+                drain(challengeRetry, size -> readModelProjector.projectChallengeBatch(now, size), now);
+        boolean caughtUp = rosterDrained && challengesDrained;
+        if (caughtUp) {
+            recomputePendingRisk(now);
+        }
+        return caughtUp;
     }
 
     /**

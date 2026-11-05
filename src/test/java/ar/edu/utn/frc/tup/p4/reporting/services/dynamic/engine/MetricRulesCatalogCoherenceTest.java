@@ -31,16 +31,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MetricRulesCatalogCoherenceTest {
 
     /** Themes a metric of the allow-list may depend on. */
-    private static final List<String> SOURCE_TEAMS = List.of("T02", "T03", "T05", "T10");
+    private static final List<String> SOURCE_TEAMS = List.of("T02", "T03", "T05");
 
     /**
      * Accepted: the catalog can offer these once their contract is agreed,
-     * but the engine has no strategy for their family yet. A run answers
+     * but the engine has no strategy for their family yet (the survey and the academic outcome ones have it). A run answers
      * them in unavailableMetrics, never with a value.
      */
     private static final Set<ReportMetric> OFFERED_BEFORE_THE_ENGINE_COMPUTES_THEM = EnumSet.of(
-            ReportMetric.CSAT_SATISFIED_PCT, ReportMetric.CSAT_DETRACTOR_PCT, ReportMetric.SURVEY_RESPONSES,
-            ReportMetric.SURVEY_ABSTENTIONS, ReportMetric.PROMOTION_RATE, ReportMetric.DROPOUT_RATE,
             ReportMetric.LATE_SUBMISSIONS);
 
     /**
@@ -125,10 +123,10 @@ class MetricRulesCatalogCoherenceTest {
     }
 
     @Test
-    @DisplayName("only T03 agreed, as in the seed - the catalog offers exactly what the engine computes")
+    @DisplayName("only T03 and T02 agreed, as in the seed - the catalog offers exactly what the engine computes")
     void availability_onlyChallengesAgreed_matchesTheEngineExactly() {
-        // GIVEN: V14 seeds T03 as AGREED; T02, T05 and T10 are still open
-        Map<String, ContractStatus> contracts = Map.of("T03", ContractStatus.AGREED);
+        // GIVEN: V14 seeds T03 as AGREED and V170 agrees T02; T05 and T10 are still open
+        Map<String, ContractStatus> contracts = Map.of("T03", ContractStatus.AGREED, "T02", ContractStatus.AGREED);
 
         // WHEN
         Set<ReportMetric> offered = offered(contracts);

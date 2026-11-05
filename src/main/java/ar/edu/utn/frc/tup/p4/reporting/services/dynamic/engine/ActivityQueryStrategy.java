@@ -72,7 +72,8 @@ public class ActivityQueryStrategy {
         }
         List<String> sourceTeams = metrics.stream().map(metric -> MetricRules.ruleOf(metric).sourceTeam())
                 .distinct().toList();
-        try (Stream<AttemptEventRow> rows = eventRepository.streamAttempts(sourceTeams, AttemptFactParser.EVENT_TYPES,
+        try (Stream<AttemptEventRow> rows = eventRepository.streamAttempts(scope.getOrganizationId(),
+                sourceTeams, AttemptFactParser.EVENT_TYPES,
                 plan.period().start().atOffset(ZoneOffset.UTC), plan.period().end().atOffset(ZoneOffset.UTC))) {
             return aggregator.aggregate(runnable, population, matchedFacts(rows, population));
         }

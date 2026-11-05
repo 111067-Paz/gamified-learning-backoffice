@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ValidationErrors;
@@ -236,6 +237,19 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles denials raised by the authorization advisor.
+     *
+     * @param ex permission denial from the authorization starter
+     * @return ResponseEntity with ProblemDetail and 403 status
+     */
+    @ExceptionHandler(PermissionDeniedException.class)
+    public ResponseEntity<ProblemDetail> handlePermissionDenied(PermissionDeniedException ex) {
+        LOG.warn("Permission denied by authorization advisor");
+        return buildProblemResponse(HttpStatus.FORBIDDEN, BackofficeErrorCode.FORBIDDEN,
+                "Access denied: insufficient permissions");
+    }
+
+    /**
      * Handles resource not found exceptions.
      *
      * @param ex NoSuchElementException
@@ -290,8 +304,14 @@ public class GlobalExceptionHandler {
         } else {
             LOG.warn("Backoffice exception ({}): {}", resolvedStatus.value(), message);
         }
-        return buildProblemResponse(resolvedStatus, ex.getErrorCode(),
+        ResponseEntity<ProblemDetail> response = buildProblemResponse(resolvedStatus, ex.getErrorCode(),
                 ex.getParams(), ex.getErrors(), message, null);
+        if (response.getBody() != null && ex.getErrorCode() == BackofficeErrorCode.ORGANIZATION_REQUIRED) {
+            response.getBody().setType(URI.create("https://tpi.utn.frc/errors/organization-required"));
+        } else if (response.getBody() != null && ex.getErrorCode() == BackofficeErrorCode.ORGANIZATION_MISMATCH) {
+            response.getBody().setType(URI.create("https://tpi.utn.frc/errors/organization-mismatch"));
+        }
+        return response;
     }
 
     /**

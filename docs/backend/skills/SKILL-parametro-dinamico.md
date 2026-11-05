@@ -98,3 +98,26 @@ endpoint.
 - [ ] Si siembra: `global_parameter` + `global_parameter_history` en la misma migración.
 - [ ] Tests de la estrategia y del endpoint (`400`, `404` de `SYSTEM` en course-defaults).
 - [ ] `docs/backend/docs/04-modelo-datos.md` y `05-endpoints.md` actualizados.
+
+## Estado del catálogo al 02/11/2026
+
+- `GET /parameters` omite PAR-26: SYS-06 es la superficie de edición. La lectura/escritura
+  por clave, historial y eventos de PAR-26 se conservan.
+- PAR-09 admite 1..10 niveles consecutivos y exige el primero en 0 XP (RF-NIV-04).
+- El owner vigente de T08 es `T08_ACCOUNTING` (V55). T09 admite `market-service` y
+  `tema-09-market-service` como producers (V52).
+- SYS-08 es el favicon institucional: JSON `null` o data URL base64 SVG/PNG/ICO/WebP ≤ 512 KiB.
+- `DELETE /parameters/{key}` está integrado (#288, #292) y elimina el **override de la organización
+  activa**, no el parámetro del catálogo. Si la clave es una definición `org.*` de la organización,
+  la deprecia; una clave de plataforma sin override responde `403` y cualquier otra sin override,
+  `409` (#311). `PUT` también escribe el override. Ambos exigen contexto de organización
+  (`X-Organization-Id`) y el permiso `backoffice.parameters.write`; el catálogo compartido no se
+  escribe desde una organización.
+- Las lecturas por clave aceptan `backoffice.parameter.read` (persona) o `ROLE_MS` con
+  `backoffice.parameters.read` (servicio). `GET /parameters/course-defaults?status=` filtra por
+  estado (`ACTIVE`, `DEPRECATED` o `ALL`; #296). `POST /parameters/{key}/validate` toma la
+  organización del override del contexto de la persona o, para un servicio, del query
+  `organization_id` (#298).
+- El consumidor del catálogo está encendido por defecto en `.tpi/platform`; el default de la
+  aplicación sigue apagado. Verificar configuración efectiva y la respuesta de
+  `GET /parameters/capabilities?owner=T08_ACCOUNTING` antes de afirmar disponibilidad.

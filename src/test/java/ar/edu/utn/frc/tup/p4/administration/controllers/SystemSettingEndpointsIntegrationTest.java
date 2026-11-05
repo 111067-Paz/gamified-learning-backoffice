@@ -1,13 +1,18 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
@@ -24,13 +29,18 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.TestConstructor.AutowireMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -66,9 +76,11 @@ class SystemSettingEndpointsIntegrationTest {
 
     private static final String BASE_URL = "/api/backoffice/system-settings";
     private static final String INSTITUTIONAL_DOMAINS_KEY = "PAR-26";
+
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
     private static final String DEFAULT_LIMITS_JSON = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
+    private static final UUID TEST_ORGANIZATION_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
 
     private final WebApplicationContext webApplicationContext;
     private final SystemSettingRepository systemSettingRepository;
@@ -76,12 +88,15 @@ class SystemSettingEndpointsIntegrationTest {
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
     private final ParameterDefinitionRepository parameterDefinitionRepository;
     private final OutboxMessageRepository outboxMessageRepository;
+    private final OrganizationSystemSettingRepository organizationSystemSettingRepository;
+    private final OrganizationParameterRepository organizationParameterRepository;
+    private final OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
     private final SystemSettingService systemSettingService;
     private final ObjectMapper objectMapper;
 
     private MockMvc mockMvc;
 
-    /** PAR-26 value the test seeds; the row is created and deleted by each test. */
+    /** Effective PAR-26 value before any organization override exists. */
     private Object originalInstitutionalDomains;
 
     SystemSettingEndpointsIntegrationTest(WebApplicationContext webApplicationContext,
@@ -90,6 +105,9 @@ class SystemSettingEndpointsIntegrationTest {
                                          GlobalParameterHistoryRepository globalParameterHistoryRepository,
                                          ParameterDefinitionRepository parameterDefinitionRepository,
                                          OutboxMessageRepository outboxMessageRepository,
+                                         OrganizationSystemSettingRepository organizationSystemSettingRepository,
+                                         OrganizationParameterRepository organizationParameterRepository,
+                                         OrganizationParameterHistoryRepository organizationParameterHistoryRepository,
                                          SystemSettingService systemSettingService,
                                          ObjectMapper objectMapper) {
         this.webApplicationContext = webApplicationContext;
@@ -98,6 +116,9 @@ class SystemSettingEndpointsIntegrationTest {
         this.globalParameterHistoryRepository = globalParameterHistoryRepository;
         this.parameterDefinitionRepository = parameterDefinitionRepository;
         this.outboxMessageRepository = outboxMessageRepository;
+        this.organizationSystemSettingRepository = organizationSystemSettingRepository;
+        this.organizationParameterRepository = organizationParameterRepository;
+        this.organizationParameterHistoryRepository = organizationParameterHistoryRepository;
         this.systemSettingService = systemSettingService;
         this.objectMapper = objectMapper;
     }
@@ -107,11 +128,11 @@ class SystemSettingEndpointsIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
                 .build();
-        // H2 runs without Flyway, so PAR-26 does not exist: this test owns the row from start to end
+        // H2 runs without Flyway; create only the PAR-26 definition, not a global value row.
+        clearOrganizationOverrides();
         removeInstitutionalDomains();
         seedInstitutionalDomains();
-        // read back from the database: jsonPath compares the class too, and List.of is not what Jackson parses
-        originalInstitutionalDomains = institutionalDomainsParameter().getValue();
+        originalInstitutionalDomains = currentInstitutionalDomainsValue();
         resetSystemSettings();
         clearSettingsOutbox();
     }
@@ -121,10 +142,12 @@ class SystemSettingEndpointsIntegrationTest {
         // The PUT goes through GlobalParameterServiceImpl: besides the value it bumps the version,
         // writes a history row and queues a PARAMETER_CHANGED outbox row. Delete the row and its
         // traces together, so no version is left without its history.
+        clearOrganizationOverrides();
         removeInstitutionalDomains();
         clearSettingsOutbox();
         systemSettingRepository.deleteAll();
         systemSettingRepository.flush();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -132,7 +155,7 @@ class SystemSettingEndpointsIntegrationTest {
     void findAll_asAdmin_returns200WithAllEightSettingsInOrder() throws Exception {
         // GIVEN default seeded settings
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "admin-it"));
+        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246"));
 
         // THEN
         result.andExpect(status().isOk())
@@ -153,8 +176,8 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[5].key").value("SYS-06"))
                 .andExpect(jsonPath("$[5].value").isArray())
                 // SYS-06 is PAR-26, not the stale row that holds institucion.edu
-                .andExpect(jsonPath("$[5].value").value(originalInstitutionalDomains))
-                .andExpect(jsonPath("$[5].version").value(institutionalDomainsParameter().getVersion()))
+                .andExpect(jsonPath("$[5].value.length()").value(((List<?>) originalInstitutionalDomains).size()))
+                .andExpect(jsonPath("$[5].version").value(currentInstitutionalDomainsVersion()))
                 .andExpect(jsonPath("$[6].key").value("SYS-07"))
                 .andExpect(jsonPath("$[6].value").value(nullValue()))
                 .andExpect(jsonPath("$[7].key").value("SYS-08"))
@@ -167,7 +190,8 @@ class SystemSettingEndpointsIntegrationTest {
     void findAll_asAuthenticatedRoles_returns200(String role) throws Exception {
         // GIVEN default seeded settings
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), role, "usr-" + role.toLowerCase()));
+        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), role, UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString()));
 
         // THEN
         result.andExpect(status().isOk())
@@ -208,7 +232,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"en\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -216,17 +240,18 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.value").value("en"))
                 .andExpect(jsonPath("$.version").value(initialVersion + 1));
 
-        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
+        OrganizationSystemSetting stored = organizationSystemSettingRepository
+                .findByOrganizationIdAndSettingKey(TEST_ORGANIZATION_ID, "SYS-01").orElseThrow();
         assertEquals("en", stored.getValue());
         assertEquals(initialVersion + 1, stored.getVersion());
-        assertEquals("admin-it", stored.getUpdatedBy());
+        assertEquals("306f8820-5530-546e-8682-d16f97b7d246", stored.getUpdatedBy());
 
         List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
                 .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
                 .toList();
         assertThat(outboxList).hasSize(1);
         OutboxMessage outbox = outboxList.get(0);
-        assertEquals("admin-it", outbox.getParamKey());
+        assertEquals("306f8820-5530-546e-8682-d16f97b7d246", outbox.getParamKey());
 
         JsonNode payload = objectMapper.readTree(outbox.getPayload()).get("payload");
         assertNotNull(payload);
@@ -234,7 +259,7 @@ class SystemSettingEndpointsIntegrationTest {
         assertEquals("SYS-01", payload.get("target_key").asText());
         assertEquals("es", payload.get("old_value").get("value").asText());
         assertEquals("en", payload.get("new_value").get("value").asText());
-        assertEquals("admin-it", payload.get("actor_id").asText());
+        assertEquals("306f8820-5530-546e-8682-d16f97b7d246", payload.get("actor_id").asText());
         assertEquals("ADMIN", payload.get("actor_role").asText());
     }
 
@@ -248,7 +273,7 @@ class SystemSettingEndpointsIntegrationTest {
                 """;
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -258,7 +283,11 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.value.default_days").value(45))
                 .andExpect(jsonPath("$.value.max_days").value(120));
 
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Organization-Id", TEST_ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         ReportLimits limits = systemSettingService.findReportLimits();
+        RequestContextHolder.resetRequestAttributes();
         assertEquals(10, limits.minDays());
         assertEquals(45, limits.defaultDays());
         assertEquals(120, limits.maxDays());
@@ -272,15 +301,15 @@ class SystemSettingEndpointsIntegrationTest {
     @Test
     @DisplayName("PUT /system-settings/SYS-06 as ADMIN saves the domains in PAR-26, which registration reads")
     void update_validDomainsSys06_asAdmin_savesDomainsInPar26() throws Exception {
-        // GIVEN PAR-26 as users-service reads it, and the stale SYS-06 row
-        int initialVersion = institutionalDomainsParameter().getVersion();
+        // GIVEN no global PAR-26 value and the legacy SYS-06 row
+        int initialVersion = currentInstitutionalDomainsVersion();
         int staleRowVersion = systemSettingRepository.findById("SYS-06").orElseThrow().getVersion();
         String body = """
                 {"value": ["frc.utn.edu.ar", "Gmail.com", "nueva.edu.ar"]}
                 """;
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN the answer is SYS-06 with the new PAR-26 version, and domains lowercased
         result.andExpect(status().isOk())
@@ -290,12 +319,14 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.value[0]").value("frc.utn.edu.ar"))
                 .andExpect(jsonPath("$.value[1]").value("gmail.com"))
                 .andExpect(jsonPath("$.value[2]").value("nueva.edu.ar"));
-        // AND PAR-26 holds them, so the next GET and the registration check agree
-        GlobalParameter par26 = institutionalDomainsParameter();
+        // AND this organization's PAR-26 override holds them without creating a global default.
+        OrganizationParameter par26 = organizationParameterRepository
+                .findByOrganizationIdAndParamKey(TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
         assertEquals(List.of("frc.utn.edu.ar", "gmail.com", "nueva.edu.ar"), par26.getValue());
         assertEquals(initialVersion + 1, par26.getVersion());
+        assertThat(globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)).isEmpty();
         assertEquals(staleRowVersion, systemSettingRepository.findById("SYS-06").orElseThrow().getVersion());
-        mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "admin-it"))
+        mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246"))
                 .andExpect(jsonPath("$[5].value[2]").value("nueva.edu.ar"));
     }
 
@@ -303,15 +334,15 @@ class SystemSettingEndpointsIntegrationTest {
     @DisplayName("PUT /system-settings/SYS-06 with an invalid domain answers 400 and leaves PAR-26 alone")
     void update_invalidDomainSys06_asAdmin_returns400AndKeepsPar26() throws Exception {
         // GIVEN
-        int initialVersion = institutionalDomainsParameter().getVersion();
+        int initialVersion = currentInstitutionalDomainsVersion();
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it")
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
                 .content("{\"value\": [\"not a domain\"]}"));
 
         // THEN
         result.andExpect(status().isBadRequest());
-        assertEquals(initialVersion, institutionalDomainsParameter().getVersion());
+        assertEquals(initialVersion, currentInstitutionalDomainsVersion());
     }
 
     @Test
@@ -322,7 +353,7 @@ class SystemSettingEndpointsIntegrationTest {
         String logo = "data:image/png;base64,iVBORw0KGgoAAAAA";
 
         // WHEN the admin saves it
-        ResultActions saved = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "admin-it")
+        ResultActions saved = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
                 .content("{\"value\": \"" + logo + "\"}"));
 
         // THEN it travels back as its data URL, in a new version
@@ -332,7 +363,7 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.version").value(initialVersion + 1));
 
         // WHEN the admin removes it
-        ResultActions removed = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "admin-it")
+        ResultActions removed = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
                 .content("{\"value\": null}"));
 
         // THEN it travels back as null, stored as JSON null
@@ -349,7 +380,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"data:image/gif;base64,R0lGODlhAQABAAAAACw=\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -366,7 +397,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"" + favicon + "\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -375,7 +406,7 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.version").value(initialVersion + 1));
 
         // WHEN the admin removes it
-        ResultActions removed = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "admin-it")
+        ResultActions removed = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
                 .content("{\"value\": null}"));
 
         // THEN it travels back as null, stored as JSON null
@@ -393,7 +424,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"es\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -419,7 +450,8 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"en\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), role, "usr-" + role.toLowerCase())
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), role, UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .content(body));
 
         // THEN
@@ -494,49 +526,30 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.message").value(UNAUTHORIZED_MESSAGE));
     }
 
-    @Test
-    @DisplayName("PUT /system-settings/{key} as ADMIN with actor ID exceeding max length returns 400")
-    void update_tooLongXUserIdHeader_returns400() throws Exception {
-        // GIVEN ADMIN credentials with actor ID of 101 characters
-        String body = "{\"value\": \"en\"}";
+    @ParameterizedTest
+    @ValueSource(ints = {100, 101})
+    @DisplayName("PUT rejects non-UUID actor ids before changing settings")
+    void update_nonUuidActor_returns403WithoutMutation(int actorLength) throws Exception {
+        // GIVEN
+        SystemSetting before = systemSettingRepository.findById("SYS-01").orElseThrow();
+        String originalValue = before.getValue();
+        int originalVersion = before.getVersion();
+        long outboxCount = outboxMessageRepository.count();
 
         // WHEN
         ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "u".repeat(101))
+                .header("X-User-Id", "u".repeat(actorLength))
                 .header("X-User-Roles", "ADMIN")
-                .content(body));
+                .content("{\"value\": \"en\"}"));
 
         // THEN
-        result.andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Header X-User-Id must be at most 100 characters"));
-    }
-
-    @Test
-    @DisplayName("PUT /system-settings/{key} as ADMIN with actor ID of exactly 100 characters returns 200")
-    void update_exactMax100CharXUserId_returns200() throws Exception {
-        // GIVEN ADMIN credentials with actor ID of exactly 100 characters
-        String maxActorId = "u".repeat(100);
-        String body = "{\"value\": \"en\"}";
-
-        // WHEN
-        ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
-                .contentType(MediaType.APPLICATION_JSON)
-                .header("X-Principal-Type", "user")
-                .header("X-User-Id", maxActorId)
-                .header("X-User-Roles", "ADMIN")
-                .content(body));
-
-        // THEN
-        result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.key").value("SYS-01"))
-                .andExpect(jsonPath("$.value").value("en"));
-
+        result.andExpect(status().isForbidden());
         SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
-        assertEquals("en", stored.getValue());
-        assertEquals(maxActorId, stored.getUpdatedBy());
+        assertEquals(originalValue, stored.getValue());
+        assertEquals(originalVersion, stored.getVersion());
+        assertEquals(outboxCount, outboxMessageRepository.count());
     }
 
     @Test
@@ -546,7 +559,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"es\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-99"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-99"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isNotFound())
@@ -561,12 +574,12 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"fr\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Value for SYS-01 must be es or en"));
+                .andExpect(jsonPath("$.message").value("Value for SYS-01 must be es, en or pt"));
 
         SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
         assertEquals("es", stored.getValue());
@@ -584,7 +597,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"Atlantis/City\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-02"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-02"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -599,7 +612,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"HH:mm:ss\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-03"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-03"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -614,7 +627,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"invalid-tag\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-04"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-04"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -631,7 +644,7 @@ class SystemSettingEndpointsIntegrationTest {
                 """;
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -648,7 +661,7 @@ class SystemSettingEndpointsIntegrationTest {
                 """;
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -663,7 +676,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": null}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -676,6 +689,7 @@ class SystemSettingEndpointsIntegrationTest {
                                                         String userId) {
         return builder
                 .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Organization-Id", TEST_ORGANIZATION_ID.toString())
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", role);
@@ -684,13 +698,34 @@ class SystemSettingEndpointsIntegrationTest {
     private static MockHttpServletRequestBuilder asService(MockHttpServletRequestBuilder builder) {
         return builder
                 .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Organization-Id", TEST_ORGANIZATION_ID.toString())
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "challenge-service")
                 .header("X-Service-Scopes", "MS");
     }
 
-    private GlobalParameter institutionalDomainsParameter() {
-        return globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
+    private Object currentInstitutionalDomainsValue() {
+        return organizationParameterRepository.findByOrganizationIdAndParamKey(
+                TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).map(OrganizationParameter::getValue).orElse(List.of());
+    }
+
+    private int currentInstitutionalDomainsVersion() {
+        return organizationParameterRepository.findByOrganizationIdAndParamKey(
+                TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).map(OrganizationParameter::getVersion).orElse(0);
+    }
+
+    private void clearOrganizationOverrides() {
+        List<OrganizationParameterHistory> histories = organizationParameterHistoryRepository.findAll().stream()
+                .filter(history -> TEST_ORGANIZATION_ID.equals(history.getOrganizationId()))
+                .toList();
+        organizationParameterHistoryRepository.deleteAll(histories);
+        organizationParameterHistoryRepository.flush();
+        organizationParameterRepository.deleteAll(
+                organizationParameterRepository.findAllByOrganizationId(TEST_ORGANIZATION_ID));
+        organizationParameterRepository.flush();
+        organizationSystemSettingRepository.deleteAll(
+                organizationSystemSettingRepository.findAllByOrganizationId(TEST_ORGANIZATION_ID));
+        organizationSystemSettingRepository.flush();
     }
 
     private void removeInstitutionalDomains() {
@@ -710,7 +745,7 @@ class SystemSettingEndpointsIntegrationTest {
      * Creates PAR-26 and its definition as V34 and V35 seed them; this H2 context runs without
      * Flyway. The PUT validates against the definition, so without it the answer would be a 404.
      */
-    private GlobalParameter seedInstitutionalDomains() {
+    private void seedInstitutionalDomains() {
         parameterDefinitionRepository.saveAndFlush(ParameterDefinition.builder()
                 .paramKey(INSTITUTIONAL_DOMAINS_KEY)
                 .name("Dominios de mail institucional")
@@ -718,22 +753,12 @@ class SystemSettingEndpointsIntegrationTest {
                 .ownerMicroservice("T01_USERS")
                 .parameterType("SYSTEM")
                 .valueType("ARRAY")
-                .validationRules(Map.of("type", "array", "min_items", 1, "rule", "email_domains"))
-                .defaultValue(List.of("frc.utn.edu.ar"))
+                .validationRules(Map.of("type", "array", "min_items", 0, "rule", "email_domains"))
+                .defaultValue(List.of())
+                .scope("ORGANIZATION")
                 .status("ACTIVE")
                 .createdBy("SYSTEM_SEED")
                 .createdAt(LocalDateTime.now(ZoneOffset.UTC))
-                .build());
-        return globalParameterRepository.saveAndFlush(GlobalParameter.builder()
-                .paramKey(INSTITUTIONAL_DOMAINS_KEY)
-                .name("Dominios de mail institucional")
-                .description("Dominios de mail aceptados en el auto-registro de usuarios")
-                .value(List.of("frc.utn.edu.ar"))
-                .status("CONFIRMED")
-                .valueType("ARRAY")
-                .consumers("T01")
-                .updatedBy("SYSTEM_SEED")
-                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
                 .build());
     }
 

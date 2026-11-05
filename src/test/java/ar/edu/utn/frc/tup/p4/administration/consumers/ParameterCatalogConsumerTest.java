@@ -40,7 +40,7 @@ class ParameterCatalogConsumerTest {
     void onCatalogEvent_validEvent_delegatesWithSourceTopic() {
         // GIVEN
         ParameterCatalogConsumer consumer = consumer();
-        when(processedEventRegistry.shouldProcess("evt-1", EVENT_TYPE, TOPIC,
+        when(processedEventRegistry.shouldProcessPlatformEvent("evt-1", EVENT_TYPE, TOPIC,
                 ParameterCatalogConsumer.CONSUMER_NAME)).thenReturn(true);
 
         // WHEN
@@ -149,7 +149,7 @@ class ParameterCatalogConsumerTest {
     void onCatalogEvent_duplicateEvent_discardsIt() {
         // GIVEN
         ParameterCatalogConsumer consumer = consumer();
-        when(processedEventRegistry.shouldProcess("evt-1", EVENT_TYPE, TOPIC,
+        when(processedEventRegistry.shouldProcessPlatformEvent("evt-1", EVENT_TYPE, TOPIC,
                 ParameterCatalogConsumer.CONSUMER_NAME)).thenReturn(false);
 
         // WHEN
@@ -197,7 +197,7 @@ class ParameterCatalogConsumerTest {
         // GIVEN
         ParameterCatalogConsumer consumer = consumer();
         String value = event(1, "[]");
-        when(processedEventRegistry.shouldProcess("evt-1", EVENT_TYPE, TOPIC,
+        when(processedEventRegistry.shouldProcessPlatformEvent("evt-1", EVENT_TYPE, TOPIC,
                 ParameterCatalogConsumer.CONSUMER_NAME)).thenReturn(true);
         doThrow(new IllegalArgumentException("owner does not match topic"))
                 .when(parameterCatalogService).receive(any(), eq(KEY), eq(TOPIC));

@@ -1,7 +1,13 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,6 +50,9 @@ class CsatAnonymityPolicyIntegrationTest {
     @Autowired
     private SurveySummaryRepository surveySummaryRepository;
 
+    @Autowired
+    private CourseOrganizationRepository courseOrganizationRepository;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -52,14 +61,28 @@ class CsatAnonymityPolicyIntegrationTest {
                 .apply(springSecurity())
                 .build();
         surveySummaryRepository.deleteAll();
+        courseOrganizationRepository.deleteAll();
+        registerCourse(TEST_COURSE_ID);
+        registerCourse("COURSE-A");
+        registerCourse("COURSE-B");
     }
 
     private static MockHttpServletRequestBuilder asRole(final MockHttpServletRequestBuilder request, final String role) {
         return request
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role)
+                .header(OrganizationContext.ORGANIZATION_HEADER,
+                        TestOrganizations.ORGANIZATION_ID.toString())
                 .accept(MediaType.APPLICATION_JSON);
+    }
+
+    private void registerCourse(final String courseId) {
+        final CourseOrganization course = new CourseOrganization();
+        course.setCourseId(courseId);
+        course.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        courseOrganizationRepository.save(course);
     }
 
     private void seedSurvey(final String courseId, final int oneStar, final int twoStars,
@@ -67,14 +90,16 @@ class CsatAnonymityPolicyIntegrationTest {
                             final int abstentions, final boolean closed) {
         final SurveySummary survey = new SurveySummary(
                 courseId,
-                SurveyDimension.COURSE,
+                SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID,
                 oneStar,
                 twoStars,
                 threeStars,
                 fourStars,
                 fiveStars,
                 abstentions,
-                closed);
+                closed,
+                null,
+                null);
         surveySummaryRepository.save(survey);
     }
 
@@ -97,6 +122,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(4))
                 .andExpect(jsonPath("$.insufficient_sample").value(true))
                 .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.status").value("INSUFFICIENT_SAMPLE"))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
                 .andExpect(jsonPath("$.detractor_pct").value(nullValue()))
@@ -122,6 +148,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(5))
                 .andExpect(jsonPath("$.insufficient_sample").value(false))
                 .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.status").value("AVAILABLE"))
                 .andExpect(jsonPath("$.abstentions").value(3))
                 .andExpect(jsonPath("$.satisfied_pct").value(100.0))
                 .andExpect(jsonPath("$.detractor_pct").value(0.0))
@@ -149,6 +176,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(6))
                 .andExpect(jsonPath("$.insufficient_sample").value(false))
                 .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.status").value("AVAILABLE"))
                 .andExpect(jsonPath("$.abstentions").value(1))
                 .andExpect(jsonPath("$.distribution['1']").value(1))
                 .andExpect(jsonPath("$.distribution['4']").value(2))
@@ -174,6 +202,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(5))
                 .andExpect(jsonPath("$.insufficient_sample").value(false))
                 .andExpect(jsonPath("$.available_after_course_close").value(true))
+                .andExpect(jsonPath("$.status").value("AVAILABLE_AFTER_COURSE_CLOSE"))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
                 .andExpect(jsonPath("$.detractor_pct").value(nullValue()))
@@ -198,6 +227,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(4))
                 .andExpect(jsonPath("$.insufficient_sample").value(true))
                 .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.status").value("INSUFFICIENT_SAMPLE"))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
                 .andExpect(jsonPath("$.distribution").isEmpty());
@@ -221,6 +251,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(6))
                 .andExpect(jsonPath("$.insufficient_sample").value(false))
                 .andExpect(jsonPath("$.available_after_course_close").value(true))
+                .andExpect(jsonPath("$.status").value("AVAILABLE_AFTER_COURSE_CLOSE"))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfied_pct").value(nullValue()));
     }

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
@@ -89,7 +91,7 @@ class ParameterDefinitionCatalogIntegrationTest {
     private static final String BASE_URL = "/api/backoffice/parameters";
     private static final String DEFINITIONS_URL = BASE_URL + "/definitions";
     private static final String LEGACY_DEFINITIONS_URL = "/api/administration/parameters/definitions";
-    private static final String ADMIN_ID = "usr-admin-s3-03";
+    private static final String ADMIN_ID = "9fe0680a-9076-5d7c-bf29-b82f550ca80f";
     private static final String CREATED_KEY_PREFIX = "it.";
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
@@ -119,6 +121,10 @@ class ParameterDefinitionCatalogIntegrationTest {
             "SELECT count(*) FROM administration.parameter_definition WHERE param_key = ?";
     private static final String COUNT_HISTORY_SQL =
             "SELECT count(*) FROM administration.global_parameter_history WHERE param_key = ?";
+    private static final String STORED_OVERRIDE_SQL =
+            "SELECT value::text FROM administration.organization_parameter WHERE param_key = ?";
+    private static final String COUNT_ORGANIZATION_HISTORY_SQL =
+            "SELECT count(*) FROM administration.organization_parameter_history WHERE param_key = ?";
     private static final String STORED_DEFAULT_SQL =
             "SELECT default_value::text FROM administration.parameter_definition WHERE param_key = ?";
     private static final String STORED_RULES_SQL =
@@ -175,8 +181,13 @@ class ParameterDefinitionCatalogIntegrationTest {
     void removeCreatedRows() {
         String pattern = CREATED_KEY_PREFIX + "%";
         jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE aggregate_id LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE param_key LIKE ?",
+                pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter WHERE param_key LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_definition"
+                + " WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);
     }
 
@@ -198,7 +209,8 @@ class ParameterDefinitionCatalogIntegrationTest {
                         + " LEFT JOIN administration.global_parameter g ON g.param_key = d.param_key"
                         + " WHERE g.param_key IS NULL ORDER BY d.param_key", String.class);
 
-        // THEN
+        // THEN every global parameter has its definition and every definition its global value: since V166
+        // PAR-26 keeps its platform row with an empty (unrestricted) list, and each organization its override.
         assertThat(withoutDefinition).as("global parameters without a definition").isEmpty();
         assertThat(withoutGlobalValue).as("definitions without a global parameter").isEmpty();
     }
@@ -361,7 +373,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         JsonNode par12 = findByKey(body, "param_key", "PAR-12");
         assertThat(fieldNames(par12)).containsExactlyInAnyOrder("param_key", "name", "description",
                 "owner_microservice", "parameter_type", "value_type", "validation_rules", "default_value",
-                "status", "created_at", "created_by", "origin", "readiness", "dynamic", "drift");
+                "status", "created_at", "created_by", "origin", "readiness", "dynamic", "drift", "scope");
         assertThat(par12.get("owner_microservice").asText()).isEqualTo("T08_ACCOUNTING");
         assertThat(par12.get("parameter_type").asText()).isEqualTo("COURSE");
         assertThat(par12.get("value_type").asText()).isEqualTo("OBJECT");
@@ -378,7 +390,8 @@ class ParameterDefinitionCatalogIntegrationTest {
     void getDefinitions_asRoleWithReadAccess_answers200(String role) throws Exception {
         // GIVEN a user with a role that reads parameters
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, "usr-" + role.toLowerCase()));
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString()));
 
         // THEN
         result.andExpect(status().isOk());
@@ -390,7 +403,8 @@ class ParameterDefinitionCatalogIntegrationTest {
     void getDefinitions_asRoleWithoutReadAccess_answers403(String role) throws Exception {
         // GIVEN a user whose role does not read parameters
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, "usr-" + role.toLowerCase()));
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString()));
 
         // THEN
         result.andExpect(status().isForbidden())
@@ -437,11 +451,11 @@ class ParameterDefinitionCatalogIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /parameters/definitions/{key} returns PAR-26 as a SYSTEM array with its rule")
+    @DisplayName("GET /parameters/definitions/{key} returns PAR-26 as an empty SYSTEM array with its rule")
     void getDefinitionByKey_seededSystemArray_returnsItsMetadata() throws Exception {
         // GIVEN PAR-26 seeded as a SYSTEM array
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL + "/PAR-26"), "PROFESSOR", "usr-prof-s3-03"));
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL + "/PAR-26"), "PROFESSOR", "2b9a2856-bab8-55fd-a369-2029ebe45851"));
 
         // THEN
         result.andExpect(status().isOk())
@@ -449,7 +463,7 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .andExpect(jsonPath("$.parameter_type").value("SYSTEM"))
                 .andExpect(jsonPath("$.value_type").value("ARRAY"))
                 .andExpect(jsonPath("$.validation_rules.rule").value("email_domains"))
-                .andExpect(jsonPath("$.default_value[0]").value("frc.utn.edu.ar"));
+                .andExpect(jsonPath("$.default_value").isEmpty());
     }
 
     @Test
@@ -681,9 +695,10 @@ class ParameterDefinitionCatalogIntegrationTest {
         ObjectNode request = drawerPayload(key, "INTEGER", objectMapper.getNodeFactory().numberNode(5),
                 objectMapper.readTree("{\"min\":1,\"max\":10}"));
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
+        ownInOrganization(key);
 
         // WHEN an ADMIN tries a value above the declared maximum
-        ResultActions refused = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        ResultActions refused = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 11, \"reason\": \"Cross-testing S3-03\"}"));
 
@@ -695,15 +710,44 @@ class ParameterDefinitionCatalogIntegrationTest {
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
 
         // WHEN the same ADMIN sends a value inside the range
-        ResultActions accepted = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        ResultActions accepted = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 8, \"reason\": \"Cross-testing S3-03\"}"));
 
-        // THEN it moves to version 2 and the history grows
-        accepted.andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").value(2));
-        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(STORED_VALUE_SQL, key));
-        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(2);
+        // THEN the organization override is written and the shared default keeps its value and history
+        accepted.andExpect(status().isOk());
+        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(STORED_OVERRIDE_SQL, key));
+        assertSameJson(objectMapper.getNodeFactory().numberNode(5), storedJson(STORED_VALUE_SQL, key));
+        assertThat(count(COUNT_ORGANIZATION_HISTORY_SQL, key)).isEqualTo(1);
+        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("GET /parameters/PAR-18 answers 200 with value 5 and consumer T02 to a service with MS and backoffice.parameters.read")
+    void getParameter_par18AsServiceWithReadScope_answers200() throws Exception {
+        // GIVEN a service that holds MS and backoffice.parameters.read
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(get(BASE_URL + "/PAR-18"), READ_SCOPE));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("PAR-18"))
+                .andExpect(jsonPath("$.value").value(5))
+                .andExpect(jsonPath("$.consumers[0]").value("T02"));
+    }
+
+    @Test
+    @DisplayName("GET /api/administration/parameters/PAR-18 answers 200 with value 5 and consumer T02 to a service with MS and backoffice.parameters.read")
+    void getParameter_legacyRoutePar18AsServiceWithReadScope_answers200() throws Exception {
+        // GIVEN a service that holds MS and backoffice.parameters.read
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(get("/api/administration/parameters/PAR-18"), READ_SCOPE));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("PAR-18"))
+                .andExpect(jsonPath("$.value").value(5))
+                .andExpect(jsonPath("$.consumers[0]").value("T02"));
     }
 
     // ------------------------------------------------------------------
@@ -817,5 +861,29 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "courses-service")
                 .header("X-Service-Scopes", scopes);
+    }
+
+    /** Changing a value is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asAdminOfOrganization(MockHttpServletRequestBuilder builder) {
+        return asAdmin(builder)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
+    }
+
+    /**
+     * Makes a definition created by the platform endpoint organization-owned, so this
+     * organization can override it, the way V166/V167 classify the catalog.
+     *
+     * @param key definition key created through the endpoint
+     */
+    private void ownInOrganization(String key) {
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_definition"
+                + " (organization_id, param_key, name, description, owner_microservice, parameter_type,"
+                + " value_type, validation_rules, default_value, status, origin, created_at, created_by)"
+                + " SELECT ?, d.param_key, d.name, d.description, d.owner_microservice, d.parameter_type,"
+                + " d.value_type, d.validation_rules, d.default_value, 'ACTIVE', 'MANUAL', now(), 'test'"
+                + " FROM administration.parameter_definition d WHERE d.param_key = ?",
+                TestOrganizations.ORGANIZATION_ID, key);
+        jdbcTemplate.update("UPDATE administration.parameter_definition SET scope = 'ORGANIZATION'"
+                + " WHERE param_key = ?", key);
     }
 }

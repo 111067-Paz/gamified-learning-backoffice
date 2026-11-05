@@ -19,6 +19,10 @@ public enum BackofficeErrorCode {
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "Missing or invalid credentials"),
     /** Forbidden access error code. */
     FORBIDDEN(HttpStatus.FORBIDDEN, "Access denied"),
+    /** Organization context is required for a tenant-owned route. */
+    ORGANIZATION_REQUIRED(HttpStatus.FORBIDDEN, "Organization context is required"),
+    /** Organization context disagrees with an asserted query parameter. */
+    ORGANIZATION_MISMATCH(HttpStatus.FORBIDDEN, "Organization context does not match"),
     /** Generic resource not found error code. */
     NOT_FOUND(HttpStatus.NOT_FOUND, "Resource not found"),
     /** API route not found error code. */
@@ -123,6 +127,12 @@ public enum BackofficeErrorCode {
     BACKOFFICE_EXPORT_EXPIRED(HttpStatus.GONE, "Export link expired"),
     /** Export not ready error code. */
     BACKOFFICE_EXPORT_NOT_READY(HttpStatus.BAD_REQUEST, "Export job not ready"),
+    /** Export request whose course differs from the course of its report definition. */
+    BACKOFFICE_EXPORT_COURSE_MISMATCH(HttpStatus.BAD_REQUEST, "Export course mismatch"),
+    /** Report definition sent with an export type that does not run a report. */
+    BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Export definition not allowed"),
+    /** Export of a report that has no rows to put in the file. */
+    BACKOFFICE_EXPORT_NO_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "Export has no data"),
     /** Export failed error code. */
     BACKOFFICE_EXPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Export job failed"),
 
@@ -134,9 +144,7 @@ public enum BackofficeErrorCode {
     /** LLM credentials rejected error code. */
     BACKOFFICE_LLM_CREDENTIALS_REJECTED(HttpStatus.BAD_GATEWAY, "LLM credentials rejected"),
     /** Calibration tolerance unreadable error code. */
-    BACKOFFICE_CALIBRATION_TOLERANCE_UNREADABLE(HttpStatus.INTERNAL_SERVER_ERROR, "Calibration tolerance unreadable"),
-    /** Identity service request rejected error code. */
-    BACKOFFICE_IDENTITY_REJECTED(HttpStatus.BAD_REQUEST, "Identity request rejected");
+    BACKOFFICE_CALIBRATION_TOLERANCE_UNREADABLE(HttpStatus.INTERNAL_SERVER_ERROR, "Calibration tolerance unreadable");
 
     /** Default HTTP status code. */
     private final HttpStatus httpStatus;

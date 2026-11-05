@@ -6,9 +6,10 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallatio
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.VerifiedGitInstallationDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotency;
-import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationScope;
+import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotencyId;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitProvider;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationAlreadyLinkedException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GitIntegrationMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GitIntegrationIdempotencyRepository;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -35,11 +37,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,7 +61,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests of the global Git integration rules (issue #199).
+ * Unit tests of the organization-scoped Git integration rules.
  */
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
@@ -72,6 +76,14 @@ class GitIntegrationServiceImplTest {
     private static final String KEY = "6f1c5d2e-0000-4000-8000-000000000001";
     private static final String HASH_DISABLE = "hash-disable";
     private static final String HASH_ENABLE = "hash-enable";
+    /** Valid relative frontend route. */
+    private static final String RETURN_PATH = "/o/tup/admin/settings";
+
+    /** Tenant A of the tests. */
+    private static final UUID ORGANIZATION_A = UUID.fromString("11111111-1111-4111-8111-111111111111");
+
+    /** Tenant B of the tests. */
+    private static final UUID ORGANIZATION_B = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
     @Mock
     private GitInstallationFlowService flowService;
@@ -105,9 +117,9 @@ class GitIntegrationServiceImplTest {
                 transactionManager, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
-    private GitIntegration integration(boolean enabled, GitIntegrationStatus status) {
+    private GitIntegration integration(UUID organizationId, boolean enabled, GitIntegrationStatus status) {
         return GitIntegration.builder()
-                .scope(GitIntegrationScope.GLOBAL_REPOSITORY)
+                .organizationId(organizationId)
                 .provider(GitProvider.GITHUB)
                 .organization("challenge-templates-dev")
                 .apiBaseUrl("https://api.github.com")
@@ -124,36 +136,59 @@ class GitIntegrationServiceImplTest {
         return new VerifiedGitInstallationDto(installationId, "challenge-templates-dev", "Organization");
     }
 
+    private GitIntegrationIdempotency cached(UUID organizationId, String requestHash) {
+        return GitIntegrationIdempotency.builder()
+                .organizationId(organizationId).id(KEY).requestHash(requestHash)
+                .createdAt(NOW.minusSeconds(60)).build();
+    }
+
     private void givenTransaction() {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     }
 
     @Test
-    @DisplayName("startInstallation stores only the state hash and returns the URL with the plain state")
-    void startInstallation_valid_storesHashAndReturnsUrl() {
+    @DisplayName("startInstallation stores only the state hash, the tenant and the validated return path")
+    void startInstallation_valid_storesHashTenantAndReturnPath() {
         // GIVEN
-        when(flowService.start(ADMIN)).thenReturn(new GitInstallationFlowService.StartResult(STATE, EXPIRES_AT));
+        when(flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH))
+                .thenReturn(new GitInstallationFlowService.StartResult(STATE, EXPIRES_AT));
 
         // WHEN
-        StartInstallationResponseDto response = service.startInstallation(ADMIN);
+        StartInstallationResponseDto response = service.startInstallation(ORGANIZATION_A, ADMIN, RETURN_PATH);
 
         // THEN
-        verify(flowService).start(ADMIN);
+        verify(flowService).validateReturnPath(RETURN_PATH);
+        verify(flowService).start(ORGANIZATION_A, ADMIN, RETURN_PATH);
         assertEquals("https://github.com/apps/tpi-templates/installations/new?state=" + STATE,
                 response.getAuthorizationUrl());
         assertEquals(EXPIRES_AT, response.getExpiresAt());
     }
 
     @Test
-    @DisplayName("startInstallation answers 409 while another installation is pending")
+    @DisplayName("startInstallation rejects an invalid return path before creating a flow")
+    void startInstallation_invalidReturnPath_throwsBadRequest() {
+        // GIVEN
+        doThrow(new BackofficeException(HttpStatus.BAD_REQUEST, "return_path invalid"))
+                .when(flowService).validateReturnPath("https://evil.example/x");
+
+        // WHEN / THEN
+        BackofficeException thrown = assertThrows(BackofficeException.class,
+                () -> service.startInstallation(ORGANIZATION_A, ADMIN, "https://evil.example/x"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, thrown.getStatusCode());
+        verify(flowService, never()).start(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("startInstallation answers 409 while the same tenant has another installation pending")
     void startInstallation_pending_throwsConflict() {
         // GIVEN
-        when(flowService.start(ADMIN)).thenThrow(new BusinessConflictException(
+        when(flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH)).thenThrow(new BusinessConflictException(
                 GitInstallationFlowService.PENDING_FLOW_MESSAGE));
 
         // WHEN / THEN
         BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
-                () -> service.startInstallation(ADMIN));
+                () -> service.startInstallation(ORGANIZATION_A, ADMIN, RETURN_PATH));
 
         assertEquals(GitInstallationFlowService.PENDING_FLOW_MESSAGE, thrown.getReason());
     }
@@ -166,22 +201,23 @@ class GitIntegrationServiceImplTest {
 
         // WHEN / THEN
         BackofficeException thrown = assertThrows(BackofficeException.class,
-                () -> service.startInstallation(ADMIN));
+                () -> service.startInstallation(ORGANIZATION_A, ADMIN, RETURN_PATH));
 
         assertEquals(503, thrown.getStatusCode().value());
         assertEquals("The GitHub App is not configured for this environment", thrown.getReason());
-        verifyNoInteractions(flowService);
+        verify(flowService).validateReturnPath(RETURN_PATH);
+        verify(flowService, never()).start(any(), any(), any());
     }
 
     @Test
-    @DisplayName("completeInstallation verifies, consumes and creates an ACTIVE enabled integration")
-    void completeInstallation_firstInstall_createsActiveIntegration() {
+    @DisplayName("completeInstallation verifies, consumes and creates an ACTIVE integration for the flow tenant")
+    void completeInstallation_firstInstall_createsActiveIntegrationForFlowTenant() {
         // GIVEN
         givenTransaction();
         when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
         when(flowService.complete(STATE, INSTALLATION_ID))
-                .thenReturn(new GitInstallationFlowService.Completion(ADMIN));
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY)).thenReturn(Optional.empty());
+                .thenReturn(new GitInstallationFlowService.Completion(ORGANIZATION_A, ADMIN));
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A)).thenReturn(Optional.empty());
 
         // WHEN
         service.completeInstallation(String.valueOf(INSTALLATION_ID), STATE);
@@ -192,9 +228,9 @@ class GitIntegrationServiceImplTest {
         verify(verifier).verify(INSTALLATION_ID);
         verify(flowService).complete(STATE, INSTALLATION_ID);
         ArgumentCaptor<GitIntegration> captor = ArgumentCaptor.forClass(GitIntegration.class);
-        verify(integrationRepository).save(captor.capture());
+        verify(integrationRepository).saveAndFlush(captor.capture());
         GitIntegration saved = captor.getValue();
-        assertEquals(GitIntegrationScope.GLOBAL_REPOSITORY, saved.getScope());
+        assertEquals(ORGANIZATION_A, saved.getOrganizationId());
         assertEquals(GitProvider.GITHUB, saved.getProvider());
         assertEquals("challenge-templates-dev", saved.getOrganization());
         assertEquals("https://api.github.com", saved.getApiBaseUrl());
@@ -206,25 +242,69 @@ class GitIntegrationServiceImplTest {
     }
 
     @Test
-    @DisplayName("completeInstallation replaces the link and keeps the switch of an existing integration")
+    @DisplayName("completeInstallation replaces only the flow tenant link and keeps its switch")
     void completeInstallation_existingIntegration_updatesLinkKeepsSwitch() {
         // GIVEN
         givenTransaction();
-        GitIntegration existing = integration(false, GitIntegrationStatus.ACTIVE);
+        GitIntegration existing = integration(ORGANIZATION_A, false, GitIntegrationStatus.ACTIVE);
         when(verifier.verify(99L)).thenReturn(verified(99L));
-        when(flowService.complete(STATE, 99L)).thenReturn(new GitInstallationFlowService.Completion(ADMIN));
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY))
-                .thenReturn(Optional.of(existing));
+        when(flowService.complete(STATE, 99L))
+                .thenReturn(new GitInstallationFlowService.Completion(ORGANIZATION_A, ADMIN));
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A)).thenReturn(Optional.of(existing));
 
         // WHEN
         service.completeInstallation("99", STATE);
 
         // THEN
-        verify(integrationRepository).save(existing);
+        verify(integrationRepository).saveAndFlush(existing);
         assertEquals(99L, existing.getInstallationId());
         assertFalse(existing.isEnabled(), "A new installation does not silently re-enable the integration");
         assertEquals(GitIntegrationStatus.ACTIVE, existing.getStatus());
         assertEquals(NOW, existing.getUpdatedAt());
+        verify(integrationRepository, never()).findByOrganizationId(ORGANIZATION_B);
+    }
+
+    @Test
+    @DisplayName("completeInstallation rejects an installation already linked to another organization")
+    void completeInstallation_installationAlreadyLinkedToAnotherOrganization_returnsConflict() {
+        // GIVEN
+        givenTransaction();
+        when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
+        when(flowService.complete(STATE, INSTALLATION_ID))
+                .thenReturn(new GitInstallationFlowService.Completion(ORGANIZATION_B, ADMIN));
+        when(integrationRepository.findByInstallationId(INSTALLATION_ID))
+                .thenReturn(Optional.of(integration(ORGANIZATION_A, true, GitIntegrationStatus.ACTIVE)));
+
+        // WHEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.completeInstallation(String.valueOf(INSTALLATION_ID), STATE));
+
+        // THEN
+        assertEquals("The GitHub installation is already linked to another organization", thrown.getReason());
+        verify(integrationRepository, never()).saveAndFlush(any());
+        verify(flowService).cancelForCallback(STATE);
+    }
+
+    @Test
+    @DisplayName("completeInstallation maps a concurrent installation uniqueness race to conflict")
+    void completeInstallation_concurrentInstallationClaim_returnsConflict() {
+        // GIVEN
+        givenTransaction();
+        when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
+        when(flowService.complete(STATE, INSTALLATION_ID))
+                .thenReturn(new GitInstallationFlowService.Completion(ORGANIZATION_B, ADMIN));
+        when(integrationRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate",
+                new ConstraintViolationException("duplicate installation", new SQLException("duplicate"),
+                        "uq_git_integration_installation_id")));
+
+        // WHEN
+        GitInstallationAlreadyLinkedException thrown = assertThrows(GitInstallationAlreadyLinkedException.class,
+                () -> service.completeInstallation(String.valueOf(INSTALLATION_ID), STATE));
+
+        // THEN
+        assertEquals("The GitHub installation is already linked to another organization", thrown.getReason());
+        verify(transactionManager).rollback(any());
+        verify(flowService).cancelForCallback(STATE);
     }
 
     @Test
@@ -409,9 +489,9 @@ class GitIntegrationServiceImplTest {
         givenTransaction();
         when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
         when(flowService.complete(STATE, INSTALLATION_ID))
-                .thenReturn(new GitInstallationFlowService.Completion(ADMIN));
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY)).thenReturn(Optional.empty());
-        when(integrationRepository.save(any())).thenThrow(new DataIntegrityViolationException("boom"));
+                .thenReturn(new GitInstallationFlowService.Completion(ORGANIZATION_A, ADMIN));
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A)).thenReturn(Optional.empty());
+        when(integrationRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("boom"));
 
         // WHEN / THEN
         assertThrows(DataIntegrityViolationException.class,
@@ -420,28 +500,30 @@ class GitIntegrationServiceImplTest {
     }
 
     @Test
-    @DisplayName("find answers 404 when the integration was never configured")
+    @DisplayName("find answers 404 when the tenant has no integration")
     void find_notConfigured_throwsNotFound() {
         // GIVEN
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY)).thenReturn(Optional.empty());
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A)).thenReturn(Optional.empty());
 
         // WHEN / THEN
-        ResourceNotFoundException thrown = assertThrows(ResourceNotFoundException.class, () -> service.find());
+        ResourceNotFoundException thrown = assertThrows(ResourceNotFoundException.class,
+                () -> service.find(ORGANIZATION_A));
 
-        assertEquals("The global Git integration is not configured", thrown.getReason());
+        assertEquals("The organization Git integration is not configured", thrown.getReason());
     }
 
     @Test
-    @DisplayName("find maps the integration without any secret")
-    void find_configured_returnsAdministrativeView() {
+    @DisplayName("find maps only the integration of the requested tenant")
+    void find_configured_returnsAdministrativeViewOfTheTenant() {
         // GIVEN
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY))
-                .thenReturn(Optional.of(integration(true, GitIntegrationStatus.ACTIVE)));
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A))
+                .thenReturn(Optional.of(integration(ORGANIZATION_A, true, GitIntegrationStatus.ACTIVE)));
 
         // WHEN
-        GitIntegrationResponseDto response = service.find();
+        GitIntegrationResponseDto response = service.find(ORGANIZATION_A);
 
         // THEN
+        assertEquals(ORGANIZATION_A, response.getOrganizationId());
         assertEquals("GITHUB", response.getProvider());
         assertEquals("challenge-templates-dev", response.getOrganization());
         assertEquals("https://api.github.com", response.getApiBaseUrl());
@@ -449,19 +531,21 @@ class GitIntegrationServiceImplTest {
         assertTrue(response.isEnabled());
         assertEquals("ACTIVE", response.getStatus());
         assertEquals(NOW.minusSeconds(60), response.getUpdatedAt());
+        verify(integrationRepository, never()).findByOrganizationId(ORGANIZATION_B);
     }
 
     @Test
-    @DisplayName("resolve maps the technical view only when ACTIVE and enabled")
-    void resolve_activeAndEnabled_returnsTechnicalView() {
+    @DisplayName("resolve maps the tenant technical view only when ACTIVE and enabled")
+    void resolve_activeAndEnabled_returnsTechnicalViewOfTheTenant() {
         // GIVEN
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY))
-                .thenReturn(Optional.of(integration(true, GitIntegrationStatus.ACTIVE)));
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A))
+                .thenReturn(Optional.of(integration(ORGANIZATION_A, true, GitIntegrationStatus.ACTIVE)));
 
         // WHEN
-        ResolvedGitIntegrationDto response = service.resolve();
+        ResolvedGitIntegrationDto response = service.resolve(ORGANIZATION_A);
 
         // THEN
+        assertEquals(ORGANIZATION_A, response.getOrganizationId());
         assertEquals("GITHUB", response.getProvider());
         assertEquals("challenge-templates-dev", response.getOrganization());
         assertEquals("https://api.github.com", response.getApiBaseUrl());
@@ -469,39 +553,53 @@ class GitIntegrationServiceImplTest {
     }
 
     @Test
-    @DisplayName("resolve answers 409 when the integration is disabled")
+    @DisplayName("resolve answers 409 when the tenant integration is disabled")
     void resolve_disabled_throwsConflict() {
         // GIVEN
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY))
-                .thenReturn(Optional.of(integration(false, GitIntegrationStatus.ACTIVE)));
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A))
+                .thenReturn(Optional.of(integration(ORGANIZATION_A, false, GitIntegrationStatus.ACTIVE)));
 
         // WHEN / THEN
-        BusinessConflictException thrown = assertThrows(BusinessConflictException.class, () -> service.resolve());
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.resolve(ORGANIZATION_A));
 
-        assertEquals("The global Git integration is not ready to operate", thrown.getReason());
+        assertEquals("The organization Git integration is not ready to operate", thrown.getReason());
     }
 
     @Test
-    @DisplayName("updateEnabled disables the integration and remembers the Idempotency-Key")
-    void updateEnabled_disable_savesAndRemembersKey() {
+    @DisplayName("resolve answers 404 when the other tenant has the only integration")
+    void resolve_otherTenantOnly_returnsNotFound() {
         // GIVEN
-        GitIntegration current = integration(true, GitIntegrationStatus.ACTIVE);
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_B)).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        assertThrows(ResourceNotFoundException.class, () -> service.resolve(ORGANIZATION_B));
+        verify(integrationRepository).findByOrganizationId(ORGANIZATION_B);
+    }
+
+    @Test
+    @DisplayName("updateEnabled disables the tenant integration and remembers the tenant plus key")
+    void updateEnabled_disable_savesAndRemembersTenantAndKey() {
+        // GIVEN
+        GitIntegration current = integration(ORGANIZATION_A, true, GitIntegrationStatus.ACTIVE);
         when(stateCodec.hash("enabled=false")).thenReturn(HASH_DISABLE);
-        when(idempotencyRepository.findById(KEY)).thenReturn(Optional.empty());
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY))
-                .thenReturn(Optional.of(current));
+        when(idempotencyRepository.findById(new GitIntegrationIdempotencyId(ORGANIZATION_A, KEY)))
+                .thenReturn(Optional.empty());
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A)).thenReturn(Optional.of(current));
         when(integrationRepository.saveAndFlush(current)).thenReturn(current);
 
         // WHEN
-        GitIntegrationResponseDto response = service.updateEnabled(false, KEY, ADMIN);
+        GitIntegrationResponseDto response = service.updateEnabled(ORGANIZATION_A, false, KEY, ADMIN);
 
         // THEN
         assertFalse(response.isEnabled());
         assertEquals(ADMIN, current.getUpdatedBy());
         ArgumentCaptor<GitIntegrationIdempotency> captor = ArgumentCaptor.forClass(GitIntegrationIdempotency.class);
         verify(idempotencyRepository).save(captor.capture());
+        assertEquals(ORGANIZATION_A, captor.getValue().getOrganizationId());
         assertEquals(KEY, captor.getValue().getId());
         assertEquals(HASH_DISABLE, captor.getValue().getRequestHash());
+        verify(idempotencyRepository, never()).findById(new GitIntegrationIdempotencyId(ORGANIZATION_B, KEY));
     }
 
     @Test
@@ -509,12 +607,13 @@ class GitIntegrationServiceImplTest {
     void updateEnabled_sameValue_doesNotSaveIntegration() {
         // GIVEN
         when(stateCodec.hash("enabled=true")).thenReturn(HASH_ENABLE);
-        when(idempotencyRepository.findById(KEY)).thenReturn(Optional.empty());
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY))
-                .thenReturn(Optional.of(integration(true, GitIntegrationStatus.ACTIVE)));
+        when(idempotencyRepository.findById(new GitIntegrationIdempotencyId(ORGANIZATION_A, KEY)))
+                .thenReturn(Optional.empty());
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A))
+                .thenReturn(Optional.of(integration(ORGANIZATION_A, true, GitIntegrationStatus.ACTIVE)));
 
         // WHEN
-        GitIntegrationResponseDto response = service.updateEnabled(true, KEY, ADMIN);
+        GitIntegrationResponseDto response = service.updateEnabled(ORGANIZATION_A, true, KEY, ADMIN);
 
         // THEN
         assertTrue(response.isEnabled());
@@ -526,30 +625,31 @@ class GitIntegrationServiceImplTest {
     void updateEnabled_enableNonActive_throwsConflict() {
         // GIVEN
         when(stateCodec.hash("enabled=true")).thenReturn(HASH_ENABLE);
-        when(idempotencyRepository.findById(KEY)).thenReturn(Optional.empty());
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY))
-                .thenReturn(Optional.of(integration(false, GitIntegrationStatus.DISABLED)));
+        when(idempotencyRepository.findById(new GitIntegrationIdempotencyId(ORGANIZATION_A, KEY)))
+                .thenReturn(Optional.empty());
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A))
+                .thenReturn(Optional.of(integration(ORGANIZATION_A, false, GitIntegrationStatus.DISABLED)));
 
         // WHEN / THEN
         BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
-                () -> service.updateEnabled(true, KEY, ADMIN));
+                () -> service.updateEnabled(ORGANIZATION_A, true, KEY, ADMIN));
 
         assertEquals("The integration is not ACTIVE, so it cannot be enabled", thrown.getReason());
         verify(idempotencyRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("updateEnabled replays the same key and body with the current state, without writing")
+    @DisplayName("updateEnabled replays the same key and body of the tenant with the current state")
     void updateEnabled_sameKeySameBody_returnsCurrentStateWithoutWriting() {
         // GIVEN
         when(stateCodec.hash("enabled=false")).thenReturn(HASH_DISABLE);
-        when(idempotencyRepository.findById(KEY)).thenReturn(Optional.of(GitIntegrationIdempotency.builder()
-                .id(KEY).requestHash(HASH_DISABLE).createdAt(NOW.minusSeconds(60)).build()));
-        when(integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY))
-                .thenReturn(Optional.of(integration(false, GitIntegrationStatus.ACTIVE)));
+        when(idempotencyRepository.findById(new GitIntegrationIdempotencyId(ORGANIZATION_A, KEY)))
+                .thenReturn(Optional.of(cached(ORGANIZATION_A, HASH_DISABLE)));
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_A))
+                .thenReturn(Optional.of(integration(ORGANIZATION_A, false, GitIntegrationStatus.ACTIVE)));
 
         // WHEN
-        GitIntegrationResponseDto response = service.updateEnabled(false, KEY, ADMIN);
+        GitIntegrationResponseDto response = service.updateEnabled(ORGANIZATION_A, false, KEY, ADMIN);
 
         // THEN
         assertFalse(response.isEnabled());
@@ -558,17 +658,38 @@ class GitIntegrationServiceImplTest {
     }
 
     @Test
-    @DisplayName("updateEnabled answers 409 when the key comes back with a different body")
+    @DisplayName("The same key with another body inside one tenant is a conflict")
     void updateEnabled_sameKeyDifferentBody_throwsConflict() {
         // GIVEN
         when(stateCodec.hash("enabled=true")).thenReturn(HASH_ENABLE);
-        when(idempotencyRepository.findById(KEY)).thenReturn(Optional.of(GitIntegrationIdempotency.builder()
-                .id(KEY).requestHash(HASH_DISABLE).createdAt(NOW.minusSeconds(60)).build()));
+        when(idempotencyRepository.findById(new GitIntegrationIdempotencyId(ORGANIZATION_A, KEY)))
+                .thenReturn(Optional.of(cached(ORGANIZATION_A, HASH_DISABLE)));
 
         // WHEN / THEN
         BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
-                () -> service.updateEnabled(true, KEY, ADMIN));
+                () -> service.updateEnabled(ORGANIZATION_A, true, KEY, ADMIN));
 
         assertEquals("The Idempotency-Key was already used with a different request", thrown.getReason());
+    }
+
+    @Test
+    @DisplayName("The same key in another tenant is never reused")
+    void updateEnabled_sameKeyOtherTenant_usesTheOtherTenantEntry() {
+        // GIVEN
+        when(stateCodec.hash("enabled=false")).thenReturn(HASH_DISABLE);
+        when(idempotencyRepository.findById(new GitIntegrationIdempotencyId(ORGANIZATION_B, KEY)))
+                .thenReturn(Optional.empty());
+        when(integrationRepository.findByOrganizationId(ORGANIZATION_B))
+                .thenReturn(Optional.of(integration(ORGANIZATION_B, true, GitIntegrationStatus.ACTIVE)));
+        when(integrationRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        service.updateEnabled(ORGANIZATION_B, false, KEY, ADMIN);
+
+        // THEN
+        ArgumentCaptor<GitIntegrationIdempotency> captor = ArgumentCaptor.forClass(GitIntegrationIdempotency.class);
+        verify(idempotencyRepository).save(captor.capture());
+        assertEquals(ORGANIZATION_B, captor.getValue().getOrganizationId());
+        verify(idempotencyRepository, never()).findById(new GitIntegrationIdempotencyId(ORGANIZATION_A, KEY));
     }
 }

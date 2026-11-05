@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.access.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
@@ -58,6 +59,8 @@ class T02TeacherMembershipAdapterTest {
     private static final String COURSE_ID = "11111111-1111-4111-8111-111111111111";
     private static final String TEACHER_ID = "22222222-2222-4222-8222-222222222222";
     private static final String JSON = "application/json";
+
+    private static final String ORGANIZATION = TestOrganizations.ORGANIZATION_ID_VALUE;
 
     private WireMockServer gateway;
     private ServiceTokenProvider tokenProvider;
@@ -127,12 +130,46 @@ class T02TeacherMembershipAdapterTest {
         stubMembership(body("PROFESSOR", true));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertTrue(member, "a professor with an active assignment is a member");
         gateway.verify(1, getRequestedFor(urlPathEqualTo(membershipUrl(COURSE_ID)))
                 .withHeader("Authorization", equalTo("Bearer tok-1")));
+    }
+
+    @Test
+    @DisplayName("T02 is always asked within the organization of the request, as organization_id")
+    void isMember_asksT02WithTheOrganizationOfTheRequest() {
+        // GIVEN
+        stubMembership(body("PROFESSOR", true));
+
+        // WHEN
+        newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN: the course registration of the report access relies on this scoping
+        gateway.verify(1, getRequestedFor(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .withQueryParam("organization_id", equalTo(ORGANIZATION)));
+    }
+
+    @Test
+    @DisplayName("A cohort T02 does not find within the organization asked is not a member")
+    void isMember_t02ScopesByOrganization_anotherOrganizationIsNotMember() {
+        // GIVEN: T02 answers only inside the organization that owns the cohort, and 404 for any other
+        // (its teachingMembershipScopesServicePrincipalsByOrganization test)
+        gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .withQueryParam("organization_id", equalTo(ORGANIZATION))
+                .willReturn(aResponse().withStatus(HttpStatus.OK.value()).withHeader("Content-Type", JSON)
+                        .withBody(body("PROFESSOR", true))));
+        String otherOrganization = TestOrganizations.OTHER_ORGANIZATION_ID.toString();
+
+        // WHEN
+        boolean ownOrganization = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
+        boolean anotherOrganization = newAdapter().isMember(COURSE_ID, TEACHER_ID, otherOrganization);
+
+        // THEN: the same professor of the same cohort is a member only in the owning organization
+        assertTrue(ownOrganization, "the organization that owns the cohort confirms the membership");
+        assertFalse(anotherOrganization, "another organization gets T02's 404, which is a plain no");
     }
 
     @Test
@@ -142,37 +179,37 @@ class T02TeacherMembershipAdapterTest {
         stubMembership(body("PROFESSOR_READ_ONLY", true));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertTrue(member, "read only professors still read the reports of their cohort");
     }
 
     @Test
-    @DisplayName("The cohort GESTOR role is not a teacher role by default")
-    void isMember_gestorRoleNotConfigured_returnsFalse() {
-        // GIVEN
+    @DisplayName("The cohort GESTOR role is a teacher role by default (audit BO-006)")
+    void isMember_activeGestorWithDefaultRoles_returnsTrue() {
+        // GIVEN the default teacher roles and an active GESTOR of the cohort
         stubMembership(body("GESTOR", true));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
-        assertFalse(member, "GESTOR is not in the default teacher roles");
+        assertTrue(member, "GESTOR is one of the three staff roles of T02");
     }
 
     @Test
-    @DisplayName("The cohort GESTOR role is a member when it is added to the teacher roles")
-    void isMember_gestorRoleConfigured_returnsTrue() {
+    @DisplayName("The cohort GESTOR role is not a member when it is removed from the teacher roles")
+    void isMember_gestorRoleRemovedFromTeacherRoles_returnsFalse() {
         // GIVEN
-        properties.setTeacherRoles(List.of("PROFESSOR", "GESTOR"));
+        properties.setTeacherRoles(List.of("PROFESSOR", "PROFESSOR_READ_ONLY"));
         stubMembership(body("GESTOR", true));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
-        assertTrue(member, "the teacher roles are configurable");
+        assertFalse(member, "the teacher roles are configurable");
     }
 
     @Test
@@ -182,7 +219,7 @@ class T02TeacherMembershipAdapterTest {
         stubMembership(body("PROFESSOR", false));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "the role alone does not grant access when the assignment is not active");
@@ -195,7 +232,7 @@ class T02TeacherMembershipAdapterTest {
         stubMembership("{\"course_cohort_id\":\"" + COURSE_ID + "\",\"role\":\"PROFESSOR\"}");
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "a missing active flag is not true");
@@ -208,7 +245,7 @@ class T02TeacherMembershipAdapterTest {
         stubMembership(body(null, true));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "no role means no teaching staff");
@@ -221,7 +258,7 @@ class T02TeacherMembershipAdapterTest {
         stubMembership(body("TEACHING_ASSISTANT", true));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "only the configured roles count");
@@ -234,7 +271,7 @@ class T02TeacherMembershipAdapterTest {
         stubMembership("{\"role\":\"PROFESSOR\",\"active\":true,\"new_field\":{\"a\":1}}");
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertTrue(member, "an unknown field must not break the read");
@@ -247,7 +284,7 @@ class T02TeacherMembershipAdapterTest {
         stubMembership("");
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "no body means no confirmation");
@@ -260,7 +297,7 @@ class T02TeacherMembershipAdapterTest {
         stubMembership("<html>bad gateway page</html>");
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "a body that cannot be read fails closed");
@@ -273,7 +310,7 @@ class T02TeacherMembershipAdapterTest {
         stubStatus(HttpStatus.FORBIDDEN);
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "a rejected check is a no");
@@ -286,7 +323,7 @@ class T02TeacherMembershipAdapterTest {
         stubStatus(HttpStatus.NOT_FOUND);
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "T02 hides both cases behind the same 404");
@@ -299,7 +336,7 @@ class T02TeacherMembershipAdapterTest {
         stubStatus(HttpStatus.NOT_FOUND);
 
         // WHEN
-        newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertEquals(1, logs.list.size(), "one line for the denial");
@@ -316,7 +353,7 @@ class T02TeacherMembershipAdapterTest {
                 .willReturn(aResponse().withStatus(status)));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "still fails closed");
@@ -337,7 +374,7 @@ class T02TeacherMembershipAdapterTest {
         stubStatus(HttpStatus.UNAUTHORIZED);
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "a 401 after the renewal fails closed");
@@ -352,7 +389,7 @@ class T02TeacherMembershipAdapterTest {
         stubStatus(HttpStatus.INTERNAL_SERVER_ERROR);
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "T02 failing must never become a 500 for the professor");
@@ -371,7 +408,7 @@ class T02TeacherMembershipAdapterTest {
                         .withBody(body("PROFESSOR", true))));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertTrue(member, "a read is retried once on 503");
@@ -386,7 +423,7 @@ class T02TeacherMembershipAdapterTest {
                 .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "a network failure fails closed");
@@ -400,7 +437,7 @@ class T02TeacherMembershipAdapterTest {
                 .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
 
         // WHEN
-        newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         ILoggingEvent warning = logs.list.stream()
@@ -422,7 +459,7 @@ class T02TeacherMembershipAdapterTest {
                         .withBody(body("PROFESSOR", true)).withFixedDelay(1_500)));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "a timeout fails closed instead of hanging the report");
@@ -436,7 +473,7 @@ class T02TeacherMembershipAdapterTest {
                 .thenThrow(new ServiceTokenException(HttpStatus.BAD_GATEWAY, "identity refused the token", null));
 
         // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "a token failure must not become a 500 for the professor");
@@ -453,7 +490,7 @@ class T02TeacherMembershipAdapterTest {
                         .withBody(body("PROFESSOR", true))));
 
         // WHEN
-        boolean member = newAdapter().isMember(upperCourse, TEACHER_ID);
+        boolean member = newAdapter().isMember(upperCourse, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertTrue(member, "the letter case of a UUID is not part of its identity");
@@ -466,7 +503,7 @@ class T02TeacherMembershipAdapterTest {
     @DisplayName("A course id that is not a canonical UUID is not a member and T02 is not called")
     void isMember_courseIdNotACanonicalUuid_returnsFalseWithoutCallingT02(String courseId) {
         // GIVEN / WHEN
-        boolean member = newAdapter().isMember(courseId, TEACHER_ID);
+        boolean member = newAdapter().isMember(courseId, TEACHER_ID, ORGANIZATION);
 
         // THEN
         assertFalse(member, "only a canonical UUID may be put in the URL");
@@ -480,7 +517,7 @@ class T02TeacherMembershipAdapterTest {
     @DisplayName("A teacher id that is not a canonical UUID is not a member and T02 is not called")
     void isMember_teacherIdNotACanonicalUuid_returnsFalseWithoutCallingT02(String teacherId) {
         // GIVEN / WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, teacherId);
+        boolean member = newAdapter().isMember(COURSE_ID, teacherId, ORGANIZATION);
 
         // THEN
         assertFalse(member, "only a canonical UUID may be put in the URL");

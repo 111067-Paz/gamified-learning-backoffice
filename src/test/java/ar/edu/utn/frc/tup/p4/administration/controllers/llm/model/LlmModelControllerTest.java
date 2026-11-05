@@ -32,6 +32,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -162,18 +163,51 @@ class LlmModelControllerTest {
         assertEquals(maxTokens, captor.getValue().getMaxTokens());
     }
 
+    @ParameterizedTest(name = "{0} = null is accepted")
+    @CsvSource({"model_version", "temperature", "max_tokens"})
+    @DisplayName("POST /models accepts a request without the fields T07 does not receive")
+    void deployModel_optionalFieldNull_returns201(String field) throws Exception {
+        // GIVEN
+        ArgumentCaptor<DeployModelRequestDto> captor = stubDeployAndCaptureRequest();
+
+        // WHEN
+        mockMvc.perform(post(MODELS_URL).contentType(MediaType.APPLICATION_JSON)
+                        .content(deployJson(Map.of(field, "null"))))
+                .andExpect(status().isCreated());
+
+        // THEN
+        verify(modelService).deployModel(captor.capture());
+        assertEquals("claude-sonnet", captor.getValue().getModelName());
+    }
+
+    @Test
+    @DisplayName("POST /models accepts a request with only the credential, the model and the function")
+    void deployModel_withoutOptionalFields_returns201() throws Exception {
+        // GIVEN
+        ArgumentCaptor<DeployModelRequestDto> captor = stubDeployAndCaptureRequest();
+        String body = "{\"credential_id\":\"" + CREDENTIAL_ID + "\",\"model_name\":\"claude-sonnet\","
+                + "\"function\":\"EVALUATOR\"}";
+
+        // WHEN
+        mockMvc.perform(post(MODELS_URL).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated());
+
+        // THEN
+        verify(modelService).deployModel(captor.capture());
+        assertNull(captor.getValue().getModelVersion());
+        assertNull(captor.getValue().getTemperature());
+        assertNull(captor.getValue().getMaxTokens());
+    }
+
     @ParameterizedTest(name = "{0} = {1} -> {2}")
     @CsvSource(delimiter = '|', value = {
         "credential_id | null     | credential_id is required",
         "model_name    | null     | model_name cannot be blank",
         "model_name    | \"\"     | model_name cannot be blank",
         "model_name    | \"   \"  | model_name cannot be blank",
-        "model_version | \"   \"  | model_version cannot be blank",
         "function     | null     | function is required",
-        "temperature  | null     | temperature is required",
         "temperature  | -0.01    | temperature must be between 0.0 and 2.0",
         "temperature  | 2.01     | temperature must be between 0.0 and 2.0",
-        "max_tokens    | null     | max_tokens is required",
         "max_tokens    | 0        | max_tokens must be between 1 and 100000",
         "max_tokens    | 100001   | max_tokens must be between 1 and 100000"
     })

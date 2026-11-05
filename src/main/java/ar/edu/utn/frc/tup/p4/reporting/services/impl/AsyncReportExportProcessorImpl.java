@@ -2,16 +2,23 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriter;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
+import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -25,8 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -42,6 +49,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Message stored on a failed job; the exception detail stays in the log. */
     private static final String GENERIC_FAILURE = "Export failed";
+
+    /** Longest message a failed job can store: the size of its error_message column. */
+    private static final int ERROR_MESSAGE_MAX_LENGTH = 500;
 
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
@@ -67,6 +77,18 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Reads back the filters an audit export stored. */
     private final AuditExportFilterCodec filterCodec;
 
+    /** Revalidates the permission of the requester when the job runs. */
+    private final PermissionEvaluator permissionEvaluator;
+
+    /** Reads back the report definition a dynamic metrics export stored. */
+    private final DynamicExportDefinitionCodec definitionCodec;
+
+    /** Minimum people a survey needs to show its values (PAR-18). */
+    private final MinimumSampleProvider minimumSampleProvider;
+
+    /** Builds the title, logo and facts a report file shows around its table. */
+    private final ExportReportMetaFactory reportMetaFactory;
+
     /**
      * {@inheritDoc}
      */
@@ -78,6 +100,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
         // 1. Mark as PROCESSING in a short, isolated transaction
         final ExportJob job = tx.execute(status -> {
+            tenantContext.applySystemScope();
             final Optional<ExportJob> optionalJob = exportJobRepository.findById(jobId);
             if (optionalJob.isEmpty()) {
                 return null;
@@ -93,14 +116,16 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
 
         try {
-            // 2. Read rows under the job's scope; build the bytes outside transactions
+            // 2. The requester must still hold the permission now, not only
+            // when the job was enqueued
+            revalidateRequester(job);
+            // 2b. Read rows under the job's scope; build the bytes outside transactions
             final OffsetDateTime generatedAt = OffsetDateTime.now(ZoneOffset.UTC);
             final String timestamp = generatedAt.format(FILE_TS_FORMATTER);
-            final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
-            final List<List<String>> rows = readRows(job, generatedAt);
+            final ExportTable table = readTable(job, generatedAt);
 
             final ExportFileWriter writer = fileWriters.writerFor(job.getFormat());
-            final byte[] fileBytes = writer.write(ExportTable.of(headers, rows));
+            final byte[] fileBytes = writer.write(table);
             final String courseLabel = job.getCourseId() != null
                     ? datasetFormatter.getCourseFileLabel(job.getCourseId()) : "";
             final String fileName = ExportFileNames.fileName(job.getExportType(), writer.extension(),
@@ -108,6 +133,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
             // 3. Atomically persist completed status, binary content, and domain outbox event
             tx.executeWithoutResult(status -> {
+                tenantContext.apply(ReportScope.forOrganization(job.getOrganizationId()));
                 final ExportJob completedJob = exportJobRepository.findById(jobId).orElse(job);
                 completedJob.setFileContent(fileBytes);
                 completedJob.setFileName(fileName);
@@ -117,35 +143,84 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
                 publishExportReadyEvent(completedJob);
             });
-        } catch (Exception ex) {
+        } catch (Throwable ex) {
             log.error("Failed to execute background export job {}", jobId, ex);
             try {
                 tx.executeWithoutResult(status -> {
+                    tenantContext.apply(ReportScope.forOrganization(job.getOrganizationId()));
                     final ExportJob failedJob = exportJobRepository.findById(jobId).orElse(job);
                     failedJob.setStatus(ExportStatus.FAILED);
-                    failedJob.setErrorMessage(GENERIC_FAILURE);
+                    failedJob.setErrorMessage(failureMessageOf(ex));
                     failedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
                     exportJobRepository.save(failedJob);
                 });
-            } catch (Exception persistenceEx) {
+            } catch (Throwable persistenceEx) {
                 log.error("Failed to persist FAILED status for export job {}", jobId, persistenceEx);
             }
+        }
+    }
+
+    // A business rule of the report engine (e.g. a report that is too large) tells the
+    // user what to change and carries no data, so it is kept; any other failure keeps
+    // the generic message and its detail stays in the log.
+    private static String failureMessageOf(final Throwable ex) {
+        if (ex instanceof OutOfMemoryError) {
+            return "Export failed: memory limit exceeded while generating file";
+        }
+        if (!(ex instanceof BusinessRuleViolationException) || ex.getMessage() == null) {
+            return GENERIC_FAILURE;
+        }
+        final String message = ex.getMessage();
+        return message.length() > ERROR_MESSAGE_MAX_LENGTH ? message.substring(0, ERROR_MESSAGE_MAX_LENGTH) : message;
+    }
+
+    // The worker has no JWT of the person: it asks the evaluator with the actor
+    // and the organization the job persisted, in sensitive mode, so a stale
+    // cache grace or a Users outage denies instead of allowing.
+    private void revalidateRequester(final ExportJob job) {
+        UUID requesterId = parseUuid(job.getRequesterId());
+        AuthzIdentity identity = new AuthzIdentity(requesterId, job.getOrganizationId(),
+                job.getRequesterRole() == null ? Set.of() : Set.of(job.getRequesterRole()), false, requesterId != null, null, null, null);
+        permissionEvaluator.require(identity, BackofficePermissions.REPORTS_WRITE,
+                new String[] {"ADMIN", "PROFESSOR"}, true);
+    }
+
+    private static UUID parseUuid(final String value) {
+        try {
+            return value == null ? null : UUID.fromString(value);
+        } catch (IllegalArgumentException notAUuid) {
+            return null;
         }
     }
 
     // This thread has no request: the scope comes from the job, authorized
     // when it was requested. A read-only transaction gets the RLS role too, so
     // the V20 policies apply even when the application user is a superuser.
-    private List<List<String>> readRows(final ExportJob job, final OffsetDateTime generatedAt) {
+    private ExportTable readTable(final ExportJob job, final OffsetDateTime generatedAt) {
         final TransactionTemplate readTx = new TransactionTemplate(transactionManager);
         readTx.setReadOnly(true);
         final ReportScope scope = job.getCourseId() != null
-                ? ReportScope.ofCourse(job.getCourseId())
-                : ReportScope.all();
+                ? ReportScope.forCourse(job.getCourseId(), job.getOrganizationId())
+                : ReportScope.forOrganization(job.getOrganizationId());
+        // PAR-18 is in the administration schema, which the RLS role of the read
+        // below cannot read: it is asked first, outside of that transaction. This
+        // thread has no request, so it is the one of the job's organization.
+        final int minimumSample = job.getExportType() == ExportType.DYNAMIC_METRICS
+                ? minimumSampleProvider.getMinimumSample(job.getOrganizationId()) : 0;
+        // The logo is in the administration schema and the name comes from
+        // T01: ask for both outside of that transaction as well.
+        final ExportReportMeta.Organization organization =
+                reportMetaFactory.findOrganization(job);
         return readTx.execute(status -> {
             tenantContext.apply(scope);
-            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
-                    filterCodec.toFilter(job.getFilters()));
+            final ExportTable table = job.getExportType() == ExportType.DYNAMIC_METRICS
+                    ? datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()),
+                            scope, minimumSample)
+                    : ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
+                            datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                                    filterCodec.toFilter(job.getFilters()), job.getOrganizationId()));
+            return table.withMeta(reportMetaFactory.build(job, generatedAt, table.rows().size(),
+                    organization));
         });
     }
 
@@ -154,13 +229,15 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .studentId(job.getRequesterId())
                 .exportId(job.getId())
                 .requesterId(job.getRequesterId())
+                .organizationId(job.getOrganizationId())
                 .courseId(job.getCourseId())
                 .exportType(job.getFormat().name())
                 .fileUrl(job.getDownloadUrl())
                 .expiresAt(job.getExpiresAt())
                 .build();
 
-        final String partitionKey = job.getCourseId() != null ? job.getCourseId() : job.getId().toString();
+        // Key = recipient (#182): the requester, the same value as student_id.
+        final String partitionKey = job.getRequesterId();
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()
                 .aggregateType("ReportExport")
@@ -169,6 +246,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .eventType("EXPORT_READY")
                 .payload(payload)
                 .topic(notificationProperties.getTopic())
+                .organizationId(job.getOrganizationId())
                 .build());
 
         log.info("Published EXPORT_READY outbox event for exportId {}", job.getId());

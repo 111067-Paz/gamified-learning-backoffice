@@ -9,7 +9,7 @@ import org.modelmapper.TypeMap;
 import org.springframework.stereotype.Component;
 
 /**
- * Maps the global integration and the verified installation with the single
+ * Maps the organization integration and the verified installation with the single
  * ModelMapper bean of the application. Enum to wire string conversions are
  * declared explicitly so a new field cannot be silently skipped.
  */

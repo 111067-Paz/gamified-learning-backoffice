@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
@@ -19,6 +20,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -38,8 +40,8 @@ import java.util.stream.Collectors;
 
 /**
  * Service evaluating metric values against configurable alert thresholds
- * (HU14, Task #327).
- * Maintains internal alert lifecycle without publishing Kafka events (D-08).
+ * (HU14, Task #327) and maintaining the internal alert lifecycle.
+ * Student notices are delegated to the notification dispatcher.
  */
 @Service
 @RequiredArgsConstructor
@@ -55,7 +57,7 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     /** Scope resolver applying RLS policies to authenticated transactions. */
     private final ReportScopeResolver reportScopeResolver;
 
-    /** Applies the temporary lookup scope before the alert's course is known. */
+    /** Applies a trusted organization scope before alert records are loaded. */
     private final TenantContext tenantContext;
 
     /** ModelMapper for entity-DTO transformations. */
@@ -167,12 +169,15 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     @Override
     @Transactional
     public AlertResponseDto resolveAlert(final UUID alertId) {
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
         applyAdminScope();
         if (alertId == null) {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
+        // Organization is validated here in case write transactions bypass RLS.
         final Alert alert = alertRepository.findById(alertId)
+                .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 
         final Alert resolved = alertEvaluationEngine.resolveManually(alert);
@@ -187,10 +192,17 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
         return alertSystemEvaluator.evaluateAll();
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public List<AlertResponseDto> evaluateOrganization() {
+        return alertSystemEvaluator.evaluateOrganization(OrganizationContext.requireOrganizationId());
+    }
+
     /**
      * Periodic scheduled evaluation of active alert thresholds against read models.
      */
     @Scheduled(cron = "${app.reports.alert-evaluator-cron:0 */15 * * * *}")
+    @SchedulerLock(name = "alertEvaluator", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")
     public void scheduledEvaluation() {
         log.debug("Starting periodic alert threshold evaluation");
         final List<AlertResponseDto> results = evaluateAll();
@@ -231,14 +243,14 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     @Override
     @Transactional
     public AlertResponseDto notifyAlert(final UUID alertId, final AlertNotificationRequestDto request) {
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
         if (alertId == null) {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
-        // Locate the course under a temporary RLS scope.
-        // Authorize it before reading notification state or recipients.
-        tenantContext.apply(ReportScope.all());
         final Alert alert = alertRepository.findById(alertId)
+                .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 
         applyScope(alert.getCourseId());

@@ -241,15 +241,15 @@ Todos los procesos programados comparten un pool de hilos: el publicador del out
 |---|---|---|---|
 | `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `5` | Hilos del scheduler: uno por proceso programado. Si se agrega un proceso, subir este valor **y** el pool de conexiones |
 | `spring.task.scheduling.shutdown.await-termination` / `-period` | — | `true` / `30s` | Al apagar, la corrida en curso (un lote del proyector, una publicación del outbox) termina en vez de cortarse |
-| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `32` | Conexiones a PostgreSQL, también en el perfil `prod` |
+| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `33` | Conexiones a PostgreSQL, también en el perfil `prod` |
 
 **Pool de conexiones.** Cada hilo en segundo plano puede tener una conexión tomada al mismo tiempo mientras corre su transacción:
 - uno por proceso programado (`@Scheduled`, hoy 5);
 - los workers de exportación de HU09 (`AsyncConfig`, hasta 8);
 - los 2 hilos de la siembra de vidas de T08 (`LivesSeedExecutorConfig`, `lives-seed-*`);
-- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `ParameterCatalogConsumer`, `EconomyTransactionConsumer`, `LlmEventConsumer` y `RoadmapEventConsumer`, 7 contando los que están detrás de un flag).
+- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `ParameterCatalogConsumer`, `EconomyTransactionConsumer`, `LlmEventConsumer`, `RoadmapEventConsumer` y `OrganizationLifecycleConsumer`, 8 contando los que están detrás de un flag).
 
-Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 2 + 7 + 10 = 32). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
+Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 2 + 8 + 10 = 33). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
 
 **Apagado.** Docker espera 10 segundos por defecto antes de matar el contenedor. Los dos compose del repo le dan 40 (`stop_grace_period: 40s`) para que entren los 30 de espera del scheduler: el local (`.compose/docker-compose.yml`) y el del despliegue en la plataforma (`.tpi/platform/docker-compose.yml`, servicio `app`). Este último sale de la plantilla de la plataforma: **al sincronizarla con una versión nueva hay que conservar esa línea.** Si se despliega con otra herramienta, darle al menos esos 40 segundos.
 
@@ -283,8 +283,13 @@ Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.
 
 `GET /api/course/course-cohorts/{id}/teaching-memberships/{userId}` con el token de servicio del Backoffice (audience `course-service`, scope `course.teaching-membership.read`).
 
-- **Es miembro** solo si T02 responde `200` con `active = true` y un `role` que esté en `teacher-roles` (por defecto `PROFESSOR` y `PROFESSOR_READ_ONLY`). Este endpoint solo conoce asignaciones docentes, así que un alumno nunca llega a ser miembro. T02 responde `404` si la cohorte no existe o está inactiva y si el usuario no tiene asignación activa; las cohortes `ARCHIVED` con asignación activa responden `200`, así que un PROFESOR sigue leyendo una cohorte archivada.
+- **Es miembro** solo si T02 responde `200` con `active = true` y un `role` que esté en `teacher-roles` (por defecto `GESTOR`, `PROFESSOR` y `PROFESSOR_READ_ONLY`, los tres roles de staff de `CohortProfessorRole` de T02; el gestor de la cohorte también lee su panel docente, auditoría BO-006). Este endpoint solo conoce asignaciones docentes, así que un alumno nunca llega a ser miembro. T02 responde `404` si la cohorte no existe o está inactiva y si el usuario no tiene asignación activa; las cohortes `ARCHIVED` con asignación activa responden `200`, así que un PROFESOR sigue leyendo una cohorte archivada.
 - **Falla cerrada:** un `403`, un `404` (el caso normal de "no es docente de esa cohorte"), un `5xx`, un timeout, un cuerpo ilegible o un token que no se pudo obtener dan `false` (el PROFESOR recibe 403, nunca 500). Un `id` que no sea un UUID canónico se rechaza sin llamar a T02. Solo se reintentan las lecturas (una vez ante 502, 503 o 504).
+- **Autorregistro del curso:** el panel solo abre un curso que figura en `reporting.course_organization`, tabla que se llena con los eventos de `courses.events` y `challenges.events`. Una cohorte que nunca emitió un evento hacia el Backoffice no figuraba y daba `404` aunque el docente enseñara ahí. Ahora, si el curso no figura y T02 confirma que el PROFESOR enseña en él, el Backoffice lo registra con la organización del request (`CourseOrganizationRegistrar`, en su propia transacción porque el panel es de solo lectura) y sigue. Detalles:
+  - Depende de este adaptador: con la membresía apagada nadie se confirma, así que no se registra nada y el `404` queda como antes. Un curso que T02 no confirma sigue en `404`, y uno ya registrado para otra organización también (gana el primer dueño).
+  - **Confianza en T02 (verificada en su código):** la respuesta de `teaching-memberships` no trae la organización, así que el registro se apoya en que T02 resuelve la cohorte dentro de `?organization_id=` y responde `404` si es de otra. Se comprobó en `tpi-course` (commit `159b90309c5c66c2a200b4657a105a9c9a9a81b9`): `OrganizationScope.resolveService` toma `organization_id` del query param, `CourseCohortRepository.findByIdAndActiveTrue` filtra por ella, `CourseCohortProfessorService.getTeachingMembership` usa ese repositorio, y su test `TeachingMembershipApiControllerTest.teachingMembershipScopesServicePrincipalsByOrganization` cubre sin organización → `404`, organización propia → `200` y otra organización → `404`. Del lado del Backoffice, `T02TeacherMembershipAdapterTest` fija que la consulta siempre lleva el `organization_id` del request y que otra organización no resulta miembro. Riesgo residual: si T02 cambiara ese comportamiento, el Backoffice no lo detectaría por sí solo; conviene que T02 mantenga ese test.
+  - Solo cubre al PROFESOR. El ADMIN con `backoffice.org-reports.read` sigue pasando por el registro y recibe `404` para un curso que el Backoffice no conoce.
+  - Cuando después llega un evento de T02 de ese curso con la misma organización, no cambia nada; con otra, se descarta como `ORGANIZATION_MISMATCH`.
 - **Para activarlo** hacen falta cuatro cosas fuera del código. Estado al 12/10:
   1. **`needs` de `backoffice-service` en el registro de la plataforma** (`tpi-integration.yml` ya lo declara): pedido en `tpi-system-compose#208`. Hasta que Identidad dé el alta y vuelva a sembrar el cliente, el token no sale y el PROFESOR sigue en 403.
   2. **Secreto del cliente de servicio provisionado.** La app lo lee de `SERVICE_CLIENT_SECRET` o, si no está, de `APP_CLIENT_SECRET`, que es el nombre que usan el template `.tpi/platform` y su Vault Agent (lo mismo con `SERVICE_CLIENT_ID` y `APP_CLIENT_ID`). Si falta, el arranque falla con el flag en `true`.
@@ -302,7 +307,7 @@ Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.
 | `T02_BASE_PATH` | `/api/course` | Ruta base de T02 detrás del Gateway |
 | `T02_AUDIENCE` | `course-service` | Audience del token de servicio |
 | `T02_MEMBERSHIP_SCOPE` | `course.teaching-membership.read` | Scope del token |
-| `T02_TEACHER_ROLES` | `PROFESSOR,PROFESSOR_READ_ONLY` | Roles de cohorte que cuentan como docente |
+| `T02_TEACHER_ROLES` | `GESTOR,PROFESSOR,PROFESSOR_READ_ONLY` | Roles de cohorte que cuentan como docente |
 | `T02_CONNECT_TIMEOUT_MS` / `T02_READ_TIMEOUT_MS` | `2000` / `2500` | Timeouts de la consulta |
 | `T02_MAX_READ_ATTEMPTS` / `T02_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de una lectura y pausa entre ellos |
 
@@ -315,14 +320,14 @@ El panel docente (`GET .../reports/courses/{courseId}/teacher`) devuelve `lives_
 - **Validación:** el valor de T02 y el global se leen con un parser propio de `reporting` (`LivesConfigValues`) que copia la regla de `LivesRules` sin importarla: `initial_lives` y `max_lives` enteros (un `3.0` cuenta como `3`), entre `0` y el máximo de un `int`, con `initial_lives <= max_lives`. Cualquier otro campo dentro de `value` se ignora.
 - **Sin global usable** (falta, es inválido, la base falla o no se puede abrir la transacción, por ejemplo sin conexión libre en el pool): valor de fábrica `3 / 3` (referencia de Skill Hub) con `source = FACTORY_DEFAULT`.
 - **Fuera de la transacción del reporte:** los adaptadores corren con `Propagation.NOT_SUPPORTED`. El rol `backoffice_rls` solo puede leer de `administration` la tabla `global_parameter_history` (V45) y, además, un `PAR-12` faltante dentro de esa transacción la marcaría como rollback-only (500). Mientras dura la consulta a T02 la conexión del reporte queda tomada, acotada por los timeouts.
-- **Ruta y scope asumidos** hasta que T02 los publique (`tpi-course#159`): `GET /api/course/course-cohorts/{courseCohortId}/configuration` y `course.cohort-configuration.read`. Se cambian por variable.
-- **Hoy no se puede encender desde los composes.** `REPORTING_T02_COURSE_CONFIG_ENABLED` no está en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos), así que no llega al contenedor; se suma cuando T02 confirme el endpoint. El scope `course.cohort-configuration.read` tampoco está en los `needs` de `tpi-integration.yml`: queda pendiente hasta la respuesta de T02 en `tpi-course#159`, y sin él Identidad no emite el token. Además hace falta el secreto del cliente de servicio: con el flag en `true` y sin secreto, el arranque falla.
+- **Ruta y scope:** `GET /api/course/course-cohorts/{courseCohortId}/configuration` con `course.parameters.read`, el scope que exige Cursos (`CourseCohortParameterConfigurationController`). Se cambian por variable.
+- **Hoy no se puede encender desde los composes.** `REPORTING_T02_COURSE_CONFIG_ENABLED` no está en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos), así que no llega al contenedor; se suma cuando T02 confirme el endpoint. El scope `course.parameters.read` está en los `needs` de `tpi-integration.yml`; sin él Identidad no emite el token. Además hace falta el secreto del cliente de servicio: con el flag en `true` y sin secreto, el arranque falla.
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | Enciende la lectura del `PAR-12` de la cohorte en T02 |
 | `T02_COURSE_CONFIG_PATH` | `/course-cohorts/{courseCohortId}/configuration` | Ruta relativa a `T02_BASE_PATH` (asumida) |
-| `T02_COURSE_CONFIG_SCOPE` | `course.cohort-configuration.read` | Scope del token (asumido) |
+| `T02_COURSE_CONFIG_SCOPE` | `course.parameters.read` | Scope del token |
 
 Usa además `T02_BASE_PATH`, `T02_AUDIENCE`, los timeouts y los reintentos de la tabla anterior.
 
@@ -358,7 +363,7 @@ Salen del read model `reporting.student_lives_balance` (V51, misma RLS por curso
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
-| `INGESTION_T08_ENABLED` | `false` | Consume `accounting.events`; con él, los eventos de vidas mantienen el saldo |
+| `INGESTION_T08_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Consume `accounting.events`; con él, los eventos de vidas mantienen el saldo |
 | `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra en segundo plano desde T08. Apagado, nunca se llama a T08 |
 | `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Alumnos pedidos por trabajo |
 | `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Edad a la que se vuelve a pedir una fila `SEED` o `LOOKUP_FAILED`. Sin los eventos prendidos conviene bajarla |
@@ -369,7 +374,9 @@ Salen del read model `reporting.student_lives_balance` (V51, misma RLS por curso
 | `T08_CONNECT_TIMEOUT_MS` / `T08_READ_TIMEOUT_MS` | `1000` / `1500` | Timeouts de cada llamada |
 | `T08_MAX_READ_ATTEMPTS` / `T08_RETRY_BACKOFF_MS` | `1` / `200` | Un solo intento: el reintento es el próximo trabajo |
 
-El scope `accounting.account.read` ya está en los `needs` de `tpi-integration.yml`; falta el PR al registro de `tpi-system-compose` para que Identidad emita el token (sin eso T08 responde 403: falla de servicio y el panel sale sin vidas). Con `REPORTING_T08_LIVES_ENABLED=true` y sin el secreto del cliente de servicio, el arranque falla. **Hoy no se puede encender desde los composes:** ni `INGESTION_T08_ENABLED` ni `REPORTING_T08_LIVES_ENABLED` (ni las demás `REPORTING_T08_LIVES_*` / `T08_*`) están en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos). Hay que sumarlas ahí antes de prenderlas en un entorno.
+El scope `accounting.account.read` ya está en los `needs` de `tpi-integration.yml`; falta el PR al registro de `tpi-system-compose` para que Identidad emita el token (sin eso T08 responde 403: falla de servicio y el panel sale sin vidas). Con `REPORTING_T08_LIVES_ENABLED=true` y sin el secreto del cliente de servicio, el arranque falla. `INGESTION_T08_ENABLED` ya no hay que pasarlo: el perfil `prod` lo deja prendido sin variables (y `.tpi/platform/docker-compose.yml` también, con `${INGESTION_T08_ENABLED:-true}`), y se apaga con `INGESTION_T08_ENABLED=false` en el `.env`. **La siembra, en cambio, todavía no se puede encender desde los composes:** `REPORTING_T08_LIVES_ENABLED` (ni las demás `REPORTING_T08_LIVES_*` / `T08_*`) no está en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos). Hay que sumarlas ahí antes de prenderlas en un entorno.
+
+**Desde dónde consume al prenderse:** los listeners no fijan `auto.offset.reset`, así que rige el default del cliente de Kafka, `latest`. Un grupo que nunca leyó `accounting.events` arranca en el final de la partición y **no** consume el backlog histórico: solo entran los eventos publicados después de que el contenedor se suscribe. Si el grupo ya tenía offset confirmado en ese topic (un deploy anterior con la ingesta prendida), retoma desde ahí. La regla de no-retroactividad es la misma que para los parámetros, y el saldo previo no se pierde: lo siembra el panel docente por REST (`REPORTING_T08_LIVES_ENABLED`) y un `EVENT` posterior pisa esa fila con el saldo que manda T08.
 
 ---
 

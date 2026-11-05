@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
@@ -10,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertThresholdService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
@@ -37,11 +39,17 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     /** Parameter name for threshold identifier. */
     private static final String THRESHOLD_ID_PARAM = "thresholdId";
 
+    /** Message prefix when a threshold id matches no threshold. */
+    private static final String THRESHOLD_NOT_FOUND = "Alert threshold not found with ID: ";
+
     /** Repository managing alert thresholds. */
     private final AlertThresholdRepository alertThresholdRepository;
 
     /** Repository managing alerts. */
     private final AlertRepository alertRepository;
+
+    /** Organization ownership of reported courses. */
+    private final CourseOrganizationRepository courseOrganizationRepository;
 
     /** Scope resolver applying RLS policies to the transaction. */
     private final ReportScopeResolver reportScopeResolver;
@@ -52,6 +60,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     /** Validator for threshold requests. */
     private final AlertThresholdValidator alertThresholdValidator;
 
+    /** Invalidates pending observations on threshold changes. */
+    private final AlertBreachTracker breachTracker;
+
     /**
      * {@inheritDoc}
      */
@@ -61,6 +72,8 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         applyAdminScope();
         alertThresholdValidator.validateRequest(request);
         final String sanitizedCourseId = alertThresholdValidator.sanitizeCourseId(request.getCourseId());
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
+        validateCourseOrganization(sanitizedCourseId, organizationId);
 
         if (alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
                 request.getIndicator(), sanitizedCourseId).isPresent()) {
@@ -74,6 +87,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
 
         final AlertThreshold threshold = new AlertThreshold();
         threshold.setIndicator(request.getIndicator());
+        threshold.setOrganizationId(organizationId);
         threshold.setCourseId(sanitizedCourseId);
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
@@ -112,16 +126,20 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
                         Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
-                        "Alert threshold not found with ID: " + id));
+                        THRESHOLD_NOT_FOUND + id));
+        validateThresholdOrganization(threshold, OrganizationContext.requireOrganizationId());
 
         final String sanitizedCourseId = alertThresholdValidator.sanitizeCourseId(request.getCourseId());
+        validateCourseOrganization(sanitizedCourseId, OrganizationContext.requireOrganizationId());
         alertThresholdValidator.validateUpdate(threshold, request, sanitizedCourseId);
 
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
-        if (request.getDurationMinutes() != null) {
+        // An absent field keeps the duration: only an explicit null clears it.
+        if (request.isDurationMinutesPresent()) {
             threshold.setDurationMinutes(request.getDurationMinutes());
         }
+        breachTracker.reset(threshold.getId());
 
         if (request.getEnabled() != null) {
             final boolean wasEnabled = threshold.isEnabled();
@@ -151,9 +169,11 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
                         Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
-                        "Alert threshold not found with ID: " + id));
+                        THRESHOLD_NOT_FOUND + id));
+        validateThresholdOrganization(threshold, OrganizationContext.requireOrganizationId());
 
         threshold.setEnabled(false);
+        breachTracker.reset(threshold.getId());
         threshold.setDeletedAt(OffsetDateTime.now(ZoneOffset.UTC));
         alertThresholdRepository.save(threshold);
         resolveActiveAlerts(threshold.getId(), "Resolved because threshold was deactivated");
@@ -174,7 +194,8 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
                         Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
-                        "Alert threshold not found with ID: " + id));
+                        THRESHOLD_NOT_FOUND + id));
+        validateThresholdOrganization(threshold, OrganizationContext.requireOrganizationId());
 
         return modelMapper.map(threshold, AlertThresholdResponseDto.class);
     }
@@ -190,6 +211,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         final List<AlertThreshold> entities;
         if (courseId != null && !courseId.isBlank()) {
             final String cleanCourseId = alertThresholdValidator.sanitizeCourseId(courseId);
+            validateCourseOrganization(cleanCourseId, OrganizationContext.requireOrganizationId());
             entities = alertThresholdRepository.findByCourseIdAndDeletedAtIsNull(cleanCourseId);
         } else {
             entities = alertThresholdRepository.findByDeletedAtIsNull();
@@ -206,6 +228,28 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
 
     private void applyAdminScope() {
         reportScopeResolver.resolve(null);
+        OrganizationContext.requireOrganizationId();
+    }
+
+    private void validateThresholdOrganization(final AlertThreshold threshold, final UUID organizationId) {
+        if (threshold.getOrganizationId() != null && !threshold.getOrganizationId().equals(organizationId)) {
+            throw new ResourceNotFoundException(
+                    BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
+                    Map.of(THRESHOLD_ID_PARAM, String.valueOf(threshold.getId())),
+                    THRESHOLD_NOT_FOUND + threshold.getId());
+        }
+    }
+
+    private void validateCourseOrganization(String courseId, UUID organizationId) {
+        if (courseId == null) {
+            return;
+        }
+        boolean belongsToOrganization = courseOrganizationRepository.findById(courseId)
+                .map(course -> organizationId.equals(course.getOrganizationId()))
+                .orElse(false);
+        if (!belongsToOrganization) {
+            throw new ResourceNotFoundException("Alert threshold course not found");
+        }
     }
 
     private void resolveActiveAlerts(final UUID thresholdId, final String resolutionReason) {

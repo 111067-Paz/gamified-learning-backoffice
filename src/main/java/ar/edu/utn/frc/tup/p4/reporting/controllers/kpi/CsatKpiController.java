@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
@@ -13,8 +15,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -62,12 +64,17 @@ public class CsatKpiController {
                     description = "Forbidden - teacher not assigned to the course or insufficient role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
+                    responseCode = "404",
+                    description = "Not Found - the course is outside the active organization",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/courses/{courseId}/kpis")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.CSAT_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<CsatKpiDto> getCourseKpis(
             @Parameter(description = "Course identifier", required = true)
             @PathVariable("courseId") final String courseId) {
@@ -78,16 +85,16 @@ public class CsatKpiController {
     }
 
     /**
-     * Returns the platform view of the CSAT KPIs.
+     * Returns the organization view of the CSAT KPIs from the legacy platform route.
      *
      * @return the consolidated first, then one entry per course sorted by id
      */
     @Operation(
-            summary = "Platform CSAT KPIs",
-            description = "Role: `ADMIN` only. The first entry is the consolidated, with course id `ALL`; "
-                    + "then one entry per course, sorted by course id and never ranked. Each course follows "
-                    + "the same visibility rules as the course view, and the consolidated adds only the "
-                    + "courses whose values are shown.")
+            summary = "Organization CSAT KPIs",
+            description = "Role: `ADMIN` with a trusted organization context. This legacy route is scoped "
+                    + "to that organization. The first entry is the consolidated, with course id `ALL`; then "
+                    + "one entry per course, sorted by course id and never ranked. Each course follows the "
+                    + "same visibility rules as the course view, and the consolidated adds only visible courses.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -98,12 +105,17 @@ public class CsatKpiController {
                     description = "Forbidden - the caller is not an ADMIN",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
+                    responseCode = "404",
+                    description = "Not Found - trusted organization context is missing",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/platform")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {"ADMIN"})
     public ResponseEntity<List<CsatKpiDto>> getPlatformKpis() {
         return ResponseEntity.ok(csatKpiService.getPlatformKpis());
     }

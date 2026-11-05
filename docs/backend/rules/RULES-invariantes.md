@@ -23,8 +23,9 @@ de cambiar nada.
    `INSUFFICIENT_SAMPLE` y suprime los promedios.
 9. **Sin rankings de alumnos:** el panel docente muestra estado y factores, no una tabla de
    posiciones.
-10. **Aislamiento por curso:** toda lectura de reportes pasa por RLS con `app.current_course`. El
-    valor `ALL` solo se deriva del rol `ADMIN`.
+10. **Aislamiento por organización y curso:** toda lectura de reportes pasa por RLS con
+    `app.current_organization` y `app.current_course`. El valor `ALL` solo se deriva del rol
+    `ADMIN` y rige dentro de su organización; `SYSTEM` queda para procesos de plataforma.
 11. **Un solo datasource, dos esquemas:** `administration` y `reporting` viven en la misma base.
     Un contexto **no** escribe en las tablas del otro salvo a través de su servicio; no hay acceso
     a bases de otros microservicios.
@@ -37,7 +38,8 @@ de cambiar nada.
     gobernanza/analítica.
 15. **Borrado:** no se borra historia académica. Los borrados permitidos están acotados y
     documentados: plantillas de reporte, umbrales de alerta (baja lógica con `deleted_at`), catálogo
-    de LLM (lo borra T07) y limpieza del read model durante una reproyección.
+    de LLM (lo borra T07), alertas de monitoreo (baja lógica con `deleted_at`, V56) y limpieza
+    del read model durante una reproyección.
 16. **Los flags de integración no se fuerzan en código.** Una fuente apagada por contrato abierto
     sigue apagada hasta que el contrato cierre.
 17. **Trazabilidad:** toda petición conserva `X-Request-Id` y `traceparent`; los eventos los llevan

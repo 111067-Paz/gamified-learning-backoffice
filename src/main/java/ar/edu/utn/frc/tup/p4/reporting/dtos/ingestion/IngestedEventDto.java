@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 /**
  * One event accepted from another team, as listed by the ingestion monitor
@@ -21,6 +22,10 @@ import java.time.OffsetDateTime;
 @Builder
 @Schema(description = "Evento aceptado de otro tema. No expone el payload.")
 public class IngestedEventDto {
+
+    /** Row of the event in ingested_event: what the event detail is asked by. */
+    @Schema(description = "Identificador de la fila en ingested_event (detalle del evento)")
+    private UUID id;
 
     /** eventId carried by the envelope. */
     @Schema(description = "eventId del envelope", example = "18c9d0e1-f2a3-4456-78bc-901234567890")
@@ -65,4 +70,10 @@ public class IngestedEventDto {
     @Schema(description = "COURSE when the event carries a course; PLATFORM when it belongs to the platform",
             example = "PLATFORM")
     private IngestionScope scope;
+
+    /** Challenge the event refers to, from its payload; null when it names none (#223). */
+    @Schema(description = "Challenge the event refers to; null when the event names no challenge",
+            example = "3b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d", nullable = true)
+    @JsonProperty("challenge_id")
+    private String challengeId;
 }

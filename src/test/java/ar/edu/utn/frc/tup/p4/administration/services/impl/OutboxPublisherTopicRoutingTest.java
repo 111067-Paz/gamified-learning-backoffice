@@ -18,6 +18,8 @@ import org.mockito.quality.Strictness;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -60,6 +62,10 @@ class OutboxPublisherTopicRoutingTest {
     @Mock
     private OutboxPublisherProperties outboxPublisherProperties;
 
+    /** Mocked clock: the batch never reaches the end of its lock. */
+    @Mock
+    private Clock clock;
+
     /** Publisher under test. */
     @InjectMocks
     private OutboxPublisherServiceImpl outboxPublisherService;
@@ -74,6 +80,7 @@ class OutboxPublisherTopicRoutingTest {
         when(outboxPublisherProperties.getMaxRetries()).thenReturn(1);
         when(outboxPublisherProperties.getBackoffBaseMs()).thenReturn(10L);
         when(outboxPublisherProperties.getBackoffMaxMs()).thenReturn(100L);
+        when(clock.instant()).thenReturn(Instant.parse("2026-10-31T12:00:00Z"));
     }
 
     @Test

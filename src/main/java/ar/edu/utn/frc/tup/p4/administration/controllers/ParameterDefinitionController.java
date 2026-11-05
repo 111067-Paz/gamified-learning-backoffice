@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.catalog.ParameterCatalogResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterCatalogService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -60,7 +62,8 @@ public class ParameterDefinitionController {
     })
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     public ParameterDefinitionResponseDto createDefinition(
             @Valid @RequestBody ParameterDefinitionRequestDto request,
             @Parameter(hidden = true) @RequestHeader(value = "X-User-Id", required = false) String actorId) {
@@ -78,7 +81,7 @@ public class ParameterDefinitionController {
             @ApiResponse(responseCode = "403", description = "Forbidden: Insufficient permissions")
     })
     @GetMapping("/definitions")
-    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
     public List<ParameterDefinitionResponseDto> getAllDefinitions() {
         return parameterDefinitionService.getAllDefinitions();
     }
@@ -89,7 +92,7 @@ public class ParameterDefinitionController {
      * @return capabilities and rejected declarations
      */
     @GetMapping("/capabilities")
-    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
     public ParameterCatalogResponseDto getCapabilities(@RequestParam("owner") String owner) {
         return parameterCatalogService.findCapabilities(owner);
     }
@@ -107,7 +110,7 @@ public class ParameterDefinitionController {
             @ApiResponse(responseCode = "403", description = "Forbidden: Insufficient permissions")
     })
     @GetMapping("/definitions/{key}")
-    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
     public ParameterDefinitionResponseDto getDefinitionByKey(@PathVariable("key") String key) {
         return parameterDefinitionService.getDefinitionByKey(key);
     }

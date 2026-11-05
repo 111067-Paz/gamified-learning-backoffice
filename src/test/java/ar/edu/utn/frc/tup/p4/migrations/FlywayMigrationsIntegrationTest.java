@@ -46,6 +46,77 @@ class FlywayMigrationsIntegrationTest {
     /** Result of migrating the empty database once for the whole class. */
     private static MigrateResult migrateResult;
 
+    @Test
+    @DisplayName("V168 isolates sustained observations by organization and course")
+    void migrate_v168_enforcesWindowUniquenessAndOrganizationRls() throws SQLException {
+        // GIVEN
+        final UUID thresholdId = UUID.randomUUID();
+        final UUID organizationId = UUID.randomUUID();
+        final UUID otherOrganizationId = UUID.randomUUID();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("INSERT INTO reporting.alert_threshold "
+                    + "(id, organization_id, indicator, min_value, enabled, created_at, updated_at) VALUES ('"
+                    + thresholdId + "', '" + organizationId + "', 'FAILURE_RATE', 10, true, now(), now())");
+            final String insert = "INSERT INTO reporting.alert_breach "
+                    + "(id, organization_id, threshold_id, course_id, breach_since, threshold_updated_at) "
+                    + "VALUES (gen_random_uuid(), '"
+                    + organizationId + "', '" + thresholdId + "', ";
+            statement.executeUpdate(insert + "NULL, now(), now())");
+            statement.executeUpdate(insert + "'WINDOW-A', now(), now())");
+            statement.executeUpdate(insert + "'WINDOW-B', now(), now())");
+
+            // WHEN
+            final SQLException duplicate = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(insert + "NULL, now(), now())"));
+            final SQLException withoutOrganization = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("INSERT INTO reporting.alert_breach "
+                            + "(id, threshold_id, course_id, breach_since, threshold_updated_at) "
+                            + "VALUES (gen_random_uuid(), '" + thresholdId + "', 'WINDOW-C', now(), now())"));
+            final SQLException withoutConfigurationVersion = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("INSERT INTO reporting.alert_breach "
+                            + "(id, organization_id, threshold_id, course_id, breach_since) "
+                            + "VALUES (gen_random_uuid(), '" + organizationId + "', '" + thresholdId
+                            + "', 'WINDOW-C', now())"));
+            statement.execute("SET ROLE backoffice_rls");
+            statement.execute("SET app.current_organization = '" + organizationId + "'");
+            statement.execute("SET app.current_course = 'WINDOW-A'");
+            final List<String> visible = new ArrayList<>();
+            try (ResultSet rows = statement.executeQuery(
+                    "SELECT coalesce(course_id, 'PLATFORM') FROM reporting.alert_breach ORDER BY 1")) {
+                while (rows.next()) {
+                    visible.add(rows.getString(1));
+                }
+            }
+            // The read role only gets SELECT: even rows it can see are not writable.
+            final SQLException deniedInsert = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(insert + "'WINDOW-D', now(), now())"));
+            final SQLException deniedUpdate = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("UPDATE reporting.alert_breach SET breach_since = now()"));
+            final SQLException deniedDelete = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("DELETE FROM reporting.alert_breach"));
+            statement.execute("SET app.current_organization = '" + otherOrganizationId + "'");
+            statement.execute("SET app.current_course = 'ALL'");
+            final boolean otherOrganizationSeesRows;
+            try (ResultSet rows = statement.executeQuery("SELECT 1 FROM reporting.alert_breach")) {
+                otherOrganizationSeesRows = rows.next();
+            }
+            statement.execute("RESET ROLE");
+            statement.executeUpdate("DELETE FROM reporting.alert_threshold WHERE id = '" + thresholdId + "'");
+
+            // THEN
+            assertEquals("23505", duplicate.getSQLState());
+            assertEquals("23502", withoutOrganization.getSQLState());
+            assertEquals("23502", withoutConfigurationVersion.getSQLState());
+            assertEquals(List.of("PLATFORM", "WINDOW-A"), visible);
+            for (final SQLException denied : List.of(deniedInsert, deniedUpdate, deniedDelete)) {
+                assertEquals("42501", denied.getSQLState());
+                assertTrue(denied.getMessage().contains("permission denied"), denied.getMessage());
+            }
+            assertFalse(otherOrganizationSeesRows);
+        }
+    }
+
     /**
      * Applies every migration with the same schemas as the application configuration.
      */
@@ -61,15 +132,69 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V56")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV56() {
+    @DisplayName("Every migration applies on an empty database, up to V172")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV172() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("56", migrateResult.targetSchemaVersion);
+        assertEquals("172", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V155 rejects a recovered failure without its recovery instant and a stage outside the list, and accepts an unscoped mismatch")
+    void migrate_v155_ingestionFailureChecksItsStatusAndStage() throws SQLException {
+        // GIVEN
+        final String insert = "INSERT INTO reporting.ingestion_failure (source_team, topic, kafka_partition, "
+                + "kafka_offset, consumer, stage, reason_code, dead_lettered, attempts, status, failed_at, "
+                + "recovered_at) VALUES ('T03', 'challenges.events', 0, 1, 'c', '%s', 'MALFORMED_ENVELOPE', "
+                + "TRUE, 1, '%s', now(), %s)";
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            assertEquals(1, statement.executeUpdate(String.format(insert, "ENVELOPE", "FAILED", "NULL")));
+            assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(String.format(insert, "ENVELOPE", "RECOVERED", "NULL")));
+            assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(String.format(insert, "QUEUE", "FAILED", "NULL")));
+            assertEquals(1, statement.executeUpdate("INSERT INTO reporting.ingestion_failure (source_team, topic, "
+                    + "kafka_partition, kafka_offset, consumer, stage, reason_code, dead_lettered, attempts, status, "
+                    + "failed_at, organization_id) VALUES ('T03', 'challenges.events', 0, 2, 'c', 'ENVELOPE', "
+                    + "'ORGANIZATION_MISMATCH', TRUE, 1, 'FAILED', now(), NULL)"));
+            statement.executeUpdate("DELETE FROM reporting.ingestion_failure");
+        }
+    }
+
+    @Test
+    @DisplayName("V156 adds the optional JSONB report definition of the dynamic export jobs")
+    void migrate_v156_addsTheNullableJsonbReportDefinitionOfTheExportJobs() throws SQLException {
+        // GIVEN
+        String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'export_job' "
+                + "AND column_name = 'report_definition'";
+        String insertSql = "INSERT INTO reporting.export_job (organization_id, id, requester_id, requester_role, "
+                + "export_type, format, status, expires_at, created_at, report_definition) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', gen_random_uuid(), 'admin-v156', 'ADMIN', "
+                + "'DYNAMIC_METRICS', 'CSV', 'PENDING', now(), now(), "
+                + "'{\"metrics\":[\"APPROVAL_RATE\"],\"from\":\"2026-10-01\",\"to\":\"2026-10-28\"}'::jsonb) "
+                + "RETURNING report_definition -> 'metrics' ->> 0 AS metric";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(columnSql)) {
+                assertTrue(resultSet.next(), "V156 must add reporting.export_job.report_definition");
+                assertEquals("jsonb", resultSet.getString("data_type"));
+                assertEquals("YES", resultSet.getString("is_nullable"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(insertSql)) {
+                assertTrue(resultSet.next());
+                assertEquals("APPROVAL_RATE", resultSet.getString("metric"));
+            }
+            statement.executeUpdate("DELETE FROM reporting.export_job WHERE requester_id = 'admin-v156'");
+        }
     }
 
     @Test
@@ -123,8 +248,8 @@ class FlywayMigrationsIntegrationTest {
         // GIVEN
         String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
                 + "WHERE table_schema = 'reporting' AND table_name = 'export_job' AND column_name = 'filters'";
-        String insertSql = "INSERT INTO reporting.export_job (id, requester_id, requester_role, export_type, format, "
-                + "status, expires_at, created_at, filters) VALUES (gen_random_uuid(), 'admin', 'ADMIN', "
+        String insertSql = "INSERT INTO reporting.export_job (organization_id, id, requester_id, requester_role, export_type, format, "
+                + "status, expires_at, created_at, filters) VALUES ('11111111-1111-4111-8111-111111111111', gen_random_uuid(), 'admin', 'ADMIN', "
                 + "'PARAMETERS_AUDIT', 'PDF', 'PENDING', now(), now(), '{\"resource\":\"PAR-13\"}'::jsonb) "
                 + "RETURNING filters ->> 'resource' AS resource";
 
@@ -302,13 +427,13 @@ class FlywayMigrationsIntegrationTest {
         String redundantIndex = "SELECT count(*) FROM pg_indexes WHERE schemaname = 'reporting' "
                 + "AND indexname = 'idx_challenge_outcome_course_id'";
         String validOutcome = "INSERT INTO reporting.student_challenge_outcome "
-                + "(course_id, student_id, challenge_id, status) VALUES ('c-v30', 'u-1', 'ch-1', 'APPROVED')";
+                + "(organization_id, course_id, student_id, challenge_id, status) VALUES ('11111111-1111-4111-8111-111111111111', 'c-v30', 'u-1', 'ch-1', 'APPROVED')";
         String unknownStatus = "INSERT INTO reporting.student_challenge_outcome "
-                + "(course_id, student_id, challenge_id, status) VALUES ('c-v30', 'u-1', 'ch-2', 'PENDING')";
+                + "(organization_id, course_id, student_id, challenge_id, status) VALUES ('11111111-1111-4111-8111-111111111111', 'c-v30', 'u-1', 'ch-2', 'PENDING')";
         String scopeMarker = "INSERT INTO reporting.student_challenge_outcome "
-                + "(course_id, student_id, challenge_id, status) VALUES ('ALL', 'u-1', 'ch-3', 'FAILED')";
-        String summary = "INSERT INTO reporting.student_activity_summary (course_id, student_id) "
-                + "VALUES ('c-v30', 'u-1') RETURNING challenges_passed, challenges_failed";
+                + "(organization_id, course_id, student_id, challenge_id, status) VALUES ('11111111-1111-4111-8111-111111111111', 'ALL', 'u-1', 'ch-3', 'FAILED')";
+        String summary = "INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', 'c-v30', 'u-1') RETURNING challenges_passed, challenges_failed";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
@@ -344,11 +469,11 @@ class FlywayMigrationsIntegrationTest {
     void migrate_v25_createsExportJobTableAndConstraints() throws SQLException {
         // GIVEN
         String validInsert = "INSERT INTO reporting.export_job "
-                + "(id, requester_id, requester_role, export_type, format, status, expires_at, created_at) "
-                + "VALUES ('" + UUID.randomUUID() + "', 'user-1', 'ADMIN', 'COHORT_SUMMARY', 'CSV', 'PENDING', NOW(), NOW())";
+                + "(organization_id, id, requester_id, requester_role, export_type, format, status, expires_at, created_at) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', '" + UUID.randomUUID() + "', 'user-1', 'ADMIN', 'COHORT_SUMMARY', 'CSV', 'PENDING', NOW(), NOW())";
         String invalidStatus = "INSERT INTO reporting.export_job "
-                + "(id, requester_id, requester_role, export_type, format, status, expires_at, created_at) "
-                + "VALUES ('" + UUID.randomUUID() + "', 'user-1', 'ADMIN', 'COHORT_SUMMARY', 'CSV', 'INVALID_STATUS', NOW(), NOW())";
+                + "(organization_id, id, requester_id, requester_role, export_type, format, status, expires_at, created_at) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', '" + UUID.randomUUID() + "', 'user-1', 'ADMIN', 'COHORT_SUMMARY', 'CSV', 'INVALID_STATUS', NOW(), NOW())";
 
         // WHEN
         try (Connection connection = openConnection();
@@ -409,26 +534,61 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V34 seeds PAR-26 as a CONFIRMED array for T01, version 1, with its v1 history row")
-    void migrate_v34_seedsPar26InstitutionalEmailDomains() throws SQLException {
+    @DisplayName("V166 empties the global PAR-26 value in a new version, without deleting the row")
+    void migrate_v166_emptiesGlobalPar26ValueInNewVersion() throws SQLException {
         // GIVEN
-        String sql = "SELECT p.value::text AS value, p.version, p.status, p.value_type, p.consumers, "
+        String sql = "SELECT g.value::text AS global_value, g.version AS global_version, "
+                + "d.default_value::text AS default_value, "
+                + "d.validation_rules ->> 'min_items' AS min_items, d.validation_rules ->> 'rule' AS rule, "
                 + "(SELECT count(*) FROM administration.global_parameter_history h "
-                + "WHERE h.param_key = p.param_key AND h.version = 1) AS history_rows "
-                + "FROM administration.global_parameter p WHERE p.param_key = 'PAR-26'";
+                + "WHERE h.param_key = d.param_key AND h.version = 1) AS seed_history_rows, "
+                + "(SELECT h.value::text FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = d.param_key AND h.version = g.version) AS current_history_value "
+                + "FROM administration.parameter_definition d "
+                + "JOIN administration.global_parameter g ON g.param_key = d.param_key "
+                + "WHERE d.param_key = 'PAR-26'";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
-            assertTrue(resultSet.next(), "V34 must seed PAR-26");
-            assertEquals("[\"frc.utn.edu.ar\"]", resultSet.getString("value"));
-            assertEquals(1, resultSet.getInt("version"));
-            assertEquals("CONFIRMED", resultSet.getString("status"));
-            assertEquals("ARRAY", resultSet.getString("value_type"));
-            assertEquals("T01", resultSet.getString("consumers"));
-            assertEquals(1, resultSet.getInt("history_rows"), "PAR-26 needs exactly one v1 history row");
+            assertTrue(resultSet.next(), "PAR-26 must keep its definition and its global row");
+            assertEquals("[]", resultSet.getString("global_value"));
+            assertEquals(2, resultSet.getInt("global_version"), "the empty list is a new version");
+            assertEquals("[]", resultSet.getString("default_value"));
+            assertEquals("0", resultSet.getString("min_items"));
+            assertEquals("email_domains", resultSet.getString("rule"));
+            assertEquals(1, resultSet.getInt("seed_history_rows"), "V34 audit history is retained");
+            assertEquals("[]", resultSet.getString("current_history_value"),
+                    "the new version has its history row");
         }
+    }
+
+    @Test
+    @DisplayName("V167 keeps only PAR-10, PAR-11, PAR-23, PAR-24 and PAR-27 as PLATFORM definitions")
+    void migrate_v167_classifiesParameterDefinitionScope() throws SQLException {
+        // GIVEN
+        String sql = "SELECT param_key, scope FROM administration.parameter_definition "
+                + "WHERE param_key LIKE 'PAR-%'";
+
+        // WHEN
+        Map<String, String> scopes = new HashMap<>();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                scopes.put(resultSet.getString("param_key"), resultSet.getString("scope"));
+            }
+        }
+
+        // THEN
+        List<String> platformKeys = List.of("PAR-10", "PAR-11", "PAR-23", "PAR-24", "PAR-27");
+        assertFalse(scopes.isEmpty(), "the PAR definitions must be seeded");
+        for (Map.Entry<String, String> entry : scopes.entrySet()) {
+            String expected = platformKeys.contains(entry.getKey()) ? "PLATFORM" : "ORGANIZATION";
+            assertEquals(expected, entry.getValue(), "scope of " + entry.getKey());
+        }
+        assertTrue(scopes.keySet().containsAll(platformKeys), "every platform key must exist");
     }
 
     @Test
@@ -437,7 +597,7 @@ class FlywayMigrationsIntegrationTest {
         // GIVEN
         String countSql = "SELECT count(*) FROM administration.parameter_definition";
         String courseClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-12'";
-        String systemClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-26'";
+        String systemClassificationSql = "SELECT parameter_type FROM administration.parameter_definition WHERE param_key = 'PAR-26'";
         String integerBoundsSql = "SELECT param_key, validation_rules ->> 'min' AS min_val, validation_rules ->> 'max' AS max_val "
                 + "FROM administration.parameter_definition "
                 + "WHERE param_key IN ('PAR-06', 'PAR-08', 'PAR-13', 'PAR-16', 'PAR-17', 'PAR-18', 'PAR-24')";
@@ -488,49 +648,62 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V39 allows one global Git integration and one flow per state hash")
-    void migrate_v39_enforcesSingleIntegrationAndUniqueStateHash() throws SQLException {
+    @DisplayName("V157 enforces one integration per organization and one owner per installation")
+    void migrate_v157_enforcesUniqueOrganizationAndInstallation() throws SQLException {
         // GIVEN
-        String integration = "INSERT INTO administration.git_integration (scope, provider, organization, "
+        String integration = "INSERT INTO administration.git_integration (organization_id, provider, organization, "
                 + "api_base_url, installation_id, enabled, status) "
-                + "VALUES ('GLOBAL_REPOSITORY', 'GITHUB', 'org-a', 'https://api.github.com', 1, true, 'ACTIVE')";
-        String flow = "INSERT INTO administration.git_installation_flow (integration_scope, "
-                + "requested_organization, state_hash, expires_at) "
-                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-1', now())";
+                + "VALUES (?::uuid, 'GITHUB', 'org-a', 'https://api.github.com', ?, true, 'ACTIVE')";
 
         // WHEN / THEN
-        try (Connection connection = openConnection();
-             Statement statement = connection.createStatement()) {
-            statement.executeUpdate(integration);
-            SQLException secondIntegration = assertThrows(SQLException.class,
-                    () -> statement.executeUpdate(integration));
-            assertEquals("23505", secondIntegration.getSQLState(), "scope must be unique");
-            statement.executeUpdate(flow);
-            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow));
-            assertEquals("23505", secondFlow.getSQLState(), "state_hash must be unique");
-            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
-            statement.executeUpdate("DELETE FROM administration.git_integration");
+        try (Connection connection = openConnection()) {
+            try (PreparedStatement first = connection.prepareStatement(integration)) {
+                first.setString(1, "11111111-1111-4111-8111-111111111111");
+                first.setLong(2, 1L);
+                assertEquals(1, first.executeUpdate());
+            }
+            try (PreparedStatement second = connection.prepareStatement(integration)) {
+                second.setString(1, "11111111-1111-4111-8111-111111111111");
+                second.setLong(2, 2L);
+                SQLException violation = assertThrows(SQLException.class, second::executeUpdate);
+                assertEquals("23505", violation.getSQLState(), "organization_id must be unique");
+            }
+            try (PreparedStatement other = connection.prepareStatement(integration)) {
+                other.setString(1, "22222222-2222-4222-8222-222222222222");
+                other.setLong(2, 2L);
+                assertEquals(1, other.executeUpdate(), "A different organization must be accepted");
+            }
+            try (PreparedStatement duplicateInstallation = connection.prepareStatement(integration)) {
+                duplicateInstallation.setString(1, "33333333-3333-4333-8333-333333333333");
+                duplicateInstallation.setLong(2, 1L);
+                SQLException violation = assertThrows(SQLException.class, duplicateInstallation::executeUpdate);
+                assertEquals("23505", violation.getSQLState(), "installation_id must be unique across organizations");
+            }
+            try (Statement cleanup = connection.createStatement()) {
+                cleanup.executeUpdate("DELETE FROM administration.git_integration");
+            }
         }
     }
 
     @Test
-    @DisplayName("V40 enforces at most one pending flow per integration scope")
-    void migrate_v40_enforcesUniquePendingFlowPerScope() throws SQLException {
+    @DisplayName("V157 removes the singleton scope column and does not seed an integration on an empty database")
+    void migrate_v157_removesScopeWithoutSeedingIntegration() throws SQLException {
         // GIVEN
-        String flow1 = "INSERT INTO administration.git_installation_flow (integration_scope, "
-                + "requested_organization, state_hash, expires_at) "
-                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-1', now())";
-        String flow2 = "INSERT INTO administration.git_installation_flow (integration_scope, "
-                + "requested_organization, state_hash, expires_at) "
-                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-2', now())";
+        String columnSql = "SELECT count(*) FROM information_schema.columns "
+                + "WHERE table_schema = 'administration' AND table_name = 'git_integration' "
+                + "AND column_name = 'scope'";
+        String countSql = "SELECT count(*) FROM administration.git_integration";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
-             Statement statement = connection.createStatement()) {
-            statement.executeUpdate(flow1);
-            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow2));
-            assertEquals("23505", secondFlow.getSQLState(), "pending flow must be unique per scope");
-            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
+             Statement statement = connection.createStatement();
+             ResultSet columns = statement.executeQuery(columnSql)) {
+            assertTrue(columns.next());
+            assertEquals(0, columns.getInt(1), "The singleton scope column must be gone");
+            try (ResultSet rows = statement.executeQuery(countSql)) {
+                assertTrue(rows.next());
+                assertEquals(0, rows.getInt(1), "An empty database must not seed a production integration");
+            }
         }
     }
 

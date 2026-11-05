@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -32,6 +34,8 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -61,9 +65,10 @@ class ReportExportRlsIntegrationTest {
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
     private static final String COURSE_A = "CURS-A";
     private static final String COURSE_B = "CURS-B";
-    private static final String ADMIN = "usr-admin-1";
-    private static final String PROFESSOR_A = "usr-professor-a";
-    private static final String PROFESSOR_B = "usr-professor-b";
+    private static final String ADMIN = "c0c5941e-b886-5f54-944d-cad965f6909f";
+    private static final String PROFESSOR_A = "b64b8c0b-0ada-53ca-a8cf-066b388eb403";
+    private static final String PROFESSOR_B = "986588b5-3f70-5a3c-9ac4-3bc33f2c9a14";
+    private static final UUID ORGANIZATION_B = UUID.fromString("00000000-0000-4000-8000-000000000002");
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
 
     @Container
@@ -100,25 +105,55 @@ class ReportExportRlsIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
-        insertStudent(COURSE_A, "student-a1");
-        insertStudent(COURSE_B, "student-b1");
+        jdbcTemplate.update("DELETE FROM reporting.course_organization");
+        registerCourse(COURSE_A, TestOrganizations.ORGANIZATION_ID);
+        registerCourse(COURSE_B, ORGANIZATION_B);
+        insertStudent(COURSE_A, "student-a1", TestOrganizations.ORGANIZATION_ID);
+        insertStudent(COURSE_B, "student-b1", ORGANIZATION_B);
         when(nameResolver.studentNames(anyCollection()))
                 .thenReturn(Map.of("student-a1", "Ana Alfa", "student-b1", "Beto Beta"));
     }
 
-    private void insertStudent(String courseId, String studentId) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
-                courseId, studentId);
+    private void registerCourse(String courseId, UUID organizationId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                courseId, organizationId);
+    }
+
+    private void insertStudent(String courseId, String studentId, UUID organizationId) {
+        insertStudent(courseId, studentId, organizationId, "GREEN");
+    }
+
+    private void insertStudent(String courseId, String studentId, UUID organizationId, String riskLevel) {
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, organization_id) VALUES (?, ?, ?)",
+                courseId, studentId, organizationId);
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 4, 3, 1, 'GREEN')",
-                courseId, studentId);
+                + "(course_id, student_id, organization_id, attempts, passed, failed, risk_level) "
+                + "VALUES (?, ?, ?, 4, 3, 1, ?)",
+                courseId, studentId, organizationId, riskLevel);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String userId,
             String roles) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", roles);
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER,
+                        TestOrganizations.ORGANIZATION_ID.toString());
+    }
+
+    private static MockHttpServletRequestBuilder asOrganization(MockHttpServletRequestBuilder request,
+            String userId, String roles, UUID organizationId) {
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", userId)
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+    }
+
+    /** A dynamic report of the risk distribution by risk level and course; no course means the platform. */
+    private static String dynamicBody(String courseId) {
+        String courseField = courseId == null ? "" : "\"course_id\":\"" + courseId + "\",";
+        return "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":{" + courseField
+                + "\"metrics\":[\"RISK_DISTRIBUTION\"],\"group_by\":[\"RISK_LEVEL\",\"COURSE\"]}}";
     }
 
     private static MockHttpServletRequestBuilder exportRequest(String body) {
@@ -160,9 +195,9 @@ class ReportExportRlsIntegrationTest {
     private UUID insertCompletedJob(String requesterId, String courseId, OffsetDateTime expiresAt) {
         UUID id = UUID.randomUUID();
         OffsetDateTime createdAt = expiresAt.minusHours(24);
-        jdbcTemplate.update("INSERT INTO reporting.export_job (id, requester_id, requester_role, course_id, "
+        jdbcTemplate.update("INSERT INTO reporting.export_job (organization_id, id, requester_id, requester_role, course_id, "
                 + "export_type, format, status, file_content, file_name, download_url, expires_at, created_at, "
-                + "completed_at) VALUES (?, ?, 'PROFESSOR', ?, 'COHORT_SUMMARY', 'CSV', 'COMPLETED', ?, "
+                + "completed_at) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 'PROFESSOR', ?, 'COHORT_SUMMARY', 'CSV', 'COMPLETED', ?, "
                 + "'export.csv', ?, ?, ?, ?)",
                 id, requesterId, courseId, "student_id\nstudent-a1\n".getBytes(StandardCharsets.UTF_8),
                 EXPORTS_PATH + "/" + id + "/download", Timestamp.from(expiresAt.toInstant()),
@@ -189,25 +224,105 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Scenario 1: ADMIN exports platform metrics without a course (scope ALL)")
-    void requestExport_adminPlatformMetrics_returns202AndCompletes() throws Exception {
-        // GIVEN: an ADMIN asking for a report that has no course
+    @DisplayName("A platform ADMIN without organization context cannot export organizational metrics")
+    void requestExport_platformAdminWithoutOrganization_returnsForbidden() throws Exception {
+        // GIVEN
         String body = "{\"export_type\":\"DYNAMIC_METRICS\"}";
 
         // WHEN
-        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+        ResultActions response = mockMvc.perform(asWithoutOrganization(exportRequest(body), ADMIN, "ADMIN"));
+
+        // THEN: the tenant route answers 403 organization-required, never a platform default
+        response.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ORGANIZATION_REQUIRED"));
+        assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("Scenario 1: ADMIN exports a dynamic report without a course and gets the courses of its organization")
+    void requestExport_adminDynamicWithoutCourse_getsTheCoursesOfItsOrganization() throws Exception {
+        // GIVEN: an ADMIN of the organization of course A asking for a report with no course
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(null)), ADMIN, "ADMIN"));
+
+        // THEN: one data row, the course of this organization and not the one of organization B
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        String csv = download(jobId, ADMIN, "ADMIN");
+        assertThat(csv.lines().count()).isEqualTo(2);
+        assertThat(csv).doesNotContain(COURSE_A, COURSE_B);
+    }
+
+    @Test
+    @DisplayName("An ADMIN of organization B gets only its own course in a dynamic report")
+    void requestExport_adminOfAnotherOrganizationDynamic_getsOnlyItsOwnCourses() throws Exception {
+        // GIVEN: organization B has one course with one student, like organization A
+        // WHEN
+        ResultActions response = mockMvc.perform(
+                asOrganization(exportRequest(dynamicBody(null)), ADMIN, "ADMIN", ORGANIZATION_B));
+
+        // THEN: its file has one data row, which is not the one of the other organization
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        String csv = mockMvc.perform(asOrganization(get(EXPORTS_PATH + "/{id}/download", jobId), ADMIN, "ADMIN",
+                        ORGANIZATION_B))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(csv.lines().count()).isEqualTo(2);
+        assertThat(csv).doesNotContain(COURSE_A, COURSE_B);
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor exports a dynamic report of the course and the file only has that course")
+    void requestExport_professorDynamicOfTheCourse_generatesOnlyThatCourse() throws Exception {
+        // GIVEN: PROFESSOR_A teaches course A, and both courses have a student
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(COURSE_A)), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN: one data row, and the row level security keeps course B out of it
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        String csv = download(jobId, PROFESSOR_A, "PROFESSOR");
+        assertThat(csv.lines().count()).isEqualTo(2);
+        assertThat(csv).contains("Curso sin nombre").doesNotContain(COURSE_A, COURSE_B);
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor asking for a dynamic report of another organization's course gets 404")
+    void requestExport_professorDynamicForeignCourse_returns404AndSavesNothing() throws Exception {
+        // GIVEN: course B belongs to another organization
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(COURSE_B)), PROFESSOR_A, "PROFESSOR"));
 
         // THEN
-        response.andExpect(status().isAccepted());
-        assertThat(exportJobs()).isEqualTo(1);
-        awaitCompleted(jobIdOf(response.andReturn()));
+        response.andExpect(status().isNotFound());
+        assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor asking for a dynamic report with no course gets 403, nothing is saved")
+    void requestExport_professorDynamicWithoutCourse_returns403AndSavesNothing() throws Exception {
+        // GIVEN a dynamic definition with no course, which covers the whole organization
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(null)), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
+        assertThat(exportJobs()).isZero();
     }
 
     @Test
     @DisplayName("Scenario 2: a professor of the course exports it and the CSV only has that course")
     void requestExport_professorOfTheCourse_returns202AndGeneratesOnlyThatCourse() throws Exception {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"" + COURSE_A + "\"}";
 
         // WHEN
@@ -223,17 +338,41 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Scenario 2: a professor asking for a foreign course gets 403 and nothing is saved")
-    void requestExport_professorForeignCourse_returns403AndSavesNothing() throws Exception {
-        // GIVEN: PROFESSOR_A is not a member of course B (the mock answers false)
+    @DisplayName("Scenario 2: a professor asking for another organization's course gets 404")
+    void requestExport_professorForeignCourse_returns404AndSavesNothing() throws Exception {
+        // GIVEN
         String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"" + COURSE_B + "\"}";
 
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
 
         // THEN
-        response.andExpect(status().isForbidden());
+        response.andExpect(status().isNotFound());
         assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("An ADMIN of organization B cannot read or download an export job from organization A")
+    void getAndDownloadExportJob_otherOrganization_returnsNotFound() throws Exception {
+        // GIVEN
+        UUID jobOfA = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).plusHours(1));
+
+        // WHEN
+        ResultActions summary = mockMvc.perform(asOrganization(get(EXPORTS_PATH + "/{id}", jobOfA),
+                "722b468c-8ef7-58c5-9e49-6519f4b6d823", "ADMIN", ORGANIZATION_B));
+        ResultActions download = mockMvc.perform(asOrganization(get(EXPORTS_PATH + "/{id}/download", jobOfA),
+                "722b468c-8ef7-58c5-9e49-6519f4b6d823", "ADMIN", ORGANIZATION_B));
+
+        // THEN
+        summary.andExpect(status().isNotFound());
+        download.andExpect(status().isNotFound());
+    }
+
+    private static MockHttpServletRequestBuilder asWithoutOrganization(MockHttpServletRequestBuilder request,
+            String userId, String roles) {
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", userId)
+                .header("X-User-Roles", roles);
     }
 
     @Test
@@ -310,8 +449,10 @@ class ReportExportRlsIntegrationTest {
     @Test
     @DisplayName("Scenario 4: requesting a PDF export with STUDENTS_AT_RISK persists and completes with V45 migration")
     void requestExport_pdfStudentsAtRisk_persistsAndCompletes() throws Exception {
-        // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+        // GIVEN: the report lists the RED and YELLOW students, so the course needs one (the fixture has only GREEN)
+        insertStudent(COURSE_A, "student-a2", TestOrganizations.ORGANIZATION_ID, "RED");
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"PDF\",\"course_id\":\"" + COURSE_A + "\"}";
 
         // WHEN
@@ -331,21 +472,51 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
+    @DisplayName("Scenario 4b: students at risk of a course with only GREEN students is refused with NO_DATA in every format and creates no job")
+    void requestExport_studentsAtRiskWithoutRiskyStudents_isRefusedAndCreatesNoJob() throws Exception {
+        // GIVEN: the fixture of COURSE_A has only GREEN students, so the report has no row
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
+
+        // WHEN it is requested as CSV, PDF and XLSX, the precheck reading under the real RLS role
+        for (String format : List.of("CSV", "PDF", "XLSX")) {
+            String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"" + format
+                    + "\",\"course_id\":\"" + COURSE_A + "\"}";
+
+            // THEN the request is refused with the code the front words
+            mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"))
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_NO_DATA"));
+        }
+
+        // AND the request transaction left no job behind
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reporting.export_job", Integer.class)).isZero();
+    }
+
+    @Test
     @DisplayName("Scenario 5: ADMIN exports PARAMETERS_AUDIT and the RLS role reads the history (V45 GRANT)")
     void requestExport_adminParametersAudit_readsHistoryThroughRlsRoleAndCompletes() throws Exception {
-        // GIVEN: the seeded parameter history; the worker reads it under backoffice_rls
+        // GIVEN: a parameter history row, because a report with no rows is refused when it is requested
+        String marker = "it-rls-export-" + UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                + "(organization_id, param_key, value, version, reason, updated_by, updated_at) "
+                + "VALUES (?, 'PAR-13', CAST('7' AS jsonb), 9001, ?, ?, ?)",
+                TestOrganizations.ORGANIZATION_ID, marker, ADMIN, Timestamp.from(Instant.now()));
         String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"XLSX\"}";
+        try {
+            // WHEN
+            ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
 
-        // WHEN
-        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
-
-        // THEN: without the GRANT of V45 the read fails and the job ends FAILED
-        response.andExpect(status().isAccepted());
-        UUID jobId = jobIdOf(response.andReturn());
-        awaitCompleted(jobId);
-        Integer size = jdbcTemplate.queryForObject(
-                "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
-        assertThat(size).isPositive();
+            // THEN: without the GRANT of V45 the read fails and the job ends FAILED
+            response.andExpect(status().isAccepted());
+            UUID jobId = jobIdOf(response.andReturn());
+            awaitCompleted(jobId);
+            Integer size = jdbcTemplate.queryForObject(
+                    "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
+            assertThat(size).isPositive();
+        } finally {
+            jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason = ?", marker);
+        }
     }
 
     @Test

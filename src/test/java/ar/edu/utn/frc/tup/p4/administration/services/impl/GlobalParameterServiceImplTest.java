@@ -5,6 +5,9 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
@@ -13,13 +16,18 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventD
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,6 +37,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -46,6 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -59,11 +74,22 @@ import static org.mockito.Mockito.when;
 @DisplayName("Unit tests for GlobalParameterServiceImpl (US-01 T7 / T12)")
 class GlobalParameterServiceImplTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
+
     @Mock
     private GlobalParameterRepository globalParameterRepository;
 
     @Mock
+    private OrganizationParameterRepository organizationParameterRepository;
+
+    @Mock
     private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+
+    @Mock
+    private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
+
+    @Mock
+    private OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
@@ -93,6 +119,9 @@ class GlobalParameterServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Organization-Id", ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         sampleParameter = GlobalParameter.builder()
                 .id(UUID.randomUUID())
                 .paramKey("PAR-13")
@@ -103,6 +132,23 @@ class GlobalParameterServiceImplTest {
                 .updatedBy("SYSTEM_SEED")
                 .updatedAt(LocalDateTime.now().minusDays(1))
                 .build();
+        lenient().when(organizationParameterRepository.findAllByOrganizationId(ORGANIZATION_ID))
+                .thenReturn(List.of());
+        lenient().when(organizationParameterRepository.findByOrganizationIdAndParamKey(
+                eq(ORGANIZATION_ID), anyString())).thenReturn(Optional.empty());
+        lenient().when(organizationParameterRepository.findForUpdate(eq(ORGANIZATION_ID), anyString()))
+                .thenReturn(Optional.empty());
+        lenient().when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        lenient().when(globalParameterRepository.findDefinitionForUpdate(anyString()))
+                .thenAnswer(invocation -> globalParameterRepository.findByParamKey(invocation.getArgument(0)));
+        lenient().when(idempotencyKeyGuard.findCached(anyString(), eq(ORGANIZATION_ID)))
+                .thenReturn(Optional.empty());
+    }
+
+    @AfterEach
+    void tearDown() {
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -141,6 +187,27 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("findEffectiveByKey resolves PAR-26 without an override as unrestricted")
+    void findEffectiveByKey_par26WithoutOverride_returnsEmptyList() {
+        // GIVEN
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-26").name("Institutional email domains").parameterType("SYSTEM")
+                .valueType("ARRAY").defaultValue(List.of())
+                .validationRules(Map.of("min_items", 0, "rule", "email_domains")).status("ACTIVE")
+                .build();
+        when(parameterDefinitionRepository.findById("PAR-26")).thenReturn(Optional.of(definition));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findEffectiveByKey("PAR-26");
+
+        // THEN
+        assertEquals(List.of(), result.getValue());
+        assertEquals(0, result.getVersion());
+        assertEquals(ORGANIZATION_ID, result.getOrganizationId());
+        verify(globalParameterRepository).findByParamKey("PAR-26");
+    }
+
+    @Test
     @DisplayName("findAll should enrich every parameter from one read of definitions and capabilities")
     void findAll_withDeclaredDefinition_enrichesWithoutQueryingPerParameter() {
         // GIVEN
@@ -149,7 +216,7 @@ class GlobalParameterServiceImplTest {
                 .updatedBy("SYSTEM_SEED").updatedAt(LocalDateTime.now()).build();
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter, declared));
         when(parameterDefinitionRepository.findAll()).thenReturn(List.of(ParameterDefinition.builder()
-                .paramKey("t10.limit").ownerMicroservice("T10_ROADMAP").origin("DECLARED").build()));
+                .paramKey("t10.limit").ownerMicroservice("T10_ROADMAP").origin("DECLARED").parameterType("COURSE").build()));
         when(parameterCapabilityRepository.findAll()).thenReturn(List.of(ParameterCapability.builder()
                 .ownerMicroservice("T10_ROADMAP").paramKey("t10.limit").readiness("READY").drift(true).build()));
 
@@ -166,8 +233,66 @@ class GlobalParameterServiceImplTest {
         assertEquals("READY", dynamic.getReadiness());
         assertEquals(true, dynamic.getDrift());
         assertEquals(true, dynamic.getDynamic());
+        assertEquals("COURSE", dynamic.getParameterType());
         verify(parameterDefinitionRepository, never()).findById(any());
         verify(parameterCapabilityRepository, never()).findByOwnerMicroserviceAndParamKey(any(), any());
+    }
+
+    @Test
+    @DisplayName("findAll includes deprecated organization definitions with DEPRECATED status and active with CONFIRMED")
+    void findAll_withOrganizationDefinitions_preservesDeprecatedAndConfirmedStatuses() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of());
+
+        OrganizationParameterDefinition activeDef = new OrganizationParameterDefinition();
+        activeDef.setId(UUID.randomUUID());
+        activeDef.setOrganizationId(ORGANIZATION_ID);
+        activeDef.setParamKey("org.active.param");
+        activeDef.setName("Active Param");
+        activeDef.setDescription("Active description");
+        activeDef.setDefaultValue(10);
+        activeDef.setValueType("INTEGER");
+        activeDef.setParameterType("SYSTEM");
+        activeDef.setStatus("ACTIVE");
+        activeDef.setOrigin("MANUAL");
+        activeDef.setCreatedAt(LocalDateTime.now().minusDays(2));
+        activeDef.setCreatedBy("USER_1");
+
+        OrganizationParameterDefinition deprecatedDef = new OrganizationParameterDefinition();
+        deprecatedDef.setId(UUID.randomUUID());
+        deprecatedDef.setOrganizationId(ORGANIZATION_ID);
+        deprecatedDef.setParamKey("org.deprecated.param");
+        deprecatedDef.setName("Deprecated Param");
+        deprecatedDef.setDescription("Deprecated description");
+        deprecatedDef.setDefaultValue(20);
+        deprecatedDef.setValueType("INTEGER");
+        deprecatedDef.setParameterType("SYSTEM");
+        deprecatedDef.setStatus("DEPRECATED");
+        deprecatedDef.setOrigin("MANUAL");
+        deprecatedDef.setCreatedAt(LocalDateTime.now().minusDays(5));
+        deprecatedDef.setCreatedBy("USER_1");
+
+        when(organizationParameterDefinitionRepository.findAllByOrganizationIdOrderByParamKeyAsc(ORGANIZATION_ID))
+                .thenReturn(List.of(activeDef, deprecatedDef));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(2, result.size());
+
+        ParameterResponseDto activeResult = result.stream()
+                .filter(p -> "org.active.param".equals(p.getKey()))
+                .findFirst().orElseThrow();
+        assertEquals("CONFIRMED", activeResult.getStatus());
+        assertEquals(10, activeResult.getValue());
+
+        ParameterResponseDto deprecatedResult = result.stream()
+                .filter(p -> "org.deprecated.param".equals(p.getKey()))
+                .findFirst().orElseThrow();
+        assertEquals("DEPRECATED", deprecatedResult.getStatus());
+        assertEquals(20, deprecatedResult.getValue());
     }
 
     @Test
@@ -203,6 +328,137 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("findAll reads the global catalogue for a service without organization")
+    void findAll_serviceWithoutOrganization_returnsGlobalCatalogue() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals(3, result.getFirst().getValue());
+        verify(organizationParameterRepository, never()).findAllByOrganizationId(any());
+    }
+
+    @Test
+    @DisplayName("findByKey reads the global value for a service without organization")
+    void findByKey_serviceWithoutOrganization_returnsGlobalValue() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKey("PAR-13");
+
+        // THEN
+        assertEquals(3, result.getValue());
+        verify(organizationParameterRepository, never()).findByOrganizationIdAndParamKey(any(), anyString());
+    }
+
+    @Test
+    @DisplayName("findByKey gives a scheduled job outside any request the global value")
+    void findByKey_nonRequestThread_returnsGlobalValue() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKey("PAR-13");
+
+        // THEN
+        assertEquals(3, result.getValue());
+        verify(organizationParameterRepository, never()).findByOrganizationIdAndParamKey(any(), anyString());
+    }
+
+    @Test
+    @DisplayName("findByKeyForOrganization reads the override of the organization with no request at all")
+    void findByKeyForOrganization_nonRequestThread_returnsTheOrganizationOverride() {
+        // GIVEN: an asynchronous job thread, which has no request and so no organization header
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID)
+                .paramKey("PAR-13")
+                .value(9)
+                .version(4)
+                .updatedAt(LocalDateTime.now())
+                .build();
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-13"))
+                .thenReturn(Optional.of(override));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKeyForOrganization("PAR-13", ORGANIZATION_ID);
+
+        // THEN: findByKey would have read the platform default here
+        assertEquals(9, result.getValue());
+        assertEquals(4, result.getVersion());
+        assertEquals(ORGANIZATION_ID, result.getOrganizationId());
+    }
+
+    @Test
+    @DisplayName("findByKeyForOrganization without an organization reads the platform default")
+    void findByKeyForOrganization_nullOrganization_returnsTheGlobalValue() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKeyForOrganization("PAR-13", null);
+
+        // THEN
+        assertEquals(3, result.getValue());
+        verify(organizationParameterRepository, never()).findByOrganizationIdAndParamKey(any(), anyString());
+    }
+
+    @Test
+    @DisplayName("findAll without organization context returns platform defaults")
+    void findAll_withoutOrganization_returnsGlobalCatalog() {
+        // GIVEN
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals("PAR-13", result.getFirst().getKey());
+        verify(organizationParameterRepository, never()).findAllByOrganizationId(any());
+    }
+
+    @Test
+    @DisplayName("findByKey uses this organization's override")
+    void findByKey_organizationOverride_returnsScopedValue() {
+        // GIVEN
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID)
+                .paramKey("PAR-13")
+                .value(9)
+                .version(4)
+                .updatedAt(LocalDateTime.now())
+                .build();
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-13"))
+                .thenReturn(Optional.of(override));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKey("PAR-13");
+
+        // THEN
+        assertEquals(9, result.getValue());
+        assertEquals(4, result.getVersion());
+        verify(organizationParameterRepository)
+                .findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-13");
+    }
+
+    @Test
     @DisplayName("findByKey should throw ParameterNotFoundException when the parameter does not exist")
     void findByKey_nonExistingKey_throwsParameterNotFoundException() {
         // GIVEN
@@ -228,13 +484,10 @@ class GlobalParameterServiceImplTest {
         String actorId = "USR-ADMIN-10";
         String idempotencyKey = "uuid-idem-001";
 
-        when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached(idempotencyKey, ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
-            GlobalParameter gp = invocation.getArgument(0);
-            gp.setVersion(gp.getVersion() != null ? gp.getVersion() + 1 : 1);
-            return gp;
-        });
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
         ParameterResponseDto result = globalParameterService.update(key, request, idempotencyKey, actorId);
@@ -244,15 +497,18 @@ class GlobalParameterServiceImplTest {
         assertEquals("PAR-13", result.getKey());
         assertEquals(5, result.getValue());
         assertEquals(2, result.getVersion());
-        assertEquals(actorId, sampleParameter.getUpdatedBy());
+        assertEquals("SYSTEM_SEED", sampleParameter.getUpdatedBy());
 
         // Verificar guardado y flush de entidad
-        verify(globalParameterRepository).saveAndFlush(sampleParameter);
+        ArgumentCaptor<OrganizationParameter> overrideCaptor = ArgumentCaptor.forClass(OrganizationParameter.class);
+        verify(organizationParameterRepository).saveAndFlush(overrideCaptor.capture());
+        assertEquals(ORGANIZATION_ID, overrideCaptor.getValue().getOrganizationId());
+        assertEquals(actorId, overrideCaptor.getValue().getUpdatedBy());
 
         // Verificar guardado de historial inmutable con el motivo y la nueva versión (CA1)
-        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
-        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
-        GlobalParameterHistory savedHistory = historyCaptor.getValue();
+        ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+        verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
+        OrganizationParameterHistory savedHistory = historyCaptor.getValue();
         assertEquals("PAR-13", savedHistory.getParamKey());
         assertEquals(5, savedHistory.getValue());
         assertEquals(2, savedHistory.getVersion());
@@ -260,19 +516,19 @@ class GlobalParameterServiceImplTest {
         assertEquals(actorId, savedHistory.getUpdatedBy());
 
         // Verificar outbox y auditoria
-        verify(parameterChangeRecorder).record(sampleParameter, 3);
+        verify(parameterChangeRecorder).record(any(GlobalParameter.class), eq(3), eq(ORGANIZATION_ID));
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture(), eq(ORGANIZATION_ID));
         AdministrativeAuditEventDto capturedAudit = auditCaptor.getValue();
         assertEquals("PARAMETER_CHANGED", capturedAudit.getAction());
-        assertEquals("GlobalParameter", capturedAudit.getTarget());
+        assertEquals("OrganizationParameter", capturedAudit.getTarget());
         assertEquals("PAR-13", capturedAudit.getTargetKey());
         assertEquals(actorId, capturedAudit.getActorId());
         assertEquals("ADMIN", capturedAudit.getActorRole());
         assertEquals(Map.of("value", 3), capturedAudit.getOldValue());
         assertEquals(Map.of("value", 5), capturedAudit.getNewValue());
-        verify(idempotencyKeyGuard).remember(idempotencyKey, key, result);
+        verify(idempotencyKeyGuard).remember(idempotencyKey, key, result, ORGANIZATION_ID);
     }
 
     @Test
@@ -281,17 +537,17 @@ class GlobalParameterServiceImplTest {
         // GIVEN an update without a reason (the reason is optional)
         String key = "PAR-13";
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).build();
-        when(idempotencyKeyGuard.findCached("uuid-idem-noreason")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("uuid-idem-noreason", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
         globalParameterService.update(key, request, "uuid-idem-noreason", "USR-ADMIN-10");
 
         // THEN the history row keeps an empty string, never null (the column is NOT NULL, V7)
-        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
-        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+        verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
         assertEquals("", historyCaptor.getValue().getReason());
     }
 
@@ -299,9 +555,9 @@ class GlobalParameterServiceImplTest {
     @DisplayName("update trims a blank reason to an empty string before saving history")
     void update_blankReason_trimsAndStoresEmptyString() {
         // GIVEN an update whose reason is only whitespace
-        when(idempotencyKeyGuard.findCached("uuid-idem-blank")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("uuid-idem-blank", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
@@ -310,8 +566,8 @@ class GlobalParameterServiceImplTest {
                 "uuid-idem-blank", "USR-ADMIN-10");
 
         // THEN
-        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
-        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+        verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
         assertEquals("", historyCaptor.getValue().getReason());
     }
 
@@ -319,9 +575,9 @@ class GlobalParameterServiceImplTest {
     @DisplayName("update trims a real reason and keeps its content when it only carries padding spaces")
     void update_paddedReason_trimsAndKeepsContent() {
         // GIVEN an update whose reason has surrounding spaces, which are padding only
-        when(idempotencyKeyGuard.findCached("uuid-idem-padded")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("uuid-idem-padded", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
@@ -330,8 +586,8 @@ class GlobalParameterServiceImplTest {
                 "uuid-idem-padded", "USR-ADMIN-10");
 
         // THEN the history keeps the trimmed content, without leading or trailing spaces
-        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
-        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+        verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
         assertEquals("Curva ajustada por feedback", historyCaptor.getValue().getReason());
     }
 
@@ -342,9 +598,9 @@ class GlobalParameterServiceImplTest {
         TimeZone original = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("America/Argentina/Buenos_Aires"));
         try {
-            when(idempotencyKeyGuard.findCached("uuid-idem-utc")).thenReturn(Optional.empty());
+            when(idempotencyKeyGuard.findCached("uuid-idem-utc", ORGANIZATION_ID)).thenReturn(Optional.empty());
             when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-            when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+            when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
             LocalDateTime before = LocalDateTime.now(ZoneOffset.UTC);
 
@@ -355,12 +611,14 @@ class GlobalParameterServiceImplTest {
 
             // THEN
             LocalDateTime after = LocalDateTime.now(ZoneOffset.UTC);
-            ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
-            verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+            ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+            verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
             LocalDateTime written = historyCaptor.getValue().getUpdatedAt();
             assertTrue(!written.isBefore(before) && !written.isAfter(after),
                     "updated_at " + written + " is not between " + before + " and " + after + " (UTC)");
-            assertEquals(written, sampleParameter.getUpdatedAt());
+            ArgumentCaptor<OrganizationParameter> overrideCaptor = ArgumentCaptor.forClass(OrganizationParameter.class);
+            verify(organizationParameterRepository).saveAndFlush(overrideCaptor.capture());
+            assertEquals(written, overrideCaptor.getValue().getUpdatedAt());
         } finally {
             TimeZone.setDefault(original);
         }
@@ -371,12 +629,8 @@ class GlobalParameterServiceImplTest {
     void update_nullIdempotencyKey_savesWithoutCache() {
         // GIVEN an internal caller (system settings) that has no Idempotency-Key header
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Internal").build();
-        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
-            GlobalParameter gp = invocation.getArgument(0);
-            gp.setVersion(gp.getVersion() + 1);
-            return gp;
-        });
+        when(globalParameterRepository.findDefinitionForUpdate("PAR-13"))
+                .thenReturn(Optional.of(sampleParameter));
 
         // WHEN
         ParameterResponseDto result = globalParameterService.update("PAR-13", request, null, "admin-1");
@@ -384,8 +638,9 @@ class GlobalParameterServiceImplTest {
         // THEN
         assertEquals(5, result.getValue());
         assertEquals(2, result.getVersion());
-        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
-        verify(parameterChangeRecorder).record(sampleParameter, 3);
+        verify(organizationParameterHistoryRepository).save(any(OrganizationParameterHistory.class));
+        verify(parameterChangeRecorder).record(any(GlobalParameter.class), eq(3), eq(ORGANIZATION_ID));
+        verify(globalParameterRepository, never()).save(any());
         verifyNoInteractions(idempotencyKeyGuard);
     }
 
@@ -400,7 +655,7 @@ class GlobalParameterServiceImplTest {
                 .version(1)
                 .build();
 
-        when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.of(cachedResponse));
+        when(idempotencyKeyGuard.findCached(idempotencyKey, ORGANIZATION_ID)).thenReturn(Optional.of(cachedResponse));
 
         // WHEN
         ParameterResponseDto result = globalParameterService.update(
@@ -414,8 +669,8 @@ class GlobalParameterServiceImplTest {
         assertEquals(cachedResponse, result);
         verify(globalParameterRepository, never()).findByParamKey(any());
         verify(globalParameterRepository, never()).save(any());
-        verify(globalParameterHistoryRepository, never()).save(any());
-        verify(administrativeAuditPublisher, never()).publish(any());
+        verify(organizationParameterHistoryRepository, never()).save(any());
+        verify(administrativeAuditPublisher, never()).publish(any(), any());
     }
 
     @Test
@@ -428,7 +683,7 @@ class GlobalParameterServiceImplTest {
                 .reason("Inexistente")
                 .build();
 
-        when(idempotencyKeyGuard.findCached("idem-1")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("idem-1", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
 
         // WHEN & THEN
@@ -436,6 +691,32 @@ class GlobalParameterServiceImplTest {
                 ParameterNotFoundException.class,
                 () -> globalParameterService.update(key, request, "idem-1", "admin"));
         assertEquals("Parameter not found with key: " + key, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("update rejects an organization override of a platform-owned definition")
+    void update_platformScopedDefinition_isForbiddenAndStoresNothing() {
+        // GIVEN
+        String key = "PAR-24";
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(30)
+                .reason("Not allowed")
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Session timeout").parameterType("SYSTEM")
+                .valueType("INTEGER").defaultValue(15).status("ACTIVE").scope("PLATFORM")
+                .build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        BackofficeException ex = assertThrows(BackofficeException.class,
+                () -> globalParameterService.update(key, request, null, "admin"));
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, ex.getErrorCode().getHttpStatus());
+        verify(organizationParameterRepository, never()).saveAndFlush(any(OrganizationParameter.class));
+        verify(organizationParameterHistoryRepository, never()).save(any(OrganizationParameterHistory.class));
     }
 
     @Test
@@ -454,9 +735,9 @@ class GlobalParameterServiceImplTest {
         sent.put("hard", 500.0);
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(sent).reason("Decimals").build();
 
-        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("k", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
-        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(organizationParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
         globalParameterService.update(key, request, "k", "admin");
@@ -531,7 +812,7 @@ class GlobalParameterServiceImplTest {
         // GIVEN
         String key = "PAR-99";
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(10).reason("Inexistente").build();
-        when(idempotencyKeyGuard.findCached("idem")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("idem", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
 
         // WHEN
@@ -547,7 +828,7 @@ class GlobalParameterServiceImplTest {
     void update_cachedIdempotencyKey_doesNotValidate() {
         // GIVEN
         ParameterResponseDto cached = ParameterResponseDto.builder().key("PAR-13").value(3).version(1).build();
-        when(idempotencyKeyGuard.findCached("cached")).thenReturn(Optional.of(cached));
+        when(idempotencyKeyGuard.findCached("cached", ORGANIZATION_ID)).thenReturn(Optional.of(cached));
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Adjustment").build();
 
         // WHEN
@@ -558,16 +839,16 @@ class GlobalParameterServiceImplTest {
     }
 
     private void givenExistingParameter(String key, GlobalParameter parameter) {
-        when(idempotencyKeyGuard.findCached("idem")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("idem", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(parameter));
         // Only used when the value is accepted; a rejected value must never get here
-        lenient().when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(organizationParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
     private void verifyNothingWasWritten() {
         verify(globalParameterRepository, never()).saveAndFlush(any());
-        verify(globalParameterHistoryRepository, never()).save(any());
-        verify(idempotencyKeyGuard, never()).remember(any(), any(), any());
+        verify(organizationParameterHistoryRepository, never()).save(any());
+        verify(idempotencyKeyGuard, never()).remember(any(), any(), any(), any());
         verifyNoInteractions(parameterChangeRecorder, administrativeAuditPublisher);
     }
 
@@ -582,9 +863,9 @@ class GlobalParameterServiceImplTest {
                 .version(1)
                 .build();
 
-        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("k", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param09));
-        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(organizationParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
         List<Map<String, Object>> newLevels = new ArrayList<>();
@@ -610,9 +891,9 @@ class GlobalParameterServiceImplTest {
                 .version(1)
                 .build();
 
-        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("k", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
-        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(organizationParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
         Map<String, Double> sent = new LinkedHashMap<>();
@@ -631,25 +912,28 @@ class GlobalParameterServiceImplTest {
     void findHistoryByKey_existingKey_returnsOrderedHistoryWithPreviousValues() {
         // GIVEN
         String key = "PAR-13";
-        GlobalParameterHistory v1 = GlobalParameterHistory.builder()
-                .paramKey(key)
-                .value(3)
-                .version(1)
-                .reason("SYSTEM_SEED")
-                .updatedBy("SYSTEM")
-                .updatedAt(LocalDateTime.now().minusDays(2))
-                .build();
-        GlobalParameterHistory v2 = GlobalParameterHistory.builder()
+        OrganizationParameterHistory v1 = OrganizationParameterHistory.builder()
+                .organizationId(ORGANIZATION_ID)
                 .paramKey(key)
                 .value(4)
                 .version(2)
+                .reason("First organization override")
+                .updatedBy("admin-001")
+                .updatedAt(LocalDateTime.now().minusDays(2))
+                .build();
+        OrganizationParameterHistory v2 = OrganizationParameterHistory.builder()
+                .organizationId(ORGANIZATION_ID)
+                .paramKey(key)
+                .value(5)
+                .version(3)
                 .reason("Adjusted after teacher feedback")
                 .updatedBy("admin-001")
                 .updatedAt(LocalDateTime.now().minusDays(1))
                 .build();
 
         when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
-        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key)).thenReturn(List.of(v1, v2));
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionAsc(ORGANIZATION_ID, key)).thenReturn(List.of(v1, v2));
 
         // WHEN
         List<ParameterHistoryResponseDto> history =
@@ -659,14 +943,14 @@ class GlobalParameterServiceImplTest {
         assertNotNull(history);
         assertEquals(2, history.size());
         // Descending order (v2 first, then v1)
-        assertEquals(2, history.get(0).getVersion());
-        assertEquals(4, history.get(0).getValue());
-        assertEquals(3, history.get(0).getPreviousValue());
+        assertEquals(3, history.get(0).getVersion());
+        assertEquals(5, history.get(0).getValue());
+        assertEquals(4, history.get(0).getPreviousValue());
         assertEquals("Adjusted after teacher feedback", history.get(0).getReason());
 
-        assertEquals(1, history.get(1).getVersion());
-        assertEquals(3, history.get(1).getValue());
-        assertEquals(null, history.get(1).getPreviousValue());
+        assertEquals(2, history.get(1).getVersion());
+        assertEquals(4, history.get(1).getValue());
+        assertEquals(3, history.get(1).getPreviousValue());
     }
 
     @Test
@@ -685,8 +969,8 @@ class GlobalParameterServiceImplTest {
     @Test
     @DisplayName("update should successfully validate and update candidate parameters PAR-15, 19, 20, 22, 23")
     void update_candidateParameters_validRanges_success() {
-        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
-        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(idempotencyKeyGuard.findCached("k", ORGANIZATION_ID)).thenReturn(Optional.empty());
+        when(organizationParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // PAR-15 (STRING, non-blank)
         GlobalParameter p15 = GlobalParameter.builder().paramKey("PAR-15").value("WEEKLY").version(1).build();
@@ -741,10 +1025,10 @@ class GlobalParameterServiceImplTest {
                 .value(Map.of("initial_lives", 5, "max_lives", 5))
                 .reason("Lives rebalanced")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-map")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("idem-map", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param12));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
-            GlobalParameter parameter = invocation.getArgument(0);
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class))).thenAnswer(invocation -> {
+            OrganizationParameter parameter = invocation.getArgument(0);
             parameter.setVersion(2);
             return parameter;
         });
@@ -755,7 +1039,7 @@ class GlobalParameterServiceImplTest {
         // THEN both composite snapshots keep every entry
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture(), eq(ORGANIZATION_ID));
         AdministrativeAuditEventDto capturedAudit = auditCaptor.getValue();
         assertEquals(Map.of("initial_lives", 3, "max_lives", 3), capturedAudit.getOldValue());
         assertEquals(Map.of("initial_lives", 5, "max_lives", 5), capturedAudit.getNewValue());
@@ -775,17 +1059,17 @@ class GlobalParameterServiceImplTest {
                 .value(Map.of("initial_lives", 2.0, "max_lives", 5.0))
                 .reason("Lives as decimals")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-whole")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("idem-whole", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param12));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
         globalParameterService.update(key, request, "idem-whole", "admin");
 
         // THEN the saved value holds integers, so the GET and the event serve the same type
-        ArgumentCaptor<GlobalParameter> savedCaptor = ArgumentCaptor.forClass(GlobalParameter.class);
-        verify(globalParameterRepository).saveAndFlush(savedCaptor.capture());
+        ArgumentCaptor<OrganizationParameter> savedCaptor = ArgumentCaptor.forClass(OrganizationParameter.class);
+        verify(organizationParameterRepository).saveAndFlush(savedCaptor.capture());
         assertEquals(Map.of("initial_lives", 2L, "max_lives", 5L), savedCaptor.getValue().getValue());
     }
 
@@ -803,9 +1087,9 @@ class GlobalParameterServiceImplTest {
                 .value(5)
                 .reason("Initial value")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-null")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("idem-null", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
         globalParameterService.update(key, request, "idem-null", "admin");
@@ -813,7 +1097,7 @@ class GlobalParameterServiceImplTest {
         // THEN the old value is null and the new one is the scalar snapshot
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture(), eq(ORGANIZATION_ID));
         assertNull(auditCaptor.getValue().getOldValue());
         assertEquals(Map.of("value", 5), auditCaptor.getValue().getNewValue());
     }
@@ -824,14 +1108,15 @@ class GlobalParameterServiceImplTest {
         // GIVEN the repository returns an entity whose value is null after the flush
         String key = "PAR-13";
         GlobalParameter param = GlobalParameter.builder().paramKey(key).value(3).version(1).build();
-        GlobalParameter flushedWithoutValue = GlobalParameter.builder().paramKey(key).value(null).version(2).build();
+        OrganizationParameter flushedWithoutValue = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(key).value(null).version(2).build();
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
                 .value(5)
                 .reason("Defensive snapshot")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-empty")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("idem-empty", ORGANIZATION_ID)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenReturn(flushedWithoutValue);
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class))).thenReturn(flushedWithoutValue);
 
         // WHEN
         globalParameterService.update(key, request, "idem-empty", "admin");
@@ -839,9 +1124,370 @@ class GlobalParameterServiceImplTest {
         // THEN the null new value is snapshotted as an empty map
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture(), eq(ORGANIZATION_ID));
         assertEquals(Map.of("value", 3), auditCaptor.getValue().getOldValue());
         assertNotNull(auditCaptor.getValue().getNewValue());
         assertTrue(auditCaptor.getValue().getNewValue().isEmpty());
+    }
+
+    @Test
+    @DisplayName("update with name and description does not change the shared catalogue when called in organization context")
+    void update_withNameAndDescription_doesNotChangeTheSharedCatalogue() {
+        // GIVEN
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .name("Old name")
+                .description("Old description")
+                .value(3)
+                .version(1)
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .name("Old name")
+                .description("Old description")
+                .valueType("INTEGER")
+                .scope("ORGANIZATION")
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .name("New name")
+                .description("New description")
+                .value(5)
+                .reason("Updating metadata")
+                .build();
+
+        when(globalParameterRepository.findDefinitionForUpdate(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ParameterResponseDto response = globalParameterService.update(key, request, "idem-meta", "admin-1");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals("Old name", param.getName());
+        assertEquals("Old description", param.getDescription());
+        assertEquals("Old name", definition.getName());
+        assertEquals("Old description", definition.getDescription());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verify(globalParameterRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("update without organization context syncs entity and definition metadata for platform")
+    void update_platformWithoutOrganization_syncsSharedCatalogueMetadata() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .name("Old name")
+                .description("Old description")
+                .value(3)
+                .version(1)
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .name("Old name")
+                .description("Old description")
+                .valueType("INTEGER")
+                .scope("PLATFORM")
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .name("New name")
+                .description("New description")
+                .value(5)
+                .reason("Updating metadata")
+                .build();
+
+        when(globalParameterRepository.findDefinitionForUpdate(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        ParameterResponseDto response = globalParameterService.update(key, request, "idem-platform-meta", "admin-1");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals("New name", param.getName());
+        assertEquals("New description", param.getDescription());
+        assertEquals("New name", definition.getName());
+        assertEquals("New description", definition.getDescription());
+        verify(parameterDefinitionRepository).save(definition);
+        verify(globalParameterRepository).saveAndFlush(param);
+        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
+    }
+
+    @Test
+    @DisplayName("update of platform-scoped parameter without organization context succeeds")
+    void update_platformParameterWithoutOrganization_allowsPlatformScopeUpdate() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "SYS-01";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .name("System Timeout")
+                .description("Platform system timeout")
+                .value(30)
+                .version(2)
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .name("System Timeout")
+                .description("Platform system timeout")
+                .valueType("INTEGER")
+                .scope("PLATFORM")
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(60)
+                .reason("Bumping timeout for load")
+                .build();
+
+        when(globalParameterRepository.findDefinitionForUpdate(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        ParameterResponseDto response = globalParameterService.update(key, request, null, "platform-admin");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals(60, response.getValue());
+        assertEquals(3, response.getVersion());
+        assertEquals("platform-admin", param.getUpdatedBy());
+        verify(globalParameterRepository).saveAndFlush(param);
+        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
+        verify(parameterChangeRecorder).record(param, 30, null);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey without organization context retrieves platform history from GlobalParameterHistoryRepository")
+    void findHistoryByKey_platformContext_returnsGlobalHistory() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-01";
+        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .version(1)
+                .value(10)
+                .reason("Initial")
+                .updatedBy("seed")
+                .updatedAt(LocalDateTime.now().minusDays(2))
+                .build();
+        GlobalParameterHistory h2 = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .version(2)
+                .value(20)
+                .reason("Bumped")
+                .updatedBy("admin")
+                .updatedAt(LocalDateTime.now().minusDays(1))
+                .build();
+
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key))
+                .thenReturn(List.of(h1, h2));
+
+        // WHEN
+        List<ParameterHistoryResponseDto> history = globalParameterService.findHistoryByKey(key);
+
+        // THEN
+        assertNotNull(history);
+        assertEquals(2, history.size());
+        assertEquals(2, history.get(0).getVersion());
+        assertEquals(1, history.get(1).getVersion());
+        verify(globalParameterHistoryRepository).findByParamKeyOrderByVersionAsc(key);
+        verifyNoInteractions(organizationParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("deleteByKey removes only the organization override and never touches the shared catalogue")
+    void deleteByKey_existingOverride_removesOnlyTheOverride() {
+        // GIVEN
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(key).value(8).version(4).build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(override));
+
+        // WHEN
+        ParameterResponseDto response = globalParameterService.deleteByKey(key, "admin-1");
+
+        // THEN: the shared rows keep their status and are never saved
+        assertNotNull(response);
+        assertEquals("CONFIRMED", param.getStatus());
+        assertEquals(3, response.getValue());
+        verify(organizationParameterRepository).delete(override);
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verify(globalParameterRepository, never()).save(any());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verifyNoInteractions(globalParameterHistoryRepository);
+
+        ArgumentCaptor<OrganizationParameterHistory> historyCaptor =
+                ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+        verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
+        OrganizationParameterHistory recorded = historyCaptor.getValue();
+        assertEquals(ORGANIZATION_ID, recorded.getOrganizationId());
+        assertEquals(5, recorded.getVersion());
+        assertEquals(3, recorded.getValue());
+        assertEquals("OVERRIDE_REMOVED", recorded.getReason());
+
+        verify(parameterChangeRecorder).record(any(GlobalParameter.class), eq(8), eq(ORGANIZATION_ID));
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture(), eq(ORGANIZATION_ID));
+        assertEquals(AuditActions.PARAMETER_DELETED, auditCaptor.getValue().getAction());
+        assertEquals("OrganizationParameter", auditCaptor.getValue().getTarget());
+        assertEquals(Map.of("value", 8), auditCaptor.getValue().getOldValue());
+    }
+
+    @Test
+    @DisplayName("deleteByKey keeps the revision of the removal in the response, the event and the next reads")
+    void deleteByKey_existingOverride_keepsTheRevisionOfTheRemoval() {
+        // GIVEN: default v1, override v4
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(key).value(8).version(4).build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(override));
+        // the history the removal saved is what the database returns afterwards
+        when(organizationParameterHistoryRepository.save(any(OrganizationParameterHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ParameterResponseDto deleted = globalParameterService.deleteByKey(key, "admin-1");
+
+        // THEN: response and event agree on version 5
+        ArgumentCaptor<OrganizationParameterHistory> saved =
+                ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+        verify(organizationParameterHistoryRepository).save(saved.capture());
+        ArgumentCaptor<GlobalParameter> event = ArgumentCaptor.forClass(GlobalParameter.class);
+        verify(parameterChangeRecorder).record(event.capture(), eq(8), eq(ORGANIZATION_ID));
+        assertEquals(5, event.getValue().getVersion());
+        assertEquals(5, saved.getValue().getVersion());
+        assertEquals(5, deleted.getVersion());
+        assertEquals(3, deleted.getValue());
+
+        // AND: later reads keep version 5 while the override is gone
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, key))
+                .thenReturn(Optional.empty());
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyOrderByVersionDesc(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(saved.getValue()));
+        when(organizationParameterHistoryRepository.findLatestByOrganizationId(ORGANIZATION_ID))
+                .thenReturn(List.of(saved.getValue()));
+        when(globalParameterRepository.findAll()).thenReturn(List.of(param));
+        assertEquals(5, globalParameterService.findByKey(key).getVersion());
+        assertEquals(5, globalParameterService.findAll().get(0).getVersion());
+        assertEquals(3, globalParameterService.findByKey(key).getValue());
+    }
+
+    @Test
+    @DisplayName("deleteByKey without an override answers 409 and never deprecates the shared parameter")
+    void deleteByKey_organizationKeyWithoutOverride_isRejectedWithoutChanges() {
+        // GIVEN
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Test param").parameterType("COURSE").valueType("INTEGER")
+                .defaultValue(3).status("ACTIVE").scope("ORGANIZATION").build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.empty());
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        BackofficeException ex = assertThrows(BackofficeException.class,
+                () -> globalParameterService.deleteByKey(key, "admin-1"));
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        assertEquals(BackofficeErrorCode.CONFLICT, ex.getErrorCode());
+        assertEquals("CONFIRMED", param.getStatus());
+        assertEquals("ACTIVE", definition.getStatus());
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verifyNoInteractions(globalParameterHistoryRepository, parameterChangeRecorder,
+                administrativeAuditPublisher);
+    }
+
+    @Test
+    @DisplayName("deleteByKey of a platform-owned key from an organization answers 403 and changes nothing")
+    void deleteByKey_platformKeyWithoutOverride_isForbiddenWithoutChanges() {
+        // GIVEN
+        String key = "PAR-24";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key).name("Session timeout").status("CONFIRMED").value(15).version(1).build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Session timeout").parameterType("SYSTEM").valueType("INTEGER")
+                .defaultValue(15).status("ACTIVE").scope("PLATFORM").build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.empty());
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        BackofficeException ex = assertThrows(BackofficeException.class,
+                () -> globalParameterService.deleteByKey(key, "admin-1"));
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        assertEquals("CONFIRMED", param.getStatus());
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verifyNoInteractions(globalParameterHistoryRepository, parameterChangeRecorder,
+                administrativeAuditPublisher);
+    }
+
+    @Test
+    @DisplayName("deleteByKey throws ParameterNotFoundException when parameter does not exist")
+    void deleteByKey_nonExistingKey_throwsParameterNotFoundException() {
+        // GIVEN
+        String key = "PAR-99";
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        ParameterNotFoundException ex = assertThrows(
+                ParameterNotFoundException.class,
+                () -> globalParameterService.deleteByKey(key, "admin-1")
+        );
+        assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(administrativeAuditPublisher);
+    }
+
+    @Test
+    @DisplayName("validateOrganizationDomains should accept valid domains without touching the repositories")
+    void validateOrganizationDomains_validDomains_doesNotThrow() {
+        // GIVEN
+        List<String> domains = List.of("frc.utn.edu.ar", "utn.edu.ar");
+
+        // WHEN
+        globalParameterService.validateOrganizationDomains(domains);
+
+        // THEN
+        verifyNoInteractions(organizationParameterRepository, parameterValidationService);
+    }
+
+    @Test
+    @DisplayName("validateOrganizationDomains should reject a domain that breaks the PAR-26 rules")
+    void validateOrganizationDomains_invalidDomain_throwsInvalidParameterValueException() {
+        // GIVEN
+        List<String> domains = List.of("Not A Domain");
+
+        // WHEN / THEN
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.validateOrganizationDomains(domains));
+        verifyNoInteractions(organizationParameterRepository, parameterValidationService);
     }
 }

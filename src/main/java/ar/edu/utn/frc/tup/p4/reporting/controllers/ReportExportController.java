@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
@@ -16,10 +18,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -55,7 +57,15 @@ public class ReportExportController {
                     + "`PARAMETERS_AUDIT` ignores course_id (platform-wide); its author column shows a neutral "
                     + "label until a user-name adapter is available. It takes the optional `filters` of GET /audit "
                     + "(resource, actor_id, event_type, from, to) and holds the same rows the audit screen shows; "
-                    + "`filters` on any other type is rejected with 400.")
+                    + "`filters` on any other type is rejected with 400. "
+                    + "`DYNAMIC_METRICS` runs a dynamic report (POST /reports/run) and writes all its rows: send "
+                    + "exactly one of `config` (the definition) or `template_id` (a template of the caller). The "
+                    + "course comes from the definition (none = the whole platform, ADMIN only) and the period is "
+                    + "resolved when the export is requested. `config` and `template_id` on any other type are "
+                    + "rejected with 400. A report that has no rows is refused with 422 `BACKOFFICE_EXPORT_NO_DATA` "
+                    + "before the job is created, whatever the format. The PDF carries the organization logo (PNG), "
+                    + "a title, a description, the generation date, the number of students and the course, and a "
+                    + "footer with the page number.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
@@ -65,12 +75,25 @@ public class ReportExportController {
                     responseCode = "400",
                     description = "Bad Request - invalid request payload; course_id is mandatory for "
                             + "COHORT_SUMMARY, TEACHER_PANEL and STUDENTS_AT_RISK; filters is only for "
-                            + "PARAMETERS_AUDIT and filters.from must not be after filters.to",
+                            + "PARAMETERS_AUDIT and filters.from must not be after filters.to; a DYNAMIC_METRICS "
+                            + "definition that breaks the report rules (unknown metric or dimension, none computable, "
+                            + "both or neither of config and template_id, a period that ends before it starts, a "
+                            + "course_id that differs from the definition)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
                     description = "Forbidden - caller lacks access to the requested scope; "
-                            + "PARAMETERS_AUDIT is ADMIN-only",
+                            + "PARAMETERS_AUDIT is ADMIN-only; a DYNAMIC_METRICS course the caller may not read",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Not Found - the DYNAMIC_METRICS template does not exist or belongs to someone else",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "422",
+                    description = "Unprocessable - the report has no rows to export (`BACKOFFICE_EXPORT_NO_DATA`, "
+                            + "checked before any job exists, for CSV, PDF and XLSX); the DYNAMIC_METRICS period is "
+                            + "out of the limits, or the saved template no longer passes the report rules",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
@@ -81,8 +104,10 @@ public class ReportExportController {
                     description = "Not Implemented - AI_CONSUMPTION_METRICS export is not available yet; no job is created",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"},
+            sensitive = true)
     public ResponseEntity<ExportJobResponseDto> requestExport(
             @Valid @RequestBody final ExportRequestDto request) {
         final ExportJobResponseDto response = reportExportService.requestExport(request);
@@ -115,8 +140,9 @@ public class ReportExportController {
                     description = "Not Found - export job does not exist",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<ExportJobResponseDto> getExportJob(
             @Parameter(description = "Export job UUID", required = true)
             @PathVariable("id") final UUID id) {
@@ -159,8 +185,10 @@ public class ReportExportController {
                     description = "Gone - export download link has expired (24h limit)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}/download")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"},
+            sensitive = true)
     public ResponseEntity<byte[]> downloadExport(
             @Parameter(description = "Export job UUID", required = true)
             @PathVariable("id") final UUID id) {

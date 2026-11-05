@@ -54,7 +54,7 @@ class DataFreshnessProviderImplTest {
     }
 
     private void givenStats(SourceIngestionStatsDto... stats) {
-        when(ingestionStatsQuery.findAllSourceStats()).thenReturn(List.of(stats));
+        when(ingestionStatsQuery.findStatsForReport()).thenReturn(List.of(stats));
     }
 
     @Test

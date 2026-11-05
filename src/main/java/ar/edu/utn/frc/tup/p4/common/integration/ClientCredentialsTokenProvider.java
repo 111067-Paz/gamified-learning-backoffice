@@ -17,6 +17,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -57,13 +59,44 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
      */
     @Override
     public String tokenFor(String audience, String scope) {
-        String key = audience + KEY_SEPARATOR + scope;
+        return tokenFor(audience, scope, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public String tokenFor(String audience, String scope, String onBehalfOf) {
+        return obtain(audience, scope, onBehalfOf, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public String tokenForOrganization(String audience, String scope, UUID organizationId) {
+        Objects.requireNonNull(organizationId, "organizationId must not be null");
+        return obtain(audience, scope, null, organizationId);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void invalidateForOrganization(String audience, String scope, UUID organizationId) {
+        cache.remove(cacheKey(audience, scope, null, organizationId));
+    }
+
+    // The cached token of the audience, scope, actor and organization, or a
+    // new one when it is missing or about to expire.
+    private String obtain(String audience, String scope, String onBehalfOf, UUID organizationId) {
+        String key = cacheKey(audience, scope, onBehalfOf, organizationId);
         Instant now = clock.instant();
         CachedToken cached = cache.get(key);
         if (cached != null && now.isBefore(cached.renewAt())) {
             return cached.value();
         }
-        CachedToken fresh = requestToken(audience, scope, now);
+        CachedToken fresh = requestToken(audience, scope, onBehalfOf, organizationId, now);
         cache.put(key, fresh);
         return fresh.value();
     }
@@ -73,7 +106,15 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
      */
     @Override
     public void invalidate(String audience, String scope) {
-        cache.remove(audience + KEY_SEPARATOR + scope);
+        invalidate(audience, scope, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void invalidate(String audience, String scope, String onBehalfOf) {
+        cache.remove(cacheKey(audience, scope, onBehalfOf, null));
     }
 
     /**
@@ -84,15 +125,10 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
         return properties.isProvisioned();
     }
 
-    /**
-     * Asks the identity service for a new token.
-     *
-     * @param audience service the token is issued for
-     * @param scope operation the token allows
-     * @param now instant of the request
-     * @return the token and the instant to renew it
-     */
-    private CachedToken requestToken(String audience, String scope, Instant now) {
+    // Asks the identity service for a new token of the audience and scope,
+    // with the signed actor and the organization it asserts, if any.
+    private CachedToken requestToken(String audience, String scope, String onBehalfOf,
+            UUID organizationId, Instant now) {
         if (!isProvisioned()) {
             throw new ServiceTokenException(HttpStatus.SERVICE_UNAVAILABLE,
                     "The Backoffice service client is not provisioned; no token for " + audience, null);
@@ -103,7 +139,7 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
                     .uri(properties.getTokenPath())
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
-                    .body(tokenRequest(audience, scope))
+                    .body(tokenRequest(audience, scope, onBehalfOf, organizationId))
                     .retrieve()
                     .body(String.class);
         } catch (RestClientResponseException rejected) {
@@ -118,26 +154,36 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
         return readToken(response, audience, now);
     }
 
-    /**
-     * Serializes the client_credentials request body in snake_case, the wire
-     * format users-service 2.x requires.
-     *
-     * @param audience service the token is issued for
+    /** Serializes a client_credentials request in the users-service wire format.
+     * @param audience peer service
      * @param scope operation the token allows
+     * @param onBehalfOf optional signed actor id
+     * @param organizationId optional organization the token asserts
      * @return the JSON body
      */
-    private String tokenRequest(String audience, String scope) {
+    private String tokenRequest(String audience, String scope, String onBehalfOf, UUID organizationId) {
         Map<String, String> body = new LinkedHashMap<>();
         body.put("client_id", properties.getClientId());
         body.put("client_secret", properties.getClientSecret());
         body.put("grant_type", GRANT_TYPE);
         body.put("scope", scope);
         body.put("audience", audience);
+        if (onBehalfOf != null && !onBehalfOf.isBlank()) {
+            body.put("on_behalf_of", onBehalfOf);
+        }
+        if (organizationId != null) {
+            body.put("organization_id", organizationId.toString());
+        }
         try {
             return objectMapper.writeValueAsString(body);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot serialize the token request", e);
         }
+    }
+
+    private static String cacheKey(String audience, String scope, String onBehalfOf, UUID organizationId) {
+        String key = audience + KEY_SEPARATOR + scope + KEY_SEPARATOR + (onBehalfOf == null ? "" : onBehalfOf);
+        return organizationId == null ? key : key + KEY_SEPARATOR + organizationId;
     }
 
     /**

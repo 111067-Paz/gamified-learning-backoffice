@@ -108,13 +108,33 @@ class ParameterChangeRecorderImplTest {
         Set<String> fieldNames = new HashSet<>();
         envelope.fieldNames().forEachRemaining(fieldNames::add);
         assertEquals(
-                Set.of("event_id", "event_type", "event_version", "timestamp", "producer", "payload"), fieldNames);
+                Set.of("event_id", "event_type", "event_version", "timestamp", "producer", "organization_id",
+                        "payload"), fieldNames);
         assertEquals("GLOBAL_CONFIGURATION_CHANGED", envelope.get("event_type").asText());
         assertEquals(1, envelope.get("event_version").asInt());
         assertTrue(envelope.get("event_version").isInt());
         assertEquals("tema-12-backoffice-service", envelope.get("producer").asText());
+        assertTrue(envelope.get("organization_id").isNull());
         assertNotNull(UUID.fromString(envelope.get("event_id").asText()));
         assertNotNull(Instant.parse(envelope.get("timestamp").asText()));
+    }
+
+    @Test
+    @DisplayName("record organization change includes the organization in its envelope and row")
+    void record_organizationChange_includesTenantMetadata() throws JsonProcessingException {
+        // GIVEN
+        UUID organizationId = UUID.fromString("10000000-0000-4000-8000-000000000001");
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3, organizationId);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        OutboxMessage row = captor.getValue();
+        assertEquals(organizationId, row.getOrganizationId());
+        assertEquals(organizationId.toString(), objectMapper.readTree(row.getPayload())
+                .get("organization_id").asText());
     }
 
     @Test

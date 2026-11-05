@@ -1,6 +1,6 @@
 # 09 — Despliegue, empaquetado y entornos
 
-> Estado al 23/10/2026 (`develop`). Un solo microservicio, un solo artefacto y tres formas de
+> Estado al 02/11/2026 (`develop`, `cc5c1dfb`). Un solo microservicio, un solo artefacto y tres formas de
 > correrlo: IDE con perfil `dev`, `.compose` (infra local) y `.tpi/platform` (red de la
 > plataforma).
 
@@ -123,7 +123,7 @@ tienen default en el código.
 | `APP_INSTANCE_ID` | `backoffice-service:<port>` | `eureka.instance.instance-id` |
 | `GATEWAY_URL` | `http://localhost:8080` | Base del Gateway para llamadas salientes |
 | `GATEWAY_SHARED_SECRET` | vacío | Activa el chequeo de origen del Gateway |
-| `DB_POOL_MAX_SIZE` | `30` | Pool de Hikari |
+| `DB_POOL_MAX_SIZE` | `32` | Pool de Hikari |
 | `SCHEDULING_POOL_SIZE` | `5` | Hilos de tareas programadas |
 | `ACCESS_LOG_ENABLED` | `true` (prod) | Access log de Tomcat |
 
@@ -131,18 +131,41 @@ tienen default en el código.
 
 | Variable | Default | Efecto |
 |---|---|---|
-| `INGESTION_T08_ENABLED` | `false` | `accounting.events` |
-| `INGESTION_T07_ENABLED` | `false` | `llm.events` |
-| `INGESTION_T10_ENABLED` | `false` | `roadmap.events` |
-| `INGESTION_T05_ENABLED` | `false` | Eventos de T05 por `challenges.events` |
-| `INGESTION_T05_EVENT_TYPES` | vacío | Lista blanca de T05 |
-| `INGESTION_T02_SURVEY_ENABLED` | `false` | `SURVEY_SUBMITTED` de T02 |
+| `INGESTION_T08_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `accounting.events` |
+| `INGESTION_T07_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `llm.events` |
+| `INGESTION_T10_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `roadmap.events` (contrato `roadmap-events-v1` de tpi-roadmap#360) |
+| `INGESTION_T05_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Eventos de T05 por `challenges.events` (tpi-practical-challenge#337) |
+| `INGESTION_T05_EVENT_TYPES` | vacío (en el perfil `prod`: `ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED`) | Lista blanca de T05; `CHALLENGE_GRADE_RECTIFIED` queda afuera |
+| `INGESTION_T02_COHORT_ARCHIVED_ENABLED` | `false` (`true` en el perfil `prod`) | Conteos de estado académico final de `COURSE_COHORT_ARCHIVED` de T02 (tpi-course#289); sin ella, las tasas de promoción y de abandono del constructor salen vacías. Apagada, el evento se ignora sin registrarlo ni contarlo, así que prenderla **antes** de que Cursos despliegue el campo evita perder cohortes archivadas |
+| `INGESTION_T02_SURVEY_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02 en `courses.events`; sin ella, las cuatro métricas de encuesta del constructor de reportes salen vacías. Apagada, esos eventos se ignoran sin registrarlos ni contarlos (ver «Reingestar») |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
+| `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
 | `REPORTING_PROJECTION_T02_ROSTER_ENABLED` | `false` | Padrón de T02 en vez de derivarlo de T03 |
 | `REPORTING_PROJECTION_FIXED_DELAY_MS` | `60000` | Frecuencia de proyección |
 | `REPORTING_RISK_REFRESH_MS` | `3600000` | Refresco periódico de riesgo |
 | `PARAMETERS_CATALOG_CONSUMER_ENABLED` | `false` (aplicación); `true` en `.tpi/platform/docker-compose.yml` | Consumidor de `PARAMETER_CATALOG_DECLARED`; con la plataforma los topics ya están provisionados, fuera de ella habilitar explícitamente desde el entorno |
 | `PARAMETERS_CATALOG_TOPICS` | Lista de topics de dominio | Topics en los que se reciben declaraciones de catálogo; se puede acotar por entorno |
+
+**Desde dónde consume la ingesta:** los listeners de `reporting` no fijan `auto.offset.reset`, así que rige el default de Kafka (`latest`). Un consumer group que nunca leyó un topic arranca en el final de la partición y no consume el backlog: solo entran los eventos publicados después de la suscripción. Un grupo que ya tenía offset confirmado en ese topic retoma desde ahí. El estado previo no se pierde: las vidas se siembran por REST (`REPORTING_T08_LIVES_ENABLED`) y cada evento posterior pisa esa fila con el saldo que manda T08; los demás paneles muestran lo que llega desde que la fuente está prendida.
+
+**Reingestar** eventos que llegaron con la fuente apagada (hoy, los de encuesta de T02). Un evento que se ignora por la bandera no queda en `processed_event` ni en `ingested_event` ni suma al monitor, así que su reenvío con la fuente prendida se acepta. Los que llegaron **antes** de ese comportamiento sí quedaron registrados y su reenvío se descartaría como duplicado. Para recuperarlos:
+
+1. Desplegar la versión que ignora el evento sin registrarlo y tener la fuente prendida.
+2. Ver si hay eventos viejos: `SELECT count(*) FROM reporting.ingested_event WHERE event_type = 'SURVEY_SUMMARY_CLOSED';`. Si da 0, ir al paso 4.
+3. Borrar **una sola vez por entorno** sus filas de deduplicación, en una transacción y comprobando el conteo:
+   ```sql
+   BEGIN;
+   SELECT count(*) FROM reporting.processed_event
+    WHERE consumer = 'courses-lifecycle-consumer' AND event_type = 'SURVEY_SUMMARY_CLOSED';
+   DELETE FROM reporting.processed_event
+    WHERE consumer = 'courses-lifecycle-consumer' AND event_type = 'SURVEY_SUMMARY_CLOSED';
+   -- El DELETE tiene que informar el mismo número que el SELECT; si no, ROLLBACK.
+   COMMIT;
+   ```
+   Solo toca el registro de deduplicación de un consumidor y un tipo de evento. `ingested_event` es de solo agregado y no se toca: el registrador no vuelve a guardar un evento que ya tiene. Es un hard delete, que `AGENTS.md` prohíbe en producción: probarlo antes en un entorno que no sea producción, exportar las filas antes de borrarlas y pedir el OK del equipo.
+4. Reenviar los eventos: que T02 republique el resumen de cada cohorte cerrada (`POST /course-cohorts/{id}/survey/resend-summary`, ADMIN con `course.surveys.write`; hasta tpi-course#292 el `event_id` era fijo por cohorte y el reenvío chocaba con la unicidad de su outbox; con ese cambio cada envío lleva uno nuevo, así que ya no hace falta el borrado del paso 3 para reenviar, y la ingesta ignora el reenvío de una encuesta que ya está cerrada) o, para recuperar un tramo del tópico, reiniciar los offsets del consumer group (`ingestion.consumer.group-id`) sobre `courses.events`. Lo ya procesado se descarta como duplicado; lo demás entra.
+
+Para las métricas del constructor alcanza con el resumen cerrado de cada cohorte: trae los conteos finales. Las respuestas sueltas (`SURVEY_SUBMITTED`) perdidas solo se recuperan con el reinicio de offsets, y esas métricas no las necesitan.
 
 ### Acceso a reportes e integraciones
 
@@ -151,12 +174,21 @@ tienen default en el código.
 | `REPORTING_RLS_ENABLED` | `true` | Aplica RLS por curso en cada transacción de reportes |
 | `REPORTING_RLS_ROLE` | `backoffice_rls` | Rol usado por la RLS |
 | `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Pertenencia docente contra T02 (exige secreto de servicio) |
+| `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra REST de vidas; independiente de `INGESTION_T08_ENABLED` |
+| `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Máximo de alumnos consultados a T08 por ejecución |
+| `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Reconsulta de siembras o alumnos rechazados |
+| `REPORTING_T08_LIVES_NO_ACCOUNT_RETRY_AFTER` | `10m` | Reconsulta de alumnos sin cuenta |
+| `REPORTING_T08_LIVES_FAILURE_BACKOFF` | `5m` | Pausa del curso ante falla de T08 |
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
 | `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |
-| `GIT_APP_SLUG`, `GIT_FRONTEND_RETURN_URL` | vacío | GitHub App de la integración global |
+| `GIT_APP_SLUG`, `GIT_FRONTEND_RETURN_URL` | vacío | GitHub App de la integración; `GIT_FRONTEND_RETURN_URL` es un origen desnudo (esquema, host y puerto opcional), nunca una ruta |
 | `GIT_COURSE_CALLBACK_URL` | vacío | Callback de Cursos al que se reenvía (`302`) un `state` que no es de Backoffice. Vacío conserva el comportamiento previo; sin scopes nuevos, es un redirect del navegador |
+| `AUTHZ_MODE` | `off` | Permisos de persona del `authz-starter`: `off` decide el rol legacy, `shadow` calcula permisos y loguea las diferencias (`authz.shadow.diff`), `on` decide por permisos. Se sube `off` → `shadow` → `on` |
+| `USERS_AUTHZ_BASE_URL` | vacío | Ruta del Gateway hacia Users para `users.authz.read`; la inyecta el compose y se deja vacía con el modo `off` |
+| `AUTHZ_CACHE_TTL` / `AUTHZ_CACHE_STALE_GRACE` | `PT60S` / `PT5M` | Vigencia y gracia de la caché de permisos |
+| `AUTHZ_KAFKA_ENABLED` | `false` | Invalidación de la caché por `users.events`; queda apagada hasta aprovisionar el group id único por réplica |
 
 > **Cuidado con las variables vacías.** Para Spring, una variable **presente pero vacía** no es
 > "ausente": tapa el fallback `${APP_CLIENT_SECRET:}`. Por eso `SERVICE_CLIENT_SECRET` se declara
@@ -165,8 +197,9 @@ tienen default en el código.
 ## Flyway
 
 - `spring.flyway.schemas=administration,reporting`, `default-schema=administration`.
-- `locations=classpath:db/migration`, migraciones `V1..V48` con huecos (no hay V-sin-uso
-  renumeradas; ver `04-modelo-datos.md`).
+- `locations=classpath:db/migration`, 63 migraciones hasta `V170` en `develop` (`cc5c1dfb`): hay
+  huecos `V9..V13`, `V16`, `V49`, `V152`, `V158..V161`, `V163` y `V165`, y un salto de `V56` a
+  `V150`. Ver `04-modelo-datos.md`.
 - La historia de migraciones debe ser **la misma en todos los entornos**. Por eso `prod` prohíbe
   `out-of-order`: una migración con versión menor a la última aplicada **falla el arranque** en
   vez de colarse.
@@ -232,7 +265,14 @@ backoffice-service:
   - llm.golden-set.manage
   - llm.institutional-calibration.manage
   - course.teaching-membership.read
+  - accounting.account.read
 ```
+
+La siembra de vidas consulta por Gateway `/api/accounting/courses/{courseId}/accounts/{studentId}/lives-availability`,
+audiencia `accounting-service`, scope `accounting.account.read`, timeouts de conexión/lectura de
+1000/1500 ms y un intento por defecto (`T08_*` en `application.properties`). Verificar grant y
+conectividad en el entorno antes de activar el flag: que el scope figure en `needs` no prueba
+que ya esté concedido.
 
 ## Build y calidad
 
@@ -275,9 +315,10 @@ Reglas de nombre de rama:
   refresco de riesgo, limpieza de exports, evaluador de alertas).
 - **Shutdown ordenado**: `spring.task.scheduling.shutdown.await-termination=true` con 30 s; el
   contenedor debe dar más margen (`stop_grace_period: 40s`).
-- **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + listeners
-  + 10` (hoy 5 + 8 + 5 + 10 = 28, con `DB_POOL_MAX_SIZE=30`). Al agregar una tarea o un
-  consumidor hay que subirlo.
+- **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + siembra
+  de vidas + listeners + 10` (5 + 8 + 2 + 7 + 10 = 32, con `DB_POOL_MAX_SIZE=32`). El pool
+  de siembra tiene 2 hilos y cola de 20 trabajos; al agregar consumidores o workers hay que
+  revisar el presupuesto.
 - **Vault**: `spring.config.import=optional:file:/run/secrets/app.env[.properties]` permite correr
   sin Vault en local y tomar los secretos renderizados por el Agent en la plataforma.
 
@@ -289,7 +330,94 @@ Reglas de nombre de rama:
 
 ## Limitaciones conocidas
 
-- Una sola instancia del publisher del outbox: el orden se garantiza con una instancia activa.
-  Con réplicas haría falta reservar filas (`FOR UPDATE SKIP LOCKED`) o un lock distribuido.
+- Con réplicas, cada tarea programada (publisher del outbox, proyección del modelo de lectura,
+  evaluador de alertas y limpieza de exportaciones) corre en una sola réplica a la vez: toma una fila
+  de `administration.shedlock` (V169, ShedLock). `app.scheduling.lock.enabled=false` apaga el lock
+  (solo para pruebas).
+- El lock no se renueva: vence a los `lockAtMostFor` aunque la réplica siga trabajando. Por eso el
+  publisher del outbox (lease de 5 min) solo empieza una fila si, en su peor caso (envío al topic y a
+  la DLT, `2 × (outbox.publisher.send-block-ms + outbox.publisher.send-timeout-ms)`), termina antes de
+  que venza, con 30 s de margen; el resto del lote queda `PENDING` para el ciclo siguiente, en orden.
+  `send-block-ms` es lo que `send()` puede esperar metadata antes de devolver el future (es el
+  `max.block.ms` del productor, que se fija con ese mismo valor); sin él, con el broker caído, una fila
+  podía tardar más que el lease. Si los dos valores no dejan lugar ni para una fila, el servicio no
+  arranca. Un lease más largo admite lotes más grandes, pero demora que otra
+  réplica tome el publisher cuando la primera se cae.
+- La proyección del modelo de lectura y el refresco periódico de riesgo comparten el lock
+  `readModelProjection`: nunca corren a la vez, ni en réplicas distintas. Antes de refrescar, el
+  refresco se pone al día contra los checkpoints de la base (no contra la memoria de su réplica) y se
+  saltea si quedan eventos por proyectar. Si una tarea encuentra el lock tomado (porque la otra está
+  corriendo), ShedLock la saltea sin ejecutarla y solo lo registra en DEBUG
+  (`net.javacrumbs.shedlock.core.DefaultLockingTaskExecutor`): el refresco de riesgo, que es horario,
+  puede quedar sin correr una hora cuando coincide con una proyección larga. No se pierde nada, porque
+  el refresco siguiente recalcula todos los cursos; para diagnosticarlo se sube ese logger a DEBUG.
+- Si un listener de Kafka lanza una excepción (por ejemplo, la base cae un momento), el mensaje se
+  reentrega 3 veces con 2 s de pausa (4 entregas en total, `contratos-kafka` §8;
+  `ingestion.listener.retry.max-retries` e `interval-ms`). Después va a `<topic>.DLT` y queda una
+  fila `PROCESSING_ERROR` con `dead_lettered = true` en `reporting.ingestion_failure`. El header
+  `x-dlt-reason` y los logs solo llevan la clase de la causa, la ruta de campos JSON y el SQLState,
+  nunca el mensaje crudo (puede citar la fila o un valor del evento). Si la DLT falla, el mensaje se
+  vuelve a entregar y no se registra como recuperado. Las fuentes que solo guardan algunos tipos de
+  un topic compartido (T07 en `llm.events` y T05 en `challenges.events`) no se copian a la DLT, igual
+  que sus registros ilegibles (`contratos-kafka` §8.1): el registro queda en `ingestion_failure` con
+  `dead_lettered = false` y en el log, nunca el sobre crudo. Reintentar es seguro: los consumidores
+  deduplican por `event_id`. Reprocesar lo que quedó en la DLT es manual.
 - El compose local corre el perfil `prod` con Flyway permisivo; no es un compose de producción.
 - Los secretos de `.compose/.env` son de desarrollo.
+
+## Despliegue de los cambios del 24–27/10
+
+- Aplicar V51..V56 junto con el código que las usa. V56 reconstruye el índice de alertas
+  activas para excluir filas eliminadas; requiere considerar el lock según el volumen.
+  Volver a código sin la restricción de borrado vuelve a mostrar esas filas.
+- El catálogo viene encendido en la plantilla `.tpi/platform` (#285), pero el default de la
+  aplicación sigue apagado. Comprobar valor efectivo, topics, offsets y DLT en cada entorno.
+- Para el callback compartido de la GitHub App, configurar `GIT_COURSE_CALLBACK_URL` con el
+  callback público de Cursos. La instalación propia se verifica por Prácticos; confirmar el
+  grant `practical-challenge.github.installation.verify` en plataforma.
+- `release/2.1.0` (#289) se integró en `main` el 29/10. Este relevamiento de `develop` no
+  acredita publicación de imagen ni despliegue de la versión.
+
+## Despliegue de los cambios del 28–31/10 (organizaciones)
+
+- **Orden de migraciones.** `V150` agrega `organization_id NOT NULL` sin backfill a nueve tablas
+  de reporting: una base con datos de reporting no migra sin un mapping de organización aprobado y
+  un procedimiento de backfill. No se edita la migración histórica ni se inventan organizaciones.
+  `V154` hace lo mismo con `manual_alert`. El smoke de la #305 cubre solo reporting vacío; ver
+  [alcance y verificación](../../Revision/port-release-2.1.0-to-develop.md).
+- **`V157` archiva la integración Git previa** en tablas `*_legacy` sin atribuirle un tenant. Una
+  organización nace sin integración: un operador puede migrar una instalación aprobada
+  explícitamente con el runbook, porque Flyway nunca atribuye filas legacy a una organización. El
+  primer registro de un `installation_id` gana.
+- **Rol de base.** `V153` otorga a `backoffice_rls` `SELECT` sobre
+  `organization_parameter_history`. Con un rol propio (`reporting.access.rls-role`) hay que aplicar
+  el grant a mano o el export `PARAMETERS_AUDIT` queda `FAILED`.
+- **Permisos.** Subir `AUTHZ_MODE` de a un paso y revisar `authz.shadow.diff` antes de pasar a
+  `on`. El grant efectivo de los permisos `backoffice.*` en Identity se comprueba en el entorno; el
+  código no lo acredita.
+
+## Despliegue de los cambios del 31/10–02/11
+
+- **Migraciones nuevas: `V162`, `V164` y `V166`..`V170`.** `prod` no admite `out-of-order`, así que
+  se aplican en orden y junto con el código que las usa.
+- **`V164` agrega `notice_dispatch.organization_id NOT NULL`, sin default ni backfill** (#301): una
+  base que ya tenga avisos manuales debe recrearse, como dice la propia migración.
+- **`V166` deja el valor global de PAR-26 en `[]`** (si tenía otro valor, con una versión nueva y su
+  historial) y crea las definiciones de parámetros por organización; `V167` clasifica el alcance de
+  cada parámetro (#311).
+- **`V169` crea `administration.shedlock`** (#302). `V168` crea `reporting.alert_breach`, con RLS, para
+  la duración sostenida de las alertas (#303).
+- **Ingesta encendida en `prod`.** El perfil `prod` enciende T07, T08, T10, T05 (con los tipos
+  acordados) y las encuestas de T02 aunque el despliegue no pase la variable; se apagan con
+  `INGESTION_T07_ENABLED=false` y sus equivalentes (tabla de variables más arriba). `V170` deja el
+  contrato de T02 en `AGREED`: las cuatro métricas de encuesta del constructor existen, pero
+  necesitan `INGESTION_T02_SURVEY_ENABLED` para tener datos. `V172` suma los conteos de estado académico final de
+  las cohortes archivadas (`COURSE_COHORT_ARCHIVED`): las tasas de promoción y de abandono necesitan
+  `INGESTION_T02_COHORT_ARCHIVED_ENABLED` y que Cursos despliegue tpi-course#292; solo hay dato de las cohortes
+  archivadas después de ese despliegue.
+- **Sin evidencia de despliegue.** Nada de esto acredita que las migraciones estén aplicadas ni que
+  las variables tengan ese valor en un entorno: se comprueba en el historial Flyway y en la
+  configuración efectiva de cada uno.
+- **Pendiente en `develop`.** Al 02/11 solo queda abierta la #323 (límites del período SYS-05), que
+  no agrega migraciones. La próxima versión libre es `V171`; si otra PR la reserva, recalcular
+  después de cada merge.

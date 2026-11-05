@@ -289,11 +289,29 @@ public class GatewayAuthenticationFilterTest {
     }
 
     /**
-     * The scope of the global Git integration (issue #199) is also a bare platform scope.
+     * The scope of the organization Git integration is also a bare platform scope.
      */
     @Test
-    @DisplayName("The Git global repository scope is granted as a bare authority")
-    public void doFilter_withGitGlobalRepositoryScope_grantsBareAuthority() throws Exception {
+    @DisplayName("The Git organization repository scope is granted as a bare authority")
+    public void doFilter_withGitOrganizationRepositoryScope_grantsBareAuthority() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "tpi-practical-challenge");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES,
+                "MS,backoffice.git.organization-repository.read");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "The edge must authenticate the microservice");
+        assertEquals(Set.of("ROLE_MS", "backoffice.git.organization-repository.read"), authorities(authentication));
+    }
+
+    @Test
+    @DisplayName("The removed global repository scope is not granted as an authority")
+    public void doFilter_withOldGlobalRepositoryScope_doesNotGrantIt() throws Exception {
         // GIVEN
         request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
         request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "tpi-practical-challenge");
@@ -306,7 +324,7 @@ public class GatewayAuthenticationFilterTest {
         // THEN
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         assertNotNull(authentication, "The edge must authenticate the microservice");
-        assertEquals(Set.of("ROLE_MS", "backoffice.git.global-repository.read"), authorities(authentication));
+        assertEquals(Set.of("ROLE_MS"), authorities(authentication));
     }
 
     /**

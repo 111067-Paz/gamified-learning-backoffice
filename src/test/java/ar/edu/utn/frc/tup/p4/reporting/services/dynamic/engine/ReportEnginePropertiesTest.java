@@ -8,11 +8,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.core.NestedExceptionUtils;
 
 import java.time.ZoneId;
 import java.util.Arrays;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -26,7 +27,7 @@ class ReportEnginePropertiesTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(Config.class);
 
-    @Configuration(proxyBeanMethods = false)
+    @TestConfiguration(proxyBeanMethods = false)
     @EnableConfigurationProperties(ReportEngineProperties.class)
     static class Config {
     }
@@ -49,6 +50,25 @@ class ReportEnginePropertiesTest {
             assertEquals(30, properties.getDefaultPeriodDays());
             assertEquals(ZoneId.of("America/Argentina/Cordoba"), properties.getZoneId());
             assertEquals(20_000, properties.getMaxFacts());
+            assertEquals(Set.of("PROMOTED"), properties.getPromotedStatuses());
+            assertEquals(Set.of("DROPPED_OUT"), properties.getDropoutStatuses());
+        });
+    }
+
+    @Test
+    @DisplayName("bind - the codes that count as a promotion or a dropout are configurable")
+    void bind_statusCodes_overridesDefaults() {
+        // GIVEN
+        String[] custom = pairs("promoted-statuses=PROMOTED,REGULAR; dropout-statuses=DROPPED_OUT,NOT_REGULAR");
+
+        // WHEN
+        runner.withPropertyValues(custom).run(context -> {
+            ReportEngineProperties properties = context.getBean(ReportEngineProperties.class);
+
+            // THEN
+            assertNull(context.getStartupFailure());
+            assertEquals(Set.of("PROMOTED", "REGULAR"), properties.getPromotedStatuses());
+            assertEquals(Set.of("DROPPED_OUT", "NOT_REGULAR"), properties.getDropoutStatuses());
         });
     }
 
@@ -84,7 +104,10 @@ class ReportEnginePropertiesTest {
         "min-period-days=8; default-period-days=7", // the shortest period is longer than the default one
         "min-period-days=31",                       // longer than the default 30 days
         "min-period-days=200",                      // longer than the default and the maximum
-        "max-facts=0"
+        "max-facts=0",
+        "promoted-statuses=",                                    // a promotion rate that counts nothing
+        "dropout-statuses=",
+        "promoted-statuses=PROMOTED,REGULAR; dropout-statuses=REGULAR" // one code cannot be both
     })
     @DisplayName("bind - a configuration that could never serve a report stops the startup")
     void bind_invalidConfiguration_failsAtStartup(String properties) {

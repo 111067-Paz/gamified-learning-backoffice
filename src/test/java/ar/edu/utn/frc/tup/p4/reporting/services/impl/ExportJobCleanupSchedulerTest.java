@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -32,11 +33,14 @@ class ExportJobCleanupSchedulerTest {
     @Mock
     private ExportJobRepository exportJobRepository;
 
+    @Mock
+    private TenantContext tenantContext;
+
     private ExportJobCleanupScheduler scheduler;
 
     @BeforeEach
     void setUp() {
-        scheduler = new ExportJobCleanupScheduler(exportJobRepository);
+        scheduler = new ExportJobCleanupScheduler(exportJobRepository, tenantContext);
     }
 
     @Test
@@ -51,6 +55,7 @@ class ExportJobCleanupSchedulerTest {
 
         // THEN
         verify(exportJobRepository).purgeAllExpiredJobs(eq(ExportStatus.COMPLETED), any(OffsetDateTime.class));
+        verify(tenantContext).applySystemScope();
     }
 
     @Test

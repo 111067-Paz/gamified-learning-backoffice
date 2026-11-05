@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository
 import ar.edu.utn.frc.tup.p4.configs.OutboxPublisherProperties;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,9 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -28,10 +32,12 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -71,11 +77,18 @@ class OutboxPublisherServiceImplTest {
     @Captor
     private ArgumentCaptor<ProducerRecord<String, String>> recordCaptor;
 
+    private OutboxPublisherProperties properties;
+
     private OutboxPublisherServiceImpl outboxPublisherService;
+
+    @AfterEach
+    void clearInterrupt() {
+        Thread.interrupted();
+    }
 
     @BeforeEach
     void setUp() {
-        OutboxPublisherProperties properties = new OutboxPublisherProperties();
+        properties = new OutboxPublisherProperties();
         properties.setTopic(TOPIC);
         properties.setBatchSize(BATCH_SIZE);
         properties.setSendTimeoutMs(SEND_TIMEOUT_MS);
@@ -84,7 +97,7 @@ class OutboxPublisherServiceImplTest {
         properties.setBackoffMaxMs(BACKOFF_MAX_MS);
         properties.setDltTopic(DLT_TOPIC);
         outboxPublisherService =
-                new OutboxPublisherServiceImpl(outboxMessageRepository, kafkaTemplate, properties);
+                new OutboxPublisherServiceImpl(outboxMessageRepository, kafkaTemplate, properties, Clock.systemUTC());
     }
 
     private OutboxMessage pendingMessage(String paramKey) {
@@ -274,8 +287,10 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(new CompletableFuture<>());
-        Thread.currentThread().interrupt();
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenAnswer(inv -> {
+            Thread.currentThread().interrupt();
+            return new CompletableFuture<>();
+        });
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
@@ -525,8 +540,10 @@ class OutboxPublisherServiceImplTest {
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
         when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
-        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(new CompletableFuture<>());
-        Thread.currentThread().interrupt();
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenAnswer(inv -> {
+            Thread.currentThread().interrupt();
+            return new CompletableFuture<>();
+        });
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
@@ -535,5 +552,116 @@ class OutboxPublisherServiceImplTest {
         assertThat(Thread.interrupted()).isTrue();
         assertThat(message.getStatus()).isEqualTo(OutboxStatus.PENDING);
         verify(outboxMessageRepository, never()).save(any(OutboxMessage.class));
+    }
+
+    @Test
+    @DisplayName("A slow batch stops starting rows once the next one could end after the lock expires")
+    void publishPendingMessages_slowBatch_stopsBeforeTheLeaseCanExpire() {
+        // GIVEN: the second row would start 251 s into a 300 s lease, whose last start is 250 s
+        Instant start = Instant.parse("2026-10-31T12:00:00Z");
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(start, start, start.plusSeconds(251));
+        OutboxPublisherServiceImpl slowPublisher =
+                new OutboxPublisherServiceImpl(outboxMessageRepository, kafkaTemplate, properties, clock);
+        OutboxMessage first = pendingMessage(PARAM_KEY);
+        OutboxMessage second = pendingMessage(OTHER_PARAM_KEY);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(first, second));
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(acknowledged());
+
+        // WHEN
+        slowPublisher.publishPendingMessages();
+
+        // THEN: the second row is left PENDING for the next cycle, untouched
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(second.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        verify(kafkaTemplate, never()).send(recordFor(TOPIC, OTHER_PARAM_KEY));
+        verify(outboxMessageRepository, never()).save(second);
+    }
+
+    @Test
+    @DisplayName("A send() that can block before returning the future moves the last start of a row earlier")
+    void publishPendingMessages_sendCanBlock_stopsStartingRowsEarlier() {
+        // GIVEN: send() may wait 60 s for metadata, so a row takes up to 2 x (60 + 10) = 140 s and
+        // the last start is 300 - 30 - 140 = 130 s into the lease; the second row would start at 131 s
+        properties.setSendBlockMs(60_000L);
+        Instant start = Instant.parse("2026-10-31T12:00:00Z");
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(start, start, start.plusSeconds(131));
+        OutboxPublisherServiceImpl publisher =
+                new OutboxPublisherServiceImpl(outboxMessageRepository, kafkaTemplate, properties, clock);
+        OutboxMessage first = pendingMessage(PARAM_KEY);
+        OutboxMessage second = pendingMessage(OTHER_PARAM_KEY);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(first, second));
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(acknowledged());
+
+        // WHEN
+        publisher.publishPendingMessages();
+
+        // THEN: with the 10 s of the timeout alone it would have started (131 s < 250 s)
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(second.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        verify(kafkaTemplate, never()).send(recordFor(TOPIC, OTHER_PARAM_KEY));
+    }
+
+    @Test
+    @DisplayName("A send block that leaves no room for one row in the lease stops the service from starting")
+    void checkLeaseFitsOneRow_blockTooLong_throws() {
+        // GIVEN: two sends of 60 s + 90 s plus the 30 s margin reach the 300 s lease
+        properties.setSendBlockMs(60_000L);
+        properties.setSendTimeoutMs(90_000L);
+
+        // WHEN / THEN
+        assertThatThrownBy(outboxPublisherService::checkLeaseFitsOneRow)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("send-timeout-ms=90000")
+                .hasMessageContaining("send-block-ms=60000");
+    }
+
+    @Test
+    @DisplayName("With the configured timeout, a row started at the last moment ends inside the lease, DLT included")
+    void lease_configuredTimeout_coversTheWorstCaseOfTheLastRow() {
+        // GIVEN
+        Duration lease = Duration.parse(OutboxPublisherServiceImpl.LOCK_AT_MOST_FOR);
+        Duration worstRow = Duration.ofMillis(SEND_TIMEOUT_MS).multipliedBy(2);
+        Duration lastStart = lease.minus(OutboxPublisherServiceImpl.LEASE_MARGIN).minus(worstRow);
+
+        // WHEN / THEN
+        assertThat(lastStart.plus(worstRow)).isLessThan(lease);
+        assertThatCode(outboxPublisherService::checkLeaseFitsOneRow).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("A send timeout that leaves no room for one row in the lease stops the service from starting")
+    void checkLeaseFitsOneRow_timeoutTooLong_throws() {
+        // GIVEN: two sends of 140 s plus the 30 s margin exceed the 300 s lease
+        properties.setSendTimeoutMs(140_000L);
+
+        // WHEN / THEN
+        assertThatThrownBy(outboxPublisherService::checkLeaseFitsOneRow)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("outbox.publisher.send-timeout-ms=140000");
+    }
+
+    @Test
+    @DisplayName("An interrupted thread stops batch processing immediately without attempting remaining messages")
+    void publishPendingMessages_interruptedThread_abortsBatchImmediately() {
+        // GIVEN
+        OutboxMessage message1 = pendingMessage("KEY-1");
+        OutboxMessage message2 = pendingMessage("KEY-2");
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message1, message2));
+        Thread.currentThread().interrupt();
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        assertThat(Thread.interrupted()).isTrue();
+        verifyNoInteractions(kafkaTemplate);
     }
 }

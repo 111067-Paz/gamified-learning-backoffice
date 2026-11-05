@@ -21,17 +21,15 @@ public final class MetricRules {
     /** Source theme of the challenge activity and of the risk read model. */
     private static final String CHALLENGES_TEAM = "T03";
 
-    /** Source theme of the course surveys. */
+    /** Source theme of the surveys and the final status of cohorts. */
     private static final String COURSES_TEAM = "T02";
-
-    /** Source theme of promotion and dropout. */
-    private static final String ROADMAP_TEAM = "T10";
 
     /** Source theme of the late submissions. */
     private static final String ASSIGNMENTS_TEAM = "T05";
 
     /** Families the engine has a strategy for; the rest never runs. */
-    private static final Set<Family> FAMILIES_WITH_STRATEGY = Collections.unmodifiableSet(EnumSet.of(Family.ACTIVITY));
+    private static final Set<Family> FAMILIES_WITH_STRATEGY =
+            Collections.unmodifiableSet(EnumSet.of(Family.ACTIVITY, Family.SURVEY, Family.ACADEMIC_OUTCOME));
 
     /** Rule of every metric of the allow-list. */
     private static final Map<ReportMetric, Rule> RULES = buildRules();
@@ -50,8 +48,8 @@ public final class MetricRules {
         /** Course surveys of T02, aggregated only. */
         SURVEY,
 
-        /** Promotion and dropout, owned by the roadmap of T10. */
-        ROADMAP,
+        /** Promotion and dropout, from the final status of the cohorts. */
+        ACADEMIC_OUTCOME,
 
         /** Submissions of practical assignments, owned by T05. */
         ASSIGNMENTS
@@ -102,8 +100,10 @@ public final class MetricRules {
                 ReportDimension.RISK_LEVEL, ReportDimension.COURSE);
 
         Rule challengeActivity = new Rule(Family.ACTIVITY, CHALLENGES_TEAM, every, none, true);
-        Rule survey = new Rule(Family.SURVEY, COURSES_TEAM, onlyCourse, none, false);
-        Rule roadmap = new Rule(Family.ROADMAP, ROADMAP_TEAM, onlyCourse, none, false);
+        // T02 delivers the closed survey summary of each cohort (SURVEY_SUMMARY_CLOSED).
+        Rule survey = new Rule(Family.SURVEY, COURSES_TEAM, onlyCourse, none, true);
+        // T02 sends the final status counts of a cohort when it is archived.
+        Rule outcome = new Rule(Family.ACADEMIC_OUTCOME, COURSES_TEAM, onlyCourse, none, true);
 
         Map<ReportMetric, Rule> rules = new EnumMap<>(ReportMetric.class);
         rules.put(ReportMetric.ACTIVE_STUDENTS, challengeActivity);
@@ -121,8 +121,8 @@ public final class MetricRules {
         rules.put(ReportMetric.CSAT_DETRACTOR_PCT, survey);
         rules.put(ReportMetric.SURVEY_RESPONSES, survey);
         rules.put(ReportMetric.SURVEY_ABSTENTIONS, survey);
-        rules.put(ReportMetric.PROMOTION_RATE, roadmap);
-        rules.put(ReportMetric.DROPOUT_RATE, roadmap);
+        rules.put(ReportMetric.PROMOTION_RATE, outcome);
+        rules.put(ReportMetric.DROPOUT_RATE, outcome);
         rules.put(ReportMetric.LATE_SUBMISSIONS,
                 new Rule(Family.ASSIGNMENTS, ASSIGNMENTS_TEAM, weekAndCourse, none, false));
         return Collections.unmodifiableMap(rules);

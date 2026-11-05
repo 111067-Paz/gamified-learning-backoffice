@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -43,6 +45,7 @@ import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -58,7 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportAuditFiltersIntegrationTest {
 
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
-    private static final String ADMIN = "usr-admin-11866";
+    private static final String ADMIN = "e5daed7a-1154-54e0-a26e-43b5a5bd94c6";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
     private static final String AUDIT_HEADER = "Clave,Versión,Valor,Motivo,Modificado por,Fecha";
 
@@ -112,7 +115,7 @@ class ReportExportAuditFiltersIntegrationTest {
 
     private void clean() {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
-        jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE reason LIKE ?",
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
                 HISTORY_MARKER + "%");
     }
 
@@ -146,29 +149,23 @@ class ReportExportAuditFiltersIntegrationTest {
     }
 
     @Test
-    @DisplayName("Only definition creations, with none written by the author, gives a file with the headers only")
-    void auditExport_onlyCreationsOfTheAuthor_hasNoRows() throws Exception {
+    @DisplayName("Only definition creations, with none written by the author, is refused for lack of data")
+    void auditExport_onlyCreationsOfTheAuthor_isRefusedWithNoData() throws Exception {
         // GIVEN the author changed parameters but created no definition
         String filters = "{\"actor_id\":\"" + author + "\",\"event_type\":[\"PARAMETER_DEFINITION_CREATED\"]}";
 
-        // WHEN only the creations are exported
-        List<String> lines = linesOf(exportAndDownload(filters, "CSV"));
-
-        // THEN the file has the headers and no row
-        assertThat(lines).containsExactly(AUDIT_HEADER);
+        // WHEN only the creations are exported, in every format / THEN none is accepted and no job exists
+        assertRefusedForEveryFormat(filters);
     }
 
     @Test
-    @DisplayName("Event types the history does not hold, alone, give a file with the headers only")
-    void auditExport_onlyForeignEventTypes_hasNoRows() throws Exception {
+    @DisplayName("Event types the history does not hold, alone, are refused for lack of data")
+    void auditExport_onlyForeignEventTypes_isRefusedWithNoData() throws Exception {
         // GIVEN a theme of the screen whose events are not parameter history
         String filters = "{\"actor_id\":\"" + author + "\",\"event_type\":[\"ADMIN_ASSIGNED\",\"ADMIN_REVOKED\"]}";
 
-        // WHEN it is exported, as GET /audit answers an empty page
-        List<String> lines = linesOf(exportAndDownload(filters, "CSV"));
-
-        // THEN the file is empty too
-        assertThat(lines).containsExactly(AUDIT_HEADER);
+        // WHEN it is exported, as GET /audit answers an empty page / THEN no format is accepted and no job exists
+        assertRefusedForEveryFormat(filters);
     }
 
     @Test
@@ -213,7 +210,7 @@ class ReportExportAuditFiltersIntegrationTest {
     @DisplayName("Filters on another report type are refused with 400 and nothing is queued")
     void exportRequest_filtersOnAnotherType_isRefused() throws Exception {
         // GIVEN filters sent with a report they do not belong to
-        String body = "{\"export_type\":\"DYNAMIC_METRICS\",\"filters\":{\"resource\":\"PAR-13\"}}";
+        String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"C-1\",\"filters\":{\"resource\":\"PAR-13\"}}";
 
         // WHEN / THEN
         mockMvc.perform(as(exportRequest(body))).andExpect(status().isBadRequest());
@@ -237,6 +234,18 @@ class ReportExportAuditFiltersIntegrationTest {
     // ------------------------------------------------------------------
 
     /** Requests the audit export as an ADMIN, waits for the worker and downloads the file. */
+    // A report with no rows is refused when it is requested, before any job exists, whatever the format.
+    private void assertRefusedForEveryFormat(String filters) throws Exception {
+        for (String format : List.of("CSV", "PDF", "XLSX")) {
+            String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"" + format + "\",\"filters\":"
+                    + filters + "}";
+            mockMvc.perform(as(exportRequest(body)))
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_NO_DATA"));
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reporting.export_job", Integer.class)).isZero();
+    }
+
     private MockHttpServletResponse exportAndDownload(String filters, String format) throws Exception {
         String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"" + format + "\""
                 + (filters == null ? "" : ",\"filters\":" + filters) + "}";
@@ -257,6 +266,7 @@ class ReportExportAuditFiltersIntegrationTest {
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN");
     }
 
@@ -275,9 +285,9 @@ class ReportExportAuditFiltersIntegrationTest {
     }
 
     private void insertHistory(String key, int version, String reason, String updatedBy, Instant updatedAt) {
-        jdbcTemplate.update("INSERT INTO administration.global_parameter_history "
-                        + "(param_key, value, version, reason, updated_by, updated_at) "
-                        + "VALUES (?, CAST(? AS jsonb), ?, ?, ?, ?)",
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                        + "(organization_id, param_key, value, version, reason, updated_by, updated_at) "
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, CAST(? AS jsonb), ?, ?, ?, ?)",
                 key, "7", version, reason, updatedBy,
                 Timestamp.valueOf(LocalDateTime.ofInstant(updatedAt, ZoneOffset.UTC)));
     }

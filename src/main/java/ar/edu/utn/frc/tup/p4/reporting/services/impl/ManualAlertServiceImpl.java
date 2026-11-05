@@ -67,7 +67,7 @@ public class ManualAlertServiceImpl implements ManualAlertService {
     public ManualAlertResponseDto create(final ManualAlertRequestDto request, final String idempotencyKey) {
         final String key = requireIdempotencyKey(idempotencyKey);
         final String courseId = request.getCourseId().trim();
-        reportScopeResolver.resolve(courseId);
+        final UUID organizationId = reportScopeResolver.resolve(courseId).getOrganizationId();
 
         final String actor = currentActor();
         final List<UUID> chosen = chosenStudents(request);
@@ -78,11 +78,14 @@ public class ManualAlertServiceImpl implements ManualAlertService {
         }
 
         final List<UUID> students = recipientResolver.resolve(request.getRecipients(), chosen, courseId);
-        final ManualAlert alert = newAlert(request, key, courseId, students.size(), actor, requestHash);
+        final ManualAlert alert = newAlert(request, key, organizationId, courseId, students.size(), actor, requestHash);
         if (manualAlertRepository.insertIfAbsent(alert) == 0) {
             // Hidden by the scope: the same author used the key in another course.
             final ManualAlert stored = manualAlertRepository.findByCreatedByAndIdempotencyKey(actor, key)
                     .orElseThrow(() -> new BusinessConflictException(KEY_REUSED_MESSAGE));
+            if (!organizationId.equals(stored.getOrganizationId())) {
+                throw new BusinessConflictException(KEY_REUSED_MESSAGE);
+            }
             return replay(stored, requestHash);
         }
 
@@ -93,7 +96,7 @@ public class ManualAlertServiceImpl implements ManualAlertService {
                     .reason(alert.getMessage())
                     .build();
             manualNoticeService.notify(notice, NOTICE_KEY_PREFIX + alert.getId() + NOTICE_KEY_STUDENT + studentId,
-                    alert.getCreatedBy());
+                    alert.getCreatedBy(), organizationId);
         }
         return toResponse(alert, false);
     }
@@ -105,10 +108,10 @@ public class ManualAlertServiceImpl implements ManualAlertService {
     @Transactional(readOnly = true)
     public List<ManualAlertResponseDto> list(final String courseId) {
         final String course = courseId == null || courseId.isBlank() ? null : courseId.trim();
-        reportScopeResolver.resolve(course);
+        final UUID organizationId = reportScopeResolver.resolve(course).getOrganizationId();
         final List<ManualAlert> alerts = course == null
-                ? manualAlertRepository.findAllByOrderByCreatedAtDesc()
-                : manualAlertRepository.findByCourseIdOrderByCreatedAtDesc(course);
+                ? manualAlertRepository.findAllByOrganizationIdOrderByCreatedAtDesc(organizationId)
+                : manualAlertRepository.findByOrganizationIdAndCourseIdOrderByCreatedAtDesc(organizationId, course);
         return alerts.stream().map(alert -> toResponse(alert, false)).toList();
     }
 
@@ -149,11 +152,12 @@ public class ManualAlertServiceImpl implements ManualAlertService {
                 : request.getStudentIds().stream().filter(Objects::nonNull).distinct().toList();
     }
 
-    private ManualAlert newAlert(final ManualAlertRequestDto request, final String key, final String courseId,
-                                 final int noticesCount, final String actor, final String requestHash) {
+    private ManualAlert newAlert(final ManualAlertRequestDto request, final String key, final UUID organizationId,
+                                 final String courseId, final int noticesCount, final String actor, final String requestHash) {
         final ManualAlert alert = new ManualAlert();
         alert.setId(UUID.randomUUID());
         alert.setIdempotencyKey(key);
+        alert.setOrganizationId(organizationId);
         alert.setCourseId(courseId);
         alert.setTitle(request.getTitle().trim());
         alert.setMessage(request.getMessage().trim());

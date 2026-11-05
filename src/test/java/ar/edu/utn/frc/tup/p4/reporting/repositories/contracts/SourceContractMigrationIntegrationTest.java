@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,7 +56,7 @@ class SourceContractMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V14 seeds the seven source themes with their contract status")
+    @DisplayName("V14 seeds the seven source themes, with the status updated by V170 (T02) and V171 (T04)")
     void migrate_v14_seedsSevenThemesWithTheirStatus() throws SQLException {
         // GIVEN
         String sql = "SELECT source_team || ':' || mechanism || ':' || contract_status "
@@ -73,9 +74,9 @@ class SourceContractMigrationIntegrationTest {
 
         // THEN
         assertEquals(List.of(
-                "T02:KAFKA:REQUEST_READY",
+                "T02:KAFKA:AGREED",
                 "T03:KAFKA:AGREED",
-                "T04:NONE:NO_CONTRACT",
+                "T04:REST:AGREED",
                 "T05:KAFKA:PENDING",
                 "T07:KAFKA:IN_PROGRESS",
                 "T08:KAFKA_REST:AGREED",
@@ -140,6 +141,45 @@ class SourceContractMigrationIntegrationTest {
 
         // WHEN / THEN
         assertRejectedBy("ck_source_contract_none_without_topic", sql);
+    }
+
+    @Test
+    @DisplayName("V171 agrees the REST contract of T04 (v1) without topic or event types")
+    void migrate_v171_agreesTheRestContractOfTheoretical() throws SQLException {
+        // GIVEN
+        String sql = "SELECT mechanism, contract_status, contract_version, topic, event_types "
+                + "FROM reporting.source_contract WHERE source_team = 'T04'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next());
+            assertEquals("REST", resultSet.getString("mechanism"));
+            assertEquals("AGREED", resultSet.getString("contract_status"));
+            assertEquals("v1", resultSet.getString("contract_version"));
+            assertNull(resultSet.getString("topic"));
+            assertNull(resultSet.getString("event_types"));
+        }
+    }
+
+    @Test
+    @DisplayName("V172 adds COURSE_COHORT_ARCHIVED to the event types of T02 and keeps its contract agreed")
+    void migrate_v172_addsTheArchivedCohortEventToCourses() throws SQLException {
+        // GIVEN
+        String sql = "SELECT contract_status, contract_version, event_types "
+                + "FROM reporting.source_contract WHERE source_team = 'T02'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next());
+            assertEquals("AGREED", resultSet.getString("contract_status"));
+            assertEquals("v1", resultSet.getString("contract_version"));
+            assertEquals("ROSTER_UPDATED,SURVEY_SUBMITTED,SURVEY_SUMMARY_CLOSED,COURSE_COHORT_ARCHIVED",
+                    resultSet.getString("event_types"));
+        }
     }
 
     /**

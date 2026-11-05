@@ -13,7 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 // except an unusable LIFE_*: it only goes to the DLT, with its eventId free.
 /**
  * Consumer of {@code accounting.events} (T08), S7 7.5. Off unless
- * {@code ingestion.sources.t08.enabled=true}: the contract is for Sprint 2.
+ * {@code ingestion.sources.t08.enabled=true}, which the prod profile
+ * turns on by default (contract AGREED v1). Stores the raw envelope and,
+ * for the lives events, keeps the balance of each student.
  */
 @Component
 @ConditionalOnProperty(name = "ingestion.sources.t08.enabled", havingValue = "true")

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
@@ -14,9 +16,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,14 +33,17 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Controller managing configurable alert thresholds (HU14, Task #326).
- * Access is strictly restricted to platform administrators (ADMIN).
+ * Manages configurable alert thresholds (HU14, Task #326).
+ * Access is limited to organization administrators.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alert-thresholds", "/api/reports/alert-thresholds"})
 @RequiredArgsConstructor
-@Tag(name = "Alert Thresholds", description = "CRUD management of configurable alert thresholds (HU14, ADMIN only)")
+@Tag(name = "Alert Thresholds", description = "CRUD management of organization-scoped alert thresholds (ADMIN only)")
 public class AlertThresholdController {
+
+    /** Legacy administrator role used by the authorization advisor. */
+    private static final String ADMIN_ROLE = "ADMIN";
 
     /** HTTP 200 status code string. */
     private static final String STATUS_OK = "200";
@@ -76,8 +81,9 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<AlertThresholdResponseDto> createThreshold(
             @Valid @RequestBody final AlertThresholdRequestDto request) {
         final AlertThresholdResponseDto response = alertThresholdService.createThreshold(request);
@@ -99,8 +105,9 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public List<AlertThresholdResponseDto> getThresholds(
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return alertThresholdService.getThresholds(courseId);
@@ -122,8 +129,9 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertThresholdResponseDto getThresholdById(@PathVariable final UUID id) {
         return alertThresholdService.getThresholdById(id);
     }
@@ -136,7 +144,9 @@ public class AlertThresholdController {
      * @return updated threshold response
      */
     @Operation(summary = "Update alert threshold",
-            description = "Updates an alert threshold. Role: ADMIN only.")
+            description = "Updates an alert threshold. An absent duration_minutes keeps the current "
+                    + "duration and an explicit null clears it. An absent enabled keeps the current "
+                    + "state and an explicit boolean value applies it. Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "Threshold successfully updated",
                     content = @Content(schema = @Schema(implementation = AlertThresholdResponseDto.class))),
@@ -147,8 +157,9 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PutMapping("/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertThresholdResponseDto updateThreshold(
             @PathVariable final UUID id,
             @Valid @RequestBody final AlertThresholdRequestDto request) {
@@ -170,8 +181,9 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<Void> deleteThreshold(@PathVariable final UUID id) {
         alertThresholdService.deleteThreshold(id);
         return ResponseEntity.noContent().build();

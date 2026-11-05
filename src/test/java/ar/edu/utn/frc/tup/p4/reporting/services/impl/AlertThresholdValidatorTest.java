@@ -524,4 +524,66 @@ class AlertThresholdValidatorTest {
         assertDoesNotThrow(() -> validator.validateRequest(request15));
         assertDoesNotThrow(() -> validator.validateRequest(request60));
     }
+
+    @Test
+    @DisplayName("validateRequest: percentage indicator exceeding 100 on min throws IllegalArgumentException")
+    void validateRequest_percentageMinExceeds100_throwsException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(new BigDecimal("100.01"))
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, call);
+        assertEquals("Minimum value cannot exceed 100%", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("validateRequest: percentage indicator exceeding 100 on max throws IllegalArgumentException")
+    void validateRequest_percentageMaxExceeds100_throwsException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE)
+                .maxValue(new BigDecimal("150.00"))
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, call);
+        assertEquals("Maximum value cannot exceed 100%", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("validateRequest: percentage indicator exactly 100 succeeds")
+    void validateRequest_percentageAt100_succeeds() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.DROPOUT_RATE)
+                .minValue(BigDecimal.ZERO)
+                .maxValue(new BigDecimal("100.00"))
+                .build();
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> validator.validateRequest(request));
+    }
+
+    @Test
+    @DisplayName("validateRequest: non percentage indicator exceeding 100 succeeds")
+    void validateRequest_inactivityDaysExceeding100_succeeds() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.INACTIVITY_DAYS)
+                .minValue(new BigDecimal("120"))
+                .maxValue(new BigDecimal("365"))
+                .build();
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> validator.validateRequest(request));
+    }
 }
