@@ -208,6 +208,10 @@ publisher a la vez. Los detalles y sus límites están en
   (ver [09](09-despliegue.md#limitaciones-conocidas)).
 - Un evento salteado deja un hueco en la secuencia: los consumidores no deben asumir versiones
   contiguas.
+- Los descartes deliberados de una fuente filtrada (tipo no aceptado, organización o curso
+  rechazado) y los de un productor ajeno al consumidor no se copian al DLT del topic: se cuentan
+  en `backoffice.ingestion.dropped` con su motivo (`type_not_accepted`, `unreadable`,
+  `organization_mismatch` o `producer_not_accepted`) y dejan un único WARN con la causa segura.
 - La ingesta **no ordena por versión**: cada evento es un hecho independiente. El orden por versión
   solo aplica a los parámetros, donde se descarta un `payload.version` menor o igual al último
   aplicado para esa key.

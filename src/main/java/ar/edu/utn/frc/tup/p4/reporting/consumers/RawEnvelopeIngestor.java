@@ -44,6 +44,9 @@ public class RawEnvelopeIngestor {
     /** Reason tag of an unreadable record of a source filtered by type. */
     static final String REASON_UNREADABLE = "unreadable";
 
+    /** Reason tag of a record rejected by the organization or the course guard. */
+    static final String REASON_ORGANIZATION_MISMATCH = "organization_mismatch";
+
     /** Reason tag of a record whose event type the source does not keep. */
     static final String REASON_TYPE_NOT_ACCEPTED = "type_not_accepted";
 
@@ -157,8 +160,7 @@ public class RawEnvelopeIngestor {
             envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
         } catch (IllegalArgumentException exception) {
             rejectUnreadable(record, sourceTeam, consumerName, envelope, acceptedEventTypes,
-                    IngestionFailureReason.ORGANIZATION_MISMATCH,
-                    "event organization does not match the trusted organization context");
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, exception.getMessage());
             return;
         }
 
@@ -203,9 +205,12 @@ public class RawEnvelopeIngestor {
     // not keep (llm.events: ATTEMPT_CLOSED carries a student transcript). A
     // record we cannot read may be one of those, and the topic DLT belongs to
     // its owner and is read by other groups, so it is only logged and dropped.
-    // The drop is still counted in DROPPED_METRIC, metadata only, so a producer
-    // that starts publishing unreadable records shows up in Prometheus. Its log
-    // is a single WARN without the parser detail, which may quote the payload.
+    // The drop is still counted in DROPPED_METRIC, metadata only, by cause:
+    // unreadable (envelope not parsed or without identifiers) or
+    // organization_mismatch (organization or course rejected), so a producer
+    // that starts publishing invalid records shows up in Prometheus. Its log is
+    // a single WARN: only the organization causes add their safe detail, since
+    // the parser detail of a malformed envelope is kept out of the filtered log.
     // A source without filter keeps the ERROR and the DLT, as before. The
     // envelope is null when it could not be read; detail may be null and is a
     // safe diagnostic (IngestionFailureDiagnostics), never a value of the record.
@@ -216,9 +221,9 @@ public class RawEnvelopeIngestor {
             String detail) {
         String reason = reasonOf(reasonCode);
         if (!acceptedEventTypes.isEmpty()) {
-            log.warn("Dropped unreadable {} record partition={} offset={} without dead-lettering: {}",
-                    record.topic(), record.partition(), record.offset(), reason);
-            droppedCounter(sourceTeam, REASON_UNREADABLE).increment();
+            log.warn("Dropped {} record partition={} offset={} without dead-lettering: {}",
+                    record.topic(), record.partition(), record.offset(), filteredReason(reasonCode, reason, detail));
+            droppedCounter(sourceTeam, reasonTagOf(reasonCode)).increment();
             return;
         }
         String fullReason = detail == null ? reason : reason + ": " + detail;
@@ -236,6 +241,20 @@ public class RawEnvelopeIngestor {
             case ORGANIZATION_MISMATCH -> "organization mismatch";
             default -> reasonCode.name();
         };
+    }
+
+    // Only the organization causes carry a safe detail into the filtered WARN:
+    // the parser detail of a malformed envelope is left out, as before.
+    private static String filteredReason(IngestionFailureReason reasonCode, String reason, String detail) {
+        if (reasonCode == IngestionFailureReason.ORGANIZATION_MISMATCH && detail != null) {
+            return reason + ": " + detail;
+        }
+        return reason;
+    }
+
+    private static String reasonTagOf(IngestionFailureReason reasonCode) {
+        return reasonCode == IngestionFailureReason.ORGANIZATION_MISMATCH
+                ? REASON_ORGANIZATION_MISMATCH : REASON_UNREADABLE;
     }
 
     // One registered counter per team and reason, reused for every drop.
