@@ -29,7 +29,7 @@ class IngestionMonitorMapperTest {
     private static final OffsetDateTime FAILED_AT = OffsetDateTime.parse("2026-10-28T10:00:00Z");
 
     @Test
-    @DisplayName("An event maps field by field, with its row id, course and COURSE scope")
+    @DisplayName("An event maps field by field, with its row id, course, COURSE scope and challenge")
     void toEventDto_courseEvent_mapsEveryField() {
         // GIVEN
         EventCourseResolver resolver = mock(EventCourseResolver.class);
@@ -43,8 +43,9 @@ class IngestionMonitorMapperTest {
         event.setProducer("tema-03-desafios");
         event.setOccurredAt(FAILED_AT.minusMinutes(1));
         event.setReceivedAt(FAILED_AT);
-        event.setPayload("{\"course_id\":\"c-1\"}");
+        event.setPayload("{\"course_id\":\"c-1\",\"challenge_id\":\"ch-1\"}");
         when(resolver.courseIdOf(event.getPayload())).thenReturn("c-1");
+        when(resolver.challengeIdOf(event.getPayload())).thenReturn("ch-1");
 
         // WHEN
         IngestedEventDto dto = new IngestionMonitorMapper(new ModelMapper(), resolver).toEventDto(event);
@@ -60,6 +61,7 @@ class IngestionMonitorMapperTest {
         assertEquals(FAILED_AT, dto.getReceivedAt());
         assertEquals("c-1", dto.getCourseId());
         assertEquals(IngestionScope.COURSE, dto.getScope());
+        assertEquals("ch-1", dto.getChallengeId());
     }
 
     @Test
@@ -76,6 +78,7 @@ class IngestionMonitorMapperTest {
         // THEN
         assertNull(dto.getCourseId());
         assertEquals(IngestionScope.PLATFORM, dto.getScope());
+        assertNull(dto.getChallengeId());
     }
 
     @Test

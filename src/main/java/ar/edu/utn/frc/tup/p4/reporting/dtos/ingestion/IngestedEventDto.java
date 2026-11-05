@@ -70,4 +70,10 @@ public class IngestedEventDto {
     @Schema(description = "COURSE when the event carries a course; PLATFORM when it belongs to the platform",
             example = "PLATFORM")
     private IngestionScope scope;
+
+    /** Challenge the event refers to, from its payload; null when it names none (#223). */
+    @Schema(description = "Challenge the event refers to; null when the event names no challenge",
+            example = "3b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d", nullable = true)
+    @JsonProperty("challenge_id")
+    private String challengeId;
 }
