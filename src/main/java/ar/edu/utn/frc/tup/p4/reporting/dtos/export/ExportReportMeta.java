@@ -34,7 +34,6 @@ public final class ExportReportMeta {
 
     /**
      * Missing parts become empty, so a writer never sees a null.
-     *
      * @param reportTitle name of the report
      * @param reportDescription one sentence on what the report holds
      * @param reportOrganization name and logo of the organization

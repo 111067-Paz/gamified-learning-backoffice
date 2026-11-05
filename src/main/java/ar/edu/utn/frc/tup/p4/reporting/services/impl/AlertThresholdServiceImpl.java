@@ -39,6 +39,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     /** Parameter name for threshold identifier. */
     private static final String THRESHOLD_ID_PARAM = "thresholdId";
 
+    /** Message prefix when a threshold id matches no threshold. */
+    private static final String THRESHOLD_NOT_FOUND = "Alert threshold not found with ID: ";
+
     /** Repository managing alert thresholds. */
     private final AlertThresholdRepository alertThresholdRepository;
 
@@ -123,7 +126,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
                         Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
-                        "Alert threshold not found with ID: " + id));
+                        THRESHOLD_NOT_FOUND + id));
         validateThresholdOrganization(threshold, OrganizationContext.requireOrganizationId());
 
         final String sanitizedCourseId = alertThresholdValidator.sanitizeCourseId(request.getCourseId());
@@ -166,7 +169,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
                         Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
-                        "Alert threshold not found with ID: " + id));
+                        THRESHOLD_NOT_FOUND + id));
         validateThresholdOrganization(threshold, OrganizationContext.requireOrganizationId());
 
         threshold.setEnabled(false);
@@ -191,7 +194,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
                         Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
-                        "Alert threshold not found with ID: " + id));
+                        THRESHOLD_NOT_FOUND + id));
         validateThresholdOrganization(threshold, OrganizationContext.requireOrganizationId());
 
         return modelMapper.map(threshold, AlertThresholdResponseDto.class);
@@ -233,7 +236,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
             throw new ResourceNotFoundException(
                     BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
                     Map.of(THRESHOLD_ID_PARAM, String.valueOf(threshold.getId())),
-                    "Alert threshold not found with ID: " + threshold.getId());
+                    THRESHOLD_NOT_FOUND + threshold.getId());
         }
     }
 
