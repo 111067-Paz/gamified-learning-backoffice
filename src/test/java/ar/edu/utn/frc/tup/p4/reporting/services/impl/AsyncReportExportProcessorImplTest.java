@@ -205,6 +205,8 @@ class AsyncReportExportProcessorImplTest {
         assertTrue(event.getPayload() instanceof ExportReadyEventPayload);
         ExportReadyEventPayload payload = (ExportReadyEventPayload) event.getPayload();
         assertEquals("user-1", payload.getStudentId());
+        // #182: the Kafka key is the recipient the payload names
+        assertEquals(payload.getStudentId(), event.getPartitionKey());
         assertEquals("CSV", payload.getExportType());
         assertEquals("/api/backoffice/reports/exports/" + jobId + "/download", payload.getFileUrl());
     }

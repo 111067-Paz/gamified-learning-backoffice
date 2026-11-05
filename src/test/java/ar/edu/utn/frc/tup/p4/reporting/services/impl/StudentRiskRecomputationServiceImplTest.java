@@ -125,6 +125,8 @@ class StudentRiskRecomputationServiceImplTest {
         StudentAtHighRiskEventPayload payload = (StudentAtHighRiskEventPayload) event.getPayload();
         assertEquals(COURSE_ID, payload.getCourseId());
         assertEquals(STUDENT_ID, payload.getStudentId());
+        // #182: the Kafka key is the recipient the payload names
+        assertEquals(payload.getStudentId(), event.getPartitionKey());
         assertEquals("HIGH", payload.getRiskLevel());
         assertEquals(0.8, payload.getRiskScore());
         assertEquals(14L, payload.getInactivityDays());

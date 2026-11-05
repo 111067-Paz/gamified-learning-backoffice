@@ -227,7 +227,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .expiresAt(job.getExpiresAt())
                 .build();
 
-        // Key = recipient (contratos-kafka §1.4): the requester, the same value as student_id.
+        // Key = recipient (#182): the requester, the same value as student_id.
         final String partitionKey = job.getRequesterId();
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()

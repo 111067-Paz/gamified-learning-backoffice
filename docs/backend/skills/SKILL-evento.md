@@ -17,7 +17,7 @@ void publicar() {
     domainEventOutbox.append(OutboxEventRequestDto.builder()
             .aggregateType("ReportExport")
             .aggregateId(job.getId().toString())
-            .partitionKey(courseId != null ? courseId : job.getId().toString())
+            .partitionKey(job.getRequesterId()) // the recipient, as in the payload (#182)
             .eventType("EXPORT_READY")
             .payload(payload)
             .topic(notificationProperties.getTopic())
@@ -45,8 +45,8 @@ void publicar() {
 |---|---|
 | Parámetros | `param_key` |
 | Auditoría | `actor_id` |
-| Exportación | `course_id` o `export_id` |
-| Riesgo | `course_id` |
+| Exportación | `requester_id` (el destinatario) |
+| Riesgo | `student_id` |
 | Aviso manual | `student_id` |
 
 ## Consumir

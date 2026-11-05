@@ -224,7 +224,7 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         OutboxEventRequestDto outboxEvent = OutboxEventRequestDto.builder()
                 .aggregateType(AGGREGATE_TYPE_STUDENT_RISK)
                 .aggregateId(summary.getCourseId() + ":" + summary.getStudentId())
-                // Key = recipient (contratos-kafka §1.4): every notification of a student stays in order.
+                // Key = recipient (#182): every notification of a student stays in order.
                 .partitionKey(summary.getStudentId())
                 .eventType(EVENT_TYPE_STUDENT_AT_HIGH_RISK)
                 .topic(riskProperties.getNotificationEventsTopic())
