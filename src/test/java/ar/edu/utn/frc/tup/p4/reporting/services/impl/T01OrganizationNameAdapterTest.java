@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
@@ -18,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,6 +33,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -233,6 +236,69 @@ class T01OrganizationNameAdapterTest {
         // WHEN / THEN
         assertEquals(Optional.empty(), adapter.displayName(ORGANIZATION_ID));
         assertEquals(0, gateway.getAllServeEvents().size());
+    }
+
+    @Test
+    @DisplayName("Two organizations get their own name, each with the token of its own organization")
+    void displayName_twoOrganizations_eachGetsItsOwnNameAndToken() {
+        // GIVEN
+        UUID other = UUID.fromString("20000000-0000-4000-8000-000000000002");
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, other)).thenReturn("tok-2");
+        gateway.stubFor(get(urlEqualTo(URL)).willReturn(okJson(FULL_BODY)));
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + other))
+                .willReturn(okJson("{\"id\":\"" + other + "\",\"name\":\"Otra\",\"display_name\":\"OTRA\"}")));
+
+        // WHEN
+        Optional<String> first = adapter.displayName(ORGANIZATION_ID);
+        Optional<String> second = adapter.displayName(other);
+
+        // THEN
+        assertEquals(Optional.of("TUP"), first);
+        assertEquals(Optional.of("OTRA"), second);
+        gateway.verify(getRequestedFor(urlEqualTo(URL)).withHeader("Authorization", equalTo("Bearer tok-1")));
+        gateway.verify(getRequestedFor(urlEqualTo("/api/users/organizations/" + other))
+                .withHeader("Authorization", equalTo("Bearer tok-2")));
+    }
+
+    @Test
+    @DisplayName("A 401 of one organization renews only its own token, not the one of another")
+    void displayName_expiredTokenOfOneOrganization_doesNotInvalidateTheOther() {
+        // GIVEN
+        UUID other = UUID.fromString("20000000-0000-4000-8000-000000000002");
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, other)).thenReturn("tok-2");
+        gateway.stubFor(get(urlEqualTo(URL)).willReturn(okJson(FULL_BODY)));
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + other))
+                .willReturn(aResponse().withStatus(401)));
+
+        // WHEN
+        Optional<String> first = adapter.displayName(ORGANIZATION_ID);
+        Optional<String> second = adapter.displayName(other);
+
+        // THEN
+        assertEquals(Optional.of("TUP"), first);
+        assertEquals(Optional.empty(), second);
+        verify(tokenProvider).invalidateForOrganization(AUDIENCE, SCOPE, other);
+        verify(tokenProvider, never()).invalidateForOrganization(AUDIENCE, SCOPE, ORGANIZATION_ID);
+    }
+
+    @Test
+    @DisplayName("Expired entries leave the cache when another organization is written")
+    void displayName_afterTheTtl_dropsTheExpiredEntries() {
+        // GIVEN
+        UUID other = UUID.fromString("20000000-0000-4000-8000-000000000002");
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, other)).thenReturn("tok-2");
+        gateway.stubFor(get(urlEqualTo(URL)).willReturn(okJson(FULL_BODY)));
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + other)).willReturn(okJson(FULL_BODY)));
+        adapter.displayName(ORGANIZATION_ID);
+        clock.advance(properties.getCacheTtl().plusSeconds(1));
+
+        // WHEN
+        adapter.displayName(other);
+
+        // THEN: only the fresh entry is kept
+        Map<?, ?> cache = (Map<?, ?>) ReflectionTestUtils.getField(adapter, "cache");
+        assertEquals(1, cache.size());
+        assertEquals(true, cache.containsKey(other));
     }
 
     /** A clock the test moves by hand. */

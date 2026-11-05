@@ -51,7 +51,7 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
     /** Source of the instant, so the cache can be tested. */
     private final Clock clock;
 
-    /** Names (or the memory of a failure) by organization. */
+    /** Names (or a failure) by organization; expired ones go on write. */
     private final Map<UUID, CachedName> cache = new ConcurrentHashMap<>();
 
     /**
@@ -70,6 +70,7 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
         final Optional<String> fresh = fetch(organizationId);
         final Duration keptFor = fresh.isPresent()
                 ? properties.getCacheTtl() : properties.getFailureTtl();
+        cache.values().removeIf(old -> !old.expiresAt().isAfter(now));
         cache.put(organizationId,
                 new CachedName(fresh.orElse(null), now.plus(keptFor)));
         return fresh;
