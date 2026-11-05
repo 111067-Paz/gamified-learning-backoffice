@@ -24,6 +24,8 @@ import java.util.Map;
 
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.ACTIVE_STUDENTS;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.CSAT_SATISFIED_PCT;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.DROPOUT_RATE;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.PROMOTION_RATE;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.SURVEY_RESPONSES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -46,6 +48,9 @@ class DynamicReportExecutorTest {
 
     @Mock
     private SurveyQueryStrategy surveyStrategy;
+
+    @Mock
+    private AcademicOutcomeQueryStrategy outcomeStrategy;
 
     @InjectMocks
     private DynamicReportExecutor executor;
@@ -75,9 +80,9 @@ class DynamicReportExecutorTest {
         // WHEN
         List<ReportRowDto> rows = executor.execute(plan, SCOPE, MINIMUM);
 
-        // THEN: the survey strategy is not even asked
+        // THEN: neither the survey nor the academic outcome strategy is even asked
         assertSame(activityRows, rows);
-        verifyNoInteractions(surveyStrategy);
+        verifyNoInteractions(surveyStrategy, outcomeStrategy);
     }
 
     @Test
@@ -163,6 +168,58 @@ class DynamicReportExecutorTest {
         assertEquals(1, rows.size());
         assertNull(rows.get(0).getValues().get(ACTIVE_STUDENTS));
         assertEquals(List.of(ACTIVE_STUDENTS, CSAT_SATISFIED_PCT), List.copyOf(rows.get(0).getValues().keySet()));
+    }
+
+    @Test
+    @DisplayName("execute - activity, survey and academic outcome metrics: one row per course with the three families")
+    void execute_threeFamiliesByCourse_joinsTheRowsOfEachCourse() {
+        // GIVEN: C-1 has all three, C-2 only an archived cohort, C-3 only activity
+        ReportPlan plan = plan(List.of(ACTIVE_STUDENTS, CSAT_SATISFIED_PCT, PROMOTION_RATE, DROPOUT_RATE),
+                List.of(ReportDimension.COURSE));
+        when(activityStrategy.execute(plan, SCOPE)).thenReturn(List.of(
+                row("C-1", Map.of(ACTIVE_STUDENTS, BigDecimal.valueOf(8))),
+                row("C-3", Map.of(ACTIVE_STUDENTS, BigDecimal.valueOf(5)))));
+        when(surveyStrategy.execute(plan, SCOPE, MINIMUM)).thenReturn(List.of(
+                row("C-1", Map.of(CSAT_SATISFIED_PCT, new BigDecimal("70.0")))));
+        when(outcomeStrategy.execute(plan, SCOPE, MINIMUM)).thenReturn(List.of(
+                row("C-1", Map.of(PROMOTION_RATE, new BigDecimal("64.5"), DROPOUT_RATE, new BigDecimal("3.2"))),
+                row("C-2", Map.of(PROMOTION_RATE, new BigDecimal("50.0"), DROPOUT_RATE, new BigDecimal("10.0")))));
+
+        // WHEN
+        List<ReportRowDto> rows = executor.execute(plan, SCOPE, MINIMUM);
+
+        // THEN: a cell per metric of the plan, empty where a family has no data for the course
+        assertEquals(3, rows.size());
+        assertEquals(List.of(ACTIVE_STUDENTS, CSAT_SATISFIED_PCT, PROMOTION_RATE, DROPOUT_RATE),
+                List.copyOf(rows.get(0).getValues().keySet()));
+        assertEquals(BigDecimal.valueOf(8), rows.get(0).getValues().get(ACTIVE_STUDENTS));
+        assertEquals(new BigDecimal("70.0"), rows.get(0).getValues().get(CSAT_SATISFIED_PCT));
+        assertEquals(new BigDecimal("64.5"), rows.get(0).getValues().get(PROMOTION_RATE));
+        assertEquals("C-2", rows.get(1).getDimensions().get(ReportDimension.COURSE));
+        assertNull(rows.get(1).getValues().get(ACTIVE_STUDENTS));
+        assertNull(rows.get(1).getValues().get(CSAT_SATISFIED_PCT));
+        assertEquals(new BigDecimal("10.0"), rows.get(1).getValues().get(DROPOUT_RATE));
+        assertEquals("C-3", rows.get(2).getDimensions().get(ReportDimension.COURSE));
+        assertNull(rows.get(2).getValues().get(PROMOTION_RATE));
+    }
+
+    @Test
+    @DisplayName("execute - only academic outcome metrics: the survey strategy is not asked and every column is there")
+    void execute_onlyOutcomeMetrics_doesNotAskTheSurveyStrategy() {
+        // GIVEN
+        ReportPlan plan = plan(List.of(ACTIVE_STUDENTS, PROMOTION_RATE), List.of(ReportDimension.COURSE));
+        when(activityStrategy.execute(plan, SCOPE)).thenReturn(List.of());
+        when(outcomeStrategy.execute(plan, SCOPE, MINIMUM)).thenReturn(List.of(
+                row("C-1", Map.of(PROMOTION_RATE, new BigDecimal("80.0")))));
+
+        // WHEN
+        List<ReportRowDto> rows = executor.execute(plan, SCOPE, MINIMUM);
+
+        // THEN
+        assertEquals(1, rows.size());
+        assertNull(rows.get(0).getValues().get(ACTIVE_STUDENTS));
+        assertEquals(new BigDecimal("80.0"), rows.get(0).getValues().get(PROMOTION_RATE));
+        verifyNoInteractions(surveyStrategy);
     }
 
     @Test

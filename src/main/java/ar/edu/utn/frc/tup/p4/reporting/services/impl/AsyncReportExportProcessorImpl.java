@@ -85,6 +85,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Minimum people a survey needs to show its values (PAR-18). */
     private final MinimumSampleProvider minimumSampleProvider;
 
+    /** Builds the title, logo and facts a report file shows around its table. */
+    private final ExportReportMetaFactory reportMetaFactory;
+
     /**
      * {@inheritDoc}
      */
@@ -203,15 +206,18 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         // thread has no request, so it is the one of the job's organization.
         final int minimumSample = job.getExportType() == ExportType.DYNAMIC_METRICS
                 ? minimumSampleProvider.getMinimumSample(job.getOrganizationId()) : 0;
+        // The logo is in the administration schema too: ask for it
+        // outside of that transaction as well.
+        final String logo = reportMetaFactory.findLogo(job);
         return readTx.execute(status -> {
             tenantContext.apply(scope);
-            if (job.getExportType() == ExportType.DYNAMIC_METRICS) {
-                return datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()),
-                        scope, minimumSample);
-            }
-            return ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
-                    datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
-                            filterCodec.toFilter(job.getFilters()), job.getOrganizationId()));
+            final ExportTable table = job.getExportType() == ExportType.DYNAMIC_METRICS
+                    ? datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()),
+                            scope, minimumSample)
+                    : ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
+                            datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                                    filterCodec.toFilter(job.getFilters()), job.getOrganizationId()));
+            return table.withMeta(reportMetaFactory.build(job, generatedAt, table.rows().size(), logo));
         });
     }
 

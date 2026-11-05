@@ -45,6 +45,7 @@ import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -148,29 +149,23 @@ class ReportExportAuditFiltersIntegrationTest {
     }
 
     @Test
-    @DisplayName("Only definition creations, with none written by the author, gives a file with the headers only")
-    void auditExport_onlyCreationsOfTheAuthor_hasNoRows() throws Exception {
+    @DisplayName("Only definition creations, with none written by the author, is refused for lack of data")
+    void auditExport_onlyCreationsOfTheAuthor_isRefusedWithNoData() throws Exception {
         // GIVEN the author changed parameters but created no definition
         String filters = "{\"actor_id\":\"" + author + "\",\"event_type\":[\"PARAMETER_DEFINITION_CREATED\"]}";
 
-        // WHEN only the creations are exported
-        List<String> lines = linesOf(exportAndDownload(filters, "CSV"));
-
-        // THEN the file has the headers and no row
-        assertThat(lines).containsExactly(AUDIT_HEADER);
+        // WHEN only the creations are exported, in every format / THEN none is accepted and no job exists
+        assertRefusedForEveryFormat(filters);
     }
 
     @Test
-    @DisplayName("Event types the history does not hold, alone, give a file with the headers only")
-    void auditExport_onlyForeignEventTypes_hasNoRows() throws Exception {
+    @DisplayName("Event types the history does not hold, alone, are refused for lack of data")
+    void auditExport_onlyForeignEventTypes_isRefusedWithNoData() throws Exception {
         // GIVEN a theme of the screen whose events are not parameter history
         String filters = "{\"actor_id\":\"" + author + "\",\"event_type\":[\"ADMIN_ASSIGNED\",\"ADMIN_REVOKED\"]}";
 
-        // WHEN it is exported, as GET /audit answers an empty page
-        List<String> lines = linesOf(exportAndDownload(filters, "CSV"));
-
-        // THEN the file is empty too
-        assertThat(lines).containsExactly(AUDIT_HEADER);
+        // WHEN it is exported, as GET /audit answers an empty page / THEN no format is accepted and no job exists
+        assertRefusedForEveryFormat(filters);
     }
 
     @Test
@@ -239,6 +234,18 @@ class ReportExportAuditFiltersIntegrationTest {
     // ------------------------------------------------------------------
 
     /** Requests the audit export as an ADMIN, waits for the worker and downloads the file. */
+    // A report with no rows is refused when it is requested, before any job exists, whatever the format.
+    private void assertRefusedForEveryFormat(String filters) throws Exception {
+        for (String format : List.of("CSV", "PDF", "XLSX")) {
+            String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"" + format + "\",\"filters\":"
+                    + filters + "}";
+            mockMvc.perform(as(exportRequest(body)))
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_NO_DATA"));
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reporting.export_job", Integer.class)).isZero();
+    }
+
     private MockHttpServletResponse exportAndDownload(String filters, String format) throws Exception {
         String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"" + format + "\""
                 + (filters == null ? "" : ",\"filters\":" + filters) + "}";

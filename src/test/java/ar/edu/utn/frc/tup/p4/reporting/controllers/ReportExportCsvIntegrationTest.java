@@ -224,18 +224,24 @@ class ReportExportCsvIntegrationTest {
     }
 
     @Test
-    @DisplayName("A course without students exports the header row alone, not an error")
-    void cohortExport_courseWithoutStudents_hasOnlyTheHeader() throws Exception {
+    @DisplayName("A course without students is refused with BACKOFFICE_EXPORT_NO_DATA in every format, and no job is created")
+    void cohortExport_courseWithoutStudents_isRefusedWithNoDataForEveryFormat() throws Exception {
         // GIVEN a course with no students
         String emptyCourse = UUID.randomUUID().toString();
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
                 emptyCourse, TestOrganizations.ORGANIZATION_ID);
 
-        // WHEN it is exported
-        MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", emptyCourse);
+        // WHEN it is exported as CSV, PDF and XLSX
+        for (String format : List.of("CSV", "PDF", "XLSX")) {
+            String body = "{\"export_type\":\"COHORT_SUMMARY\",\"format\":\"" + format + "\",\"course_id\":\""
+                    + emptyCourse + "\"}";
 
-        // THEN the file has the header and nothing else
-        assertThat(linesOf(download)).containsExactly(STUDENT_HEADER);
+            // THEN the request is refused before a job exists, with the code the front words
+            mockMvc.perform(as(exportRequest(body)))
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_NO_DATA"));
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reporting.export_job", Integer.class)).isZero();
     }
 
     // ------------------------------------------------------------------
