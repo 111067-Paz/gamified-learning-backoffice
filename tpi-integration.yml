@@ -9,3 +9,6 @@ backoffice-service:
   - course.teaching-membership.read
   - course.parameters.read
   - accounting.account.read
+  # Names in the exports (#254): students and authors, and the course of a cohort.
+  - users.directory.by-ids
+  - course.cohorts.read

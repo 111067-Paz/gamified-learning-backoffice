@@ -217,10 +217,9 @@ public class CourseEventConsumer {
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
     }
 
-    // Dead-lettering: if parsing or course matching fails, the event goes to the
-    // DLT without reserving its eventId in processedEventRegistry, so a
-    // redelivery is not deduplicated: each failure stays traceable and a
-    // corrected event can be reprocessed.
+    // Dead-lettering: if parsing or course matching fails, the event goes to
+    // the DLT without reserving its eventId, so a malformed redelivery is not
+    // deduplicated: each failure stays traceable and a fix can be reprocessed.
     /**
      * Ingests the survey submission payload; the caller already checked the flag.
      * @param record Kafka consumer record
@@ -268,10 +267,11 @@ public class CourseEventConsumer {
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
     }
 
-    // Dead-lettering works as in handleSurvey: a failed event is not reserved
-    // in processedEventRegistry, so a corrected one can be reprocessed.
+    // Dead-lettering: same rule as handleSurvey, a failed record reaches the
+    // DLT without reserving its eventId.
     /**
      * Ingests the closed survey summary; the caller already checked the flag.
+     *
      * @param record Kafka consumer record
      * @param envelope parsed envelope
      * @param eventId the event identifier for tracing

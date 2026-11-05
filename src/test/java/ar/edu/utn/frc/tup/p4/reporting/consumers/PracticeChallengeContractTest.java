@@ -5,6 +5,10 @@ import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -18,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
@@ -82,7 +87,7 @@ class PracticeChallengeContractTest {
                 processedEventRegistry, deadLetterPublisher, ingestionRecorder, meterRegistry);
         consumer = new ChallengeEventConsumer(objectMapper, resolver, courseOrganizationGuard,
                 processedEventRegistry, deadLetterPublisher, ingestionRecorder,
-                new PracticeChallengeIngestor(ingestor, true, AGREED_TYPES, meterRegistry));
+                new PracticeChallengeIngestor(ingestor, true, AGREED_TYPES, meterRegistry), meterRegistry);
     }
 
     // Envelope as practice-service publishes it from develop, payload as #337 describes it.
@@ -137,17 +142,45 @@ class PracticeChallengeContractTest {
     }
 
     // contratos-kafka v12: organization_id is mandatory in a tenant event. T05
-    // is filtered by type, so an unreadable record may carry a submission: it
+    // is filtered by type, so an invalid record may carry a submission: it
     // never goes to the DLT of practice-service, it is only counted as dropped.
     @Test
-    @DisplayName("An agreed T05 event without organization is dropped and counted, never dead-lettered")
-    void onChallengeEvent_withoutOrganization_isDroppedAsUnreadable() {
+    @DisplayName("An agreed T05 event without organization is dropped by cause, never dead-lettered")
+    void onChallengeEvent_withoutOrganization_isDroppedAsOrganizationMismatch() {
         // WHEN
         consumer.onChallengeEvent(record(envelope("ATTEMPT_FINALIZED", false), false));
 
         // THEN
         assertThat(meterRegistry.get(RawEnvelopeIngestor.DROPPED_METRIC).tag("source", "T05")
-                .tag("reason", RawEnvelopeIngestor.REASON_UNREADABLE).counter().count()).isEqualTo(1.0);
+                .tag("reason", "organization_mismatch").counter().count()).isEqualTo(1.0);
+        assertThat(meterRegistry.find(RawEnvelopeIngestor.DROPPED_METRIC).tag("source", "T05")
+                .tag("reason", "unreadable").counter()).isNull();
         verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+    }
+
+    @Test
+    @DisplayName("An organization mismatch of a T05 event logs its cause and never calls it unreadable")
+    void onChallengeEvent_withoutOrganization_logsTheCause() {
+        // GIVEN
+        Logger logger = (Logger) LoggerFactory.getLogger(RawEnvelopeIngestor.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try {
+            // WHEN
+            consumer.onChallengeEvent(record(envelope("ATTEMPT_FINALIZED", false), false));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        // THEN
+        assertThat(appender.list).anySatisfy(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage())
+                    .contains("organization mismatch: Event has no organization")
+                    .doesNotContain("unreadable");
+        });
     }
 }

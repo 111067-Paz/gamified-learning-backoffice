@@ -14,6 +14,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -60,6 +61,9 @@ public class ChallengeEventConsumer {
     /** Source team code recorded in the ingestion counters (challenges). */
     static final String SOURCE_TEAM = "T03";
 
+    /** Reason tag of a record of another producer on the shared topic. */
+    static final String REASON_PRODUCER_NOT_ACCEPTED = "producer_not_accepted";
+
     /** Envelope shape, payload left as {@link JsonNode} until eventType is known. */
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
 
@@ -83,6 +87,9 @@ public class ChallengeEventConsumer {
 
     /** Ingestion of the practical challenge (T05) records found on this topic (08-T1). */
     private final PracticeChallengeIngestor practiceChallengeIngestor;
+
+    /** Registry of the dropped-records counter of the skipped producers. */
+    private final MeterRegistry meterRegistry;
 
     // One transaction for the dedup row, the handling and the ingestion
     // counters: if the DLT publish, the processing or the recorder fails, the
@@ -184,7 +191,9 @@ public class ChallengeEventConsumer {
     // the engine sent one before 2026-10-04 too: without it the record cannot
     // be attributed, so it is malformed like one without eventId. Any other
     // producer on the topic is not ours to count: it is skipped, not
-    // dead-lettered, because the record itself is not malformed.
+    // dead-lettered, because the record itself is not malformed. The skip is
+    // counted by cause, so a new producer on the shared topic is visible
+    // without counting it as a T03 result.
     private boolean acceptsProducer(ConsumerRecord<String, String> record, EventEnvelope<JsonNode> envelope) {
         String producer = envelope.producer();
         if (producer == null || producer.isBlank()) {
@@ -202,6 +211,8 @@ public class ChallengeEventConsumer {
             log.warn("Skipped challenges.events record of unknown producer '{}' eventType={} eventId={} "
                     + "partition={} offset={}", producer, envelope.eventType(), envelope.eventId(),
                     record.partition(), record.offset());
+            RawEnvelopeIngestor.droppedCounter(meterRegistry, SOURCE_TEAM, REASON_PRODUCER_NOT_ACCEPTED)
+                    .increment();
             return false;
         }
         return true;

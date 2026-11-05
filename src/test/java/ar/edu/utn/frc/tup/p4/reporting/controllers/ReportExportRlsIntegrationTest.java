@@ -34,11 +34,14 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -108,7 +111,7 @@ class ReportExportRlsIntegrationTest {
         registerCourse(COURSE_B, ORGANIZATION_B);
         insertStudent(COURSE_A, "student-a1", TestOrganizations.ORGANIZATION_ID);
         insertStudent(COURSE_B, "student-b1", ORGANIZATION_B);
-        when(nameResolver.studentNames(anyCollection()))
+        when(nameResolver.studentNames(anyCollection(), any()))
                 .thenReturn(Map.of("student-a1", "Ana Alfa", "student-b1", "Beto Beta"));
     }
 
@@ -118,12 +121,16 @@ class ReportExportRlsIntegrationTest {
     }
 
     private void insertStudent(String courseId, String studentId, UUID organizationId) {
+        insertStudent(courseId, studentId, organizationId, "GREEN");
+    }
+
+    private void insertStudent(String courseId, String studentId, UUID organizationId, String riskLevel) {
         jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, organization_id) VALUES (?, ?, ?)",
                 courseId, studentId, organizationId);
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
                 + "(course_id, student_id, organization_id, attempts, passed, failed, risk_level) "
-                + "VALUES (?, ?, ?, 4, 3, 1, 'GREEN')",
-                courseId, studentId, organizationId);
+                + "VALUES (?, ?, ?, 4, 3, 1, ?)",
+                courseId, studentId, organizationId, riskLevel);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String userId,
@@ -443,7 +450,8 @@ class ReportExportRlsIntegrationTest {
     @Test
     @DisplayName("Scenario 4: requesting a PDF export with STUDENTS_AT_RISK persists and completes with V45 migration")
     void requestExport_pdfStudentsAtRisk_persistsAndCompletes() throws Exception {
-        // GIVEN
+        // GIVEN: the report lists the RED and YELLOW students, so the course needs one (the fixture has only GREEN)
+        insertStudent(COURSE_A, "student-a2", TestOrganizations.ORGANIZATION_ID, "RED");
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
                 TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"PDF\",\"course_id\":\"" + COURSE_A + "\"}";
@@ -465,21 +473,51 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
+    @DisplayName("Scenario 4b: students at risk of a course with only GREEN students is refused with NO_DATA in every format and creates no job")
+    void requestExport_studentsAtRiskWithoutRiskyStudents_isRefusedAndCreatesNoJob() throws Exception {
+        // GIVEN: the fixture of COURSE_A has only GREEN students, so the report has no row
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
+
+        // WHEN it is requested as CSV, PDF and XLSX, the precheck reading under the real RLS role
+        for (String format : List.of("CSV", "PDF", "XLSX")) {
+            String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"" + format
+                    + "\",\"course_id\":\"" + COURSE_A + "\"}";
+
+            // THEN the request is refused with the code the front words
+            mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"))
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_NO_DATA"));
+        }
+
+        // AND the request transaction left no job behind
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reporting.export_job", Integer.class)).isZero();
+    }
+
+    @Test
     @DisplayName("Scenario 5: ADMIN exports PARAMETERS_AUDIT and the RLS role reads the history (V45 GRANT)")
     void requestExport_adminParametersAudit_readsHistoryThroughRlsRoleAndCompletes() throws Exception {
-        // GIVEN: the seeded parameter history; the worker reads it under backoffice_rls
+        // GIVEN: a parameter history row, because a report with no rows is refused when it is requested
+        String marker = "it-rls-export-" + UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                + "(organization_id, param_key, value, version, reason, updated_by, updated_at) "
+                + "VALUES (?, 'PAR-13', CAST('7' AS jsonb), 9001, ?, ?, ?)",
+                TestOrganizations.ORGANIZATION_ID, marker, ADMIN, Timestamp.from(Instant.now()));
         String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"XLSX\"}";
+        try {
+            // WHEN
+            ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
 
-        // WHEN
-        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
-
-        // THEN: without the GRANT of V45 the read fails and the job ends FAILED
-        response.andExpect(status().isAccepted());
-        UUID jobId = jobIdOf(response.andReturn());
-        awaitCompleted(jobId);
-        Integer size = jdbcTemplate.queryForObject(
-                "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
-        assertThat(size).isPositive();
+            // THEN: without the GRANT of V45 the read fails and the job ends FAILED
+            response.andExpect(status().isAccepted());
+            UUID jobId = jobIdOf(response.andReturn());
+            awaitCompleted(jobId);
+            Integer size = jdbcTemplate.queryForObject(
+                    "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
+            assertThat(size).isPositive();
+        } finally {
+            jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason = ?", marker);
+        }
     }
 
     @Test

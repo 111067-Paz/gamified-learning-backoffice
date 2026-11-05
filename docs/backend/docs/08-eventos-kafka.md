@@ -60,9 +60,13 @@ header `organization_id`. Los consumers de reporting lo exigen:
 | `administration.events` | `PARAMETER_DEFINITION_CREATED` | `param_key` | Alta de una definición dinámica |
 | `identity.audit.events` | `PARAMETER_CHANGED` | `actor_id` | Cambio de parámetro (incluye seeds) |
 | `identity.audit.events` | `SYSTEM_SETTING_CHANGED` | `actor_id` | Cambio de SYS-01..08 |
-| `notifications.events` | `EXPORT_READY` | `course_id` (o `export_id` si no hay curso) | Exportación terminada |
-| `notifications.events` | `STUDENT_AT_HIGH_RISK` | `course_id` | Transición de un alumno a RED |
+| `notifications.events` | `EXPORT_READY` | `requester_id` (quien pidió el export) | Exportación terminada |
+| `notifications.events` | `STUDENT_AT_HIGH_RISK` | `student_id` | Transición de un alumno a RED |
 | `notifications.events` | `MANUAL_STUDENT_NOTICE_REQUESTED` | `student_id` | Aviso manual a un alumno |
+
+En `notifications.events` la key es siempre **el destinatario** del aviso, el mismo id que viaja
+en el payload (`student_id`; en `EXPORT_READY`, también `requester_id`). Así el orden se mantiene
+por persona, y un mensaje atascado no frena los avisos de todo un curso (issue #182).
 
 `GLOBAL_CONFIGURATION_CHANGED` lleva `organization_id: null` para cambios de plataforma y el UUID
 de la organización en el envelope para cambios tenant, incluyendo claves `org.*`. Se conserva
@@ -183,7 +187,7 @@ El consumidor usa `auto.offset.reset=earliest` solo cuando el grupo aún no tien
 1. La entidad de negocio y la fila de `administration.outbox_message` se escriben en **la misma
    transacción** (`Propagation.MANDATORY`).
 2. El publisher toma hasta 100 filas listas, en orden `createdAt ASC, id ASC`.
-3. La key es `param_key` (o el `partitionKey` del evento: actor, curso, alumno).
+3. La key es `param_key` (o el `partitionKey` del evento: actor, alumno o solicitante).
 4. Una fila en backoff **bloquea a las siguientes de su misma key**; las demás keys siguen.
 5. Reintentos: 5, con backoff exponencial de 2 s a 120 s.
 6. Al agotar intentos, la fila se publica en `<topic>.DLT` y queda `DEAD_LETTER`. Si el DLT también
@@ -204,6 +208,10 @@ publisher a la vez. Los detalles y sus límites están en
   (ver [09](09-despliegue.md#limitaciones-conocidas)).
 - Un evento salteado deja un hueco en la secuencia: los consumidores no deben asumir versiones
   contiguas.
+- Los descartes deliberados de una fuente filtrada (tipo no aceptado, organización o curso
+  rechazado) y los de un productor ajeno al consumidor no se copian al DLT del topic: se cuentan
+  en `backoffice.ingestion.dropped` con su motivo (`type_not_accepted`, `unreadable`,
+  `organization_mismatch` o `producer_not_accepted`) y dejan un único WARN con la causa segura.
 - La ingesta **no ordena por versión**: cada evento es un hecho independiente. El orden por versión
   solo aplica a los parámetros, donde se descarta un `payload.version` menor o igual al último
   aplicado para esa key.

@@ -57,7 +57,7 @@ import java.util.stream.Collectors;
  */
 @Service
 @RequiredArgsConstructor
-@SuppressWarnings("PMD.GodClass")
+@SuppressWarnings({"PMD.GodClass", "PMD.CommentSize"})
 public class GlobalParameterServiceImpl implements GlobalParameterService {
 
     /**

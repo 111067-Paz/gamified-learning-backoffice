@@ -108,6 +108,8 @@ class ChallengeEventConsumerTest {
     @Mock
     private RawEnvelopeIngestor rawEnvelopeIngestor;
 
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+
     private ChallengeEventConsumer challengeEventConsumer;
 
     @BeforeEach
@@ -121,8 +123,8 @@ class ChallengeEventConsumerTest {
     private ChallengeEventConsumer consumerWithT05(boolean t05Enabled) {
         return new ChallengeEventConsumer(OBJECT_MAPPER, organizationResolver, courseOrganizationGuard,
                 processedEventRegistry, deadLetterPublisher, ingestionRecorder,
-                new PracticeChallengeIngestor(rawEnvelopeIngestor, t05Enabled, T05_TYPES,
-                        new SimpleMeterRegistry()));
+                new PracticeChallengeIngestor(rawEnvelopeIngestor, t05Enabled, T05_TYPES, meterRegistry),
+                meterRegistry);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -191,13 +193,17 @@ class ChallengeEventConsumerTest {
     }
 
     @Test
-    @DisplayName("A record of an unknown producer is skipped: not counted as T03 and not dead-lettered")
-    void onChallengeEvent_unknownProducer_isSkipped() {
+    @DisplayName("A record of an unknown producer is skipped by cause: not counted as T03 and not dead-lettered")
+    void onChallengeEvent_unknownProducer_isSkippedAndCounted() {
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("tema-10-roadmap-service")));
 
         // THEN
         verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher, rawEnvelopeIngestor);
+        assertThat(meterRegistry.get(RawEnvelopeIngestor.DROPPED_METRIC)
+                .tag("source", ChallengeEventConsumer.SOURCE_TEAM)
+                .tag("reason", "producer_not_accepted").counter().count())
+                .isEqualTo(1.0);
     }
 
     @Test

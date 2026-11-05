@@ -277,6 +277,10 @@ class CourseSurveyIngestionIntegrationTest {
         jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, organization_id, source_team, topic, "
                 + "event_type, producer, occurred_at) VALUES (?, ?, ?, ?, ?, ?, now())",
                 eventId, TestOrganizations.ORGANIZATION_ID, SOURCE_TEAM, TOPIC, EVENT_TYPE, PRODUCER);
+        // ...and counted it once: the counter row is created on its first increment
+        IngestionCounter firstIngestion = IngestionCounter.emptyFor(SOURCE_TEAM);
+        firstIngestion.setEventsProcessed(1L);
+        counterRepository.saveAndFlush(firstIngestion);
 
         // WHEN
         consume(course, envelope(eventId, answer(course, "5")));
@@ -286,9 +290,7 @@ class CourseSurveyIngestionIntegrationTest {
         assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM reporting.ingested_event WHERE event_id = ?", Long.class, eventId)).isEqualTo(1L);
-        // The counter row is created lazily on the first increment, so a replay leaves it absent
-        assertThat(counterRepository.findById(SOURCE_TEAM).map(IngestionCounter::getEventsProcessed).orElse(0L))
-                .isZero();
+        assertThat(counter().getEventsProcessed()).isEqualTo(1L);
     }
 
     @Test

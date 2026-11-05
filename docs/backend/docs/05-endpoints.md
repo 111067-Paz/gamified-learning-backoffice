@@ -47,7 +47,7 @@ Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
 
 | Grupo | Base | Operaciones | Rol mínimo |
 |---|---|---:|---|
-| Parámetros | `/parameters` | 12 | Lectura: `PARAMETER_READERS`; escritura: `ADMIN` con `@RequirePermission` |
+| Parámetros | `/parameters` | 15 | Lectura: `PARAMETER_READERS`; escritura y descarga: `ADMIN` con `@RequirePermission` |
 | Sistema | `/system-settings` | 2 | Lectura: autenticado; escritura: `ADMIN` con `backoffice.settings.write` |
 | Git por organización | `/git-integrations/organization-repository` | 4 + callback | `ADMIN` con contexto de organización; resolución M2M con scope |
 | Auditoría | `/audit` | 1 | `ADMIN` |
@@ -81,6 +81,19 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 | GET | `/parameters/course-defaults/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `List<CourseParameterDefaultDto>` efectivo | 200 / 403 |
 | GET | `/parameters/course-defaults/{key}` | `PARAMETER_READERS` | — | `CourseParameterDefaultDto` | 200 / 404 |
 | POST | `/parameters/{key}/validate` | `PARAMETER_READERS` | `ValidateParameterRequestDto` (body opcional) | `ValidationResult` | 200 |
+| GET | `/parameters/export` | `ADMIN` (`backoffice.parameter.read`) | `type` obligatorio (`SYSTEM` o `COURSE`), `format` (`csv` por defecto, `pdf`, `xlsx`) | archivo | 200 / 400 / 403 |
+
+`GET /parameters/export` descarga una pestaña del catálogo: las mismas filas que `GET /parameters`
+(valores efectivos de la organización del header, o los de plataforma sin él), filtradas por
+`parameter_type`, sin importar su estado. Un parámetro dado de baja sale con estado `Inactivo` y
+cualquier otro con `Activo`, como el filtro de la pantalla. Columnas: Clave, Nombre, Descripción,
+Valor, Versión (numérica en Excel), Estado, Consumidores y Actualizado; el valor que no es texto se
+escribe como el JSON guardado y las filas siguen el orden de la pantalla (el número de la clave). El
+archivo no lleva quién cambió un parámetro. Se llama `export_parameters_{system|course}_<yyyyMMdd_HHmmss>.<ext>`,
+sale sin caché, y un `type` ausente o desconocido y un `format` desconocido responden 400. Usa los
+mismos escritores CSV/PDF/XLSX que el resto de las descargas (`ExportFileWriters`); el JSON de la
+pantalla se arma en el navegador y no pasa por este endpoint. El literal `/export` precede a
+`/{key}`, así que una clave que se llame `export` no se puede leer por clave.
 
 `GET /parameters` omite PAR-26 (se administra desde SYS-06). La lectura/escritura por clave,
 el historial y las definiciones se conservan. El owner canónico de T08 es `T08_ACCOUNTING`.
@@ -333,12 +346,22 @@ Se calculan con las mismas reglas de anonimato que los KPI de CSAT (`CsatKpiCalc
 
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
-| POST | `/reports/exports` | `ADMIN_OR_PROFESSOR` | `ExportRequestDto` | `ExportJobResponseDto` | 202 |
+| POST | `/reports/exports` | `ADMIN_OR_PROFESSOR` | `ExportRequestDto` | `ExportJobResponseDto` | 202 / 422 |
 | GET | `/reports/exports/{id}` | `ADMIN_OR_PROFESSOR` | — | `ExportJobResponseDto` | 200 / 404 |
 | GET | `/reports/exports/{id}/download` | `ADMIN_OR_PROFESSOR` | — | bytes + `Content-Disposition` | 200 / 404 / 409 / 410 |
 
-**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `filters` (`AuditExportFiltersDto`, solo
-`PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`).
+**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `language`, `filters` (`AuditExportFiltersDto`,
+solo `PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`).
+
+**Idioma (`language`).** `es` (default), `en` o `pt`; cualquier otro valor es un 400. El job lo guarda
+(`export_job.language`, V173) y el PDF y el Excel escriben en ese idioma lo que rodea a la tabla: título,
+descripción, etiquetas de las tarjetas, palabra «Reporte», pie de página, nombre de la hoja y nota. Los
+encabezados y los valores de la tabla siguen en español (los comparte el CSV).
+
+**Reporte sin datos.** Antes de crear el job, el backend cuenta las filas con la misma consulta y el mismo
+alcance que usará el archivo. Si no hay ninguna responde **422 `BACKOFFICE_EXPORT_NO_DATA`** y no crea el job,
+para CSV, PDF y XLSX. Vale para las exportaciones asíncronas de este endpoint; `CsatKpiExportServiceImpl` no
+pasa por esta comprobación.
 
 **Export `DYNAMIC_METRICS`**: ejecuta el motor de `POST /reports/run` con la definición del pedido y escribe
 **todas** sus filas (sin paginar) en CSV, PDF o Excel. El pedido lleva **exactamente una** de dos fuentes, con

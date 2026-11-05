@@ -68,14 +68,15 @@ public final class ActivityAggregator {
         Map<List<String>, StudentSnapshot> population = new HashMap<>();
         for (StudentSnapshot student : students) {
             if (plan.riskLevels().isEmpty() || plan.riskLevels().contains(student.riskLevel())) {
-                population.put(enrolmentKey(student.courseId(), student.studentId()), student);
+                population.put(enrolmentOf(student.courseId(), student.studentId()), student);
             }
         }
         return population;
     }
 
-    // List.of rejects nulls, and a snapshot can arrive without a course.
-    private static List<String> enrolmentKey(String courseId, String studentId) {
+    // Key of an enrolment. A roster row may lack its course and List.of
+    // rejects null: one such row must not fail the whole report.
+    private static List<String> enrolmentOf(String courseId, String studentId) {
         return Arrays.asList(courseId, studentId);
     }
 
@@ -99,7 +100,7 @@ public final class ActivityAggregator {
     // inside [start, end) of the period.
     private static void addFact(ReportPlan plan, Map<List<String>, StudentSnapshot> population,
                                 Map<List<String>, GroupAccumulator> groups, AttemptFact fact) {
-        StudentSnapshot student = population.get(enrolmentKey(fact.courseId(), fact.studentId()));
+        StudentSnapshot student = population.get(enrolmentOf(fact.courseId(), fact.studentId()));
         Instant occurredAt = fact.occurredAt();
         if (student == null || occurredAt.isBefore(plan.period().start()) || !occurredAt.isBefore(plan.period().end())) {
             return;

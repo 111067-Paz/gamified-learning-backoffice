@@ -246,6 +246,30 @@ public class SystemSettingServiceImpl implements SystemSettingService {
                 days(limits, SystemSettingRules.MAX_DAYS));
     }
 
+    /**
+     * Reads SYS-07 for an organization: its override or the catalog value.
+     * A missing, null or unreadable value means no logo, never a failure.
+     *
+     * @param organizationId organization whose logo is asked for
+     * @return the logo as a base64 data URL, or empty
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findOrganizationLogo(UUID organizationId) {
+        if (organizationId == null) {
+            return Optional.empty();
+        }
+        Optional<SystemSetting> catalog = systemSettingRepository.findById(SystemSettingRules.ORGANIZATION_LOGO);
+        if (catalog.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<OrganizationSystemSetting> override = organizationSystemSettingRepository
+                .findByOrganizationIdAndSettingKey(organizationId, SystemSettingRules.ORGANIZATION_LOGO);
+        Object value = readValue(catalog.get(),
+                override.map(OrganizationSystemSetting::getValue).orElse(catalog.get().getValue()));
+        return value instanceof String logo && !logo.isBlank() ? Optional.of(logo) : Optional.empty();
+    }
+
     private SystemSettingResponseDto toDto(SystemSetting setting) {
         if (SystemSettingRules.INSTITUTIONAL_DOMAIN.equals(setting.getSettingKey())) {
             return institutionalDomainsDto();

@@ -39,7 +39,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     /** Parameter name for threshold identifier. */
     private static final String THRESHOLD_ID_PARAM = "thresholdId";
 
-    /** Message prefix of a missing threshold. */
+    /** Message prefix when a threshold id matches no threshold. */
     private static final String THRESHOLD_NOT_FOUND = "Alert threshold not found with ID: ";
 
     /** Repository managing alert thresholds. */

@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
+import com.lowagie.text.pdf.PdfDictionary;
+import com.lowagie.text.pdf.PdfName;
 import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.PdfStream;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -10,8 +14,10 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -92,6 +98,26 @@ class PdfStreamGeneratorImplTest {
         assertTrue(extractText(pdf).contains("No hay registros para mostrar."));
     }
 
+    private static boolean hasImageOnFirstPage(final byte[] pdf) throws IOException {
+        PdfReader reader = new PdfReader(pdf);
+        try {
+            PdfDictionary resources = reader.getPageN(1).getAsDict(PdfName.RESOURCES);
+            PdfDictionary xObjects = resources == null ? null : resources.getAsDict(PdfName.XOBJECT);
+            if (xObjects == null) {
+                return false;
+            }
+            for (PdfName key : xObjects.getKeys()) {
+                PdfStream stream = xObjects.getAsStream(key);
+                if (stream != null && PdfName.IMAGE.equals(stream.getAsName(PdfName.SUBTYPE))) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            reader.close();
+        }
+    }
+
     private static String extractText(final byte[] pdf) throws IOException {
         PdfReader reader = new PdfReader(pdf);
         try {
@@ -146,5 +172,193 @@ class PdfStreamGeneratorImplTest {
         // THEN
         byte[] written = baos.toByteArray();
         assertTrue(written.length > 0);
+    }
+
+    /** A 1x1 PNG, as the system setting stores a logo. */
+    private static final String PNG_LOGO = "data:image/png;base64,"
+            + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    private static ExportReportMeta meta(final String logo) {
+        return meta(null, logo);
+    }
+
+    private static ExportReportMeta meta(final String organizationName, final String logo) {
+        return new ExportReportMeta("Reporte de intentos y desafíos por alumno",
+                "Resumen de intentos, desafíos y nivel de riesgo de los estudiantes.",
+                new ExportReportMeta.Organization(organizationName, logo),
+                "20/10/2026 16:41", List.of(
+                        new ExportReportMeta.Item("Fecha de generación", "20/10/2026 16:41"),
+                        new ExportReportMeta.Item("Total de alumnos", "5"),
+                        new ExportReportMeta.Item("Curso", "Programación IV")));
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with report information writes title, description, facts and footer")
+    void generatePdfBytes_withMeta_writesTitleDescriptionFactsAndFooter() throws IOException {
+        // GIVEN
+        List<String> headers = List.of("Alumno", "Nivel de riesgo");
+        List<List<String>> rows = List.of(List.of("Ana Pérez", "Riesgo bajo"));
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(meta(null), headers, rows));
+
+        // THEN
+        assertTrue(text.contains("Reporte de intentos y desafíos por alumno"), "title missing in: " + text);
+        assertTrue(text.contains("Resumen de intentos, desafíos"), "description missing in: " + text);
+        assertTrue(text.contains("Total de alumnos"), "fact label missing in: " + text);
+        assertTrue(text.contains("Programación IV"), "course missing in: " + text);
+        assertTrue(text.contains("Generado el 20/10/2026 16:41"), "generation date missing in: " + text);
+        assertTrue(text.contains("Pág. 1 de"), "page number missing in: " + text);
+        assertTrue(text.contains("Ana Pérez"), "data cell missing in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with the name of the organization writes it in the header next to the word Reporte")
+    void generatePdfBytes_withOrganizationName_writesItInTheHeader() throws IOException {
+        // GIVEN
+        ExportReportMeta meta = meta("Tecnológica Universitaria Provincial", null);
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(meta, List.of("Alumno"), List.of(List.of("Ana"))));
+
+        // THEN
+        assertTrue(text.contains("Tecnológica Universitaria Provincial"), "name missing in: " + text);
+        assertTrue(text.contains("Reporte"), "word missing in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes without a name writes only the word Reporte in the header")
+    void generatePdfBytes_withoutOrganizationName_writesNoName() throws IOException {
+        // GIVEN
+        ExportReportMeta meta = meta(null, null);
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(meta, List.of("Alumno"), List.of(List.of("Ana"))));
+
+        // THEN
+        assertFalse(text.contains("|   Reporte"), "unexpected separator in: " + text);
+        assertTrue(text.contains("Reporte"), "word missing in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with a PNG logo still writes a valid report")
+    void generatePdfBytes_withPngLogo_drawsTheImageInTheHeader() throws IOException {
+        // GIVEN
+        List<List<String>> rows = List.of(List.of("Ana Pérez"));
+
+        // WHEN
+        byte[] result = generator.generatePdfBytes(meta(PNG_LOGO), List.of("Alumno"), rows);
+
+        // THEN: a valid PDF whose first page really carries an image
+        assertTrue(new String(result, 0, 5, StandardCharsets.ISO_8859_1).startsWith("%PDF"));
+        assertTrue(hasImageOnFirstPage(result), "the PNG logo was not drawn");
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with a logo OpenPDF cannot read (SVG) skips the image instead of failing")
+    void generatePdfBytes_withSvgLogo_skipsTheImage() throws IOException {
+        // GIVEN
+        String svgLogo = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(meta(svgLogo), List.of("Alumno"),
+                List.of(List.of("Ana Pérez"))));
+
+        // THEN
+        assertTrue(text.contains("Reporte de intentos y desafíos por alumno"), "report missing in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with a logo OpenPDF cannot read (SVG) draws no image")
+    void generatePdfBytes_withSvgLogo_drawsNoImage() throws IOException {
+        // GIVEN
+        String svgLogo = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+
+        // WHEN
+        byte[] result = generator.generatePdfBytes(meta(svgLogo), List.of("Alumno"), List.of(List.of("Ana Pérez")));
+
+        // THEN
+        assertFalse(hasImageOnFirstPage(result), "an unreadable logo must leave the header without image");
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with a broken logo skips the image instead of failing")
+    void generatePdfBytes_withBrokenLogo_skipsTheImage() throws IOException {
+        // GIVEN
+        String brokenLogo = "data:image/png;base64,AAAA";
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(meta(brokenLogo), List.of("Alumno"),
+                List.of(List.of("Ana Pérez"))));
+
+        // THEN
+        assertTrue(text.contains("Ana Pérez"), "data cell missing in: " + text);
+        assertFalse(hasImageOnFirstPage(generator.generatePdfBytes(meta(brokenLogo), List.of("Alumno"),
+                List.of(List.of("Ana Pérez")))), "a broken logo must leave the header without image");
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with report information and many rows puts the footer on every page")
+    void generatePdfBytes_withMetaAndManyRows_numbersEveryPage() throws IOException {
+        // GIVEN
+        List<List<String>> rows = new ArrayList<>();
+        for (int i = 0; i < 120; i++) {
+            rows.add(List.of("Alumno " + i));
+        }
+
+        // WHEN
+        byte[] result = generator.generatePdfBytes(meta(null), List.of("Alumno"), rows);
+
+        // THEN: every page says its own number and the real total (the text of the total comes after the "de")
+        PdfReader reader = new PdfReader(result);
+        try {
+            int pages = reader.getNumberOfPages();
+            assertTrue(pages > 1);
+            PdfTextExtractor extractor = new PdfTextExtractor(reader);
+            for (int page = 1; page <= pages; page++) {
+                String text = extractor.getTextFromPage(page);
+                assertTrue(text.matches("(?s).*Pág\\. " + page + " de\\s*" + pages + "\\b.*"),
+                        "page " + page + " of " + pages + " has no 'Pág. N de M' footer in: " + text);
+            }
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with report information and no rows keeps the notice under the cover")
+    void generatePdfBytes_withMetaAndNoRows_writesCoverAndNotice() throws IOException {
+        // GIVEN / WHEN
+        String text = extractText(generator.generatePdfBytes(meta(null), List.of("Alumno"), List.of()));
+
+        // THEN
+        assertTrue(text.contains("Reporte de intentos y desafíos por alumno"), "title missing in: " + text);
+        assertTrue(text.contains("No hay registros para mostrar."), "notice missing in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes without report information writes no cover and no footer")
+    void generatePdfBytes_withoutMeta_hasNoFooter() throws IOException {
+        // GIVEN / WHEN
+        String text = extractText(generator.generatePdfBytes(null, List.of("Alumno"), List.of(List.of("Ana"))));
+
+        // THEN
+        assertFalse(text.contains("Pág."), "unexpected footer in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes writes the brand word and the footer in the language of the report")
+    void generatePdfBytes_withEnglishMeta_writesTheBrandAndFooterInEnglish() throws IOException {
+        // GIVEN
+        ExportReportMeta english = meta("UTN FRC", null).withLanguage("en");
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(english, List.of("Alumno"), List.of(List.of("Ana"))));
+
+        // THEN
+        assertTrue(text.contains("UTN FRC   |   Report"), "brand missing in: " + text);
+        assertTrue(text.contains("Generated on 20/10/2026 16:41"), "generation date missing in: " + text);
+        assertTrue(text.contains("Page 1 of"), "page number missing in: " + text);
+        assertFalse(text.contains("Generado el"), "Spanish footer in: " + text);
     }
 }

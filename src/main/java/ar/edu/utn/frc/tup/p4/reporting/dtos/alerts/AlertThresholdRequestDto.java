@@ -15,12 +15,9 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 
-// The builder default of enabled is true, while the Jackson creator leaves it
-// null on purpose so an update can tell an absent field from a sent one.
 /**
  * Request payload to create or update an alert threshold (HU14).
  */
-@SuppressWarnings({"PMD.UnusedAssignment", "PMD.NullAssignment"})
 @Getter
 @Setter
 @Builder
@@ -54,6 +51,7 @@ public class AlertThresholdRequestDto {
 
     /** Whether the threshold is enabled. Defaults to true if null. */
     @Builder.Default
+    @SuppressWarnings("PMD.UnusedAssignment") // the builder default; Jackson's creator nulls it
     private Boolean enabled = true;
 
     /**
@@ -79,6 +77,7 @@ public class AlertThresholdRequestDto {
      * so an absent enabled stays null, as the constructor binding left it.
      */
     @JsonCreator
+    @SuppressWarnings("PMD.NullAssignment") // null means "absent from the body"
     public AlertThresholdRequestDto() {
         this.durationMinutesPresent = false;
         this.enabled = null;

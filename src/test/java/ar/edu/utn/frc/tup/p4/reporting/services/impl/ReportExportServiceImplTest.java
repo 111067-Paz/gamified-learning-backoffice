@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.AuditExportFiltersDto;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -60,7 +62,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -94,6 +100,9 @@ class ReportExportServiceImplTest {
     @Mock
     private DynamicExportDefinitionCodec definitionCodec;
 
+    @Mock
+    private ExportDataPrecheck dataPrecheck;
+
     private ModelMapper modelMapper;
     private ReportExportServiceImpl reportExportService;
 
@@ -111,7 +120,8 @@ class ReportExportServiceImplTest {
                 expiredExportContentPurger,
                 fileWriters(),
                 filterCodec(),
-                definitionCodec
+                definitionCodec,
+                dataPrecheck
         );
     }
 
@@ -166,6 +176,72 @@ class ReportExportServiceImplTest {
         assertEquals(ExportStatus.PENDING, response.getStatus());
         assertEquals(ExportType.DYNAMIC_METRICS, response.getExportType());
         verify(asyncProcessor).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("requestExport keeps the language of the request in the job, and Spanish when it names none")
+    void requestExport_language_isKeptInTheJob() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        stubDefinition(USER_ADMIN, definition(null));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS)
+                .format(ExportFormat.CSV).language("en").build());
+        reportExportService.requestExport(ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS)
+                .format(ExportFormat.CSV).build());
+
+        // THEN
+        ArgumentCaptor<ExportJob> saved = ArgumentCaptor.forClass(ExportJob.class);
+        verify(exportJobRepository, times(2)).save(saved.capture());
+        assertEquals("en", saved.getAllValues().get(0).getLanguage());
+        assertEquals("es", saved.getAllValues().get(1).getLanguage());
+    }
+
+    @Test
+    @DisplayName("requestExport asks the precheck for rows with the scope of the request before creating the job")
+    void requestExport_cohortSummary_runsTheDataPrecheckBeforeSavingTheJob() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.COHORT_SUMMARY)
+                .courseId(COURSE_ID)
+                .build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(request);
+
+        // THEN
+        InOrder order = inOrder(dataPrecheck, exportJobRepository);
+        order.verify(dataPrecheck).requireData(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), eq(ORGANIZATION_A),
+                any(), isNull());
+        order.verify(exportJobRepository).save(any(ExportJob.class));
+    }
+
+    @Test
+    @DisplayName("requestExport for a report with no rows is refused: no job is saved and nothing is dispatched")
+    void requestExport_reportWithNoData_throwsAndCreatesNoJob() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.COHORT_SUMMARY)
+                .courseId(COURSE_ID)
+                .format(ExportFormat.PDF)
+                .build();
+        doThrow(new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, Map.of(),
+                ExportDataPrecheck.NO_DATA_MESSAGE))
+                .when(dataPrecheck).requireData(any(), any(), any(), any(), any());
+
+        // WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> reportExportService.requestExport(request));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, thrown.getErrorCode());
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
     }
 
     @Test
@@ -679,7 +755,8 @@ class ReportExportServiceImplTest {
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
-                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec);
+                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec,
+                dataPrecheck);
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         stubDefinition(USER_PROF, definition(null));
 
@@ -697,7 +774,8 @@ class ReportExportServiceImplTest {
         setAuth(USER_ADMIN, "ROLE_ADMIN");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
-                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec);
+                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec,
+                dataPrecheck);
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         stubDefinition(USER_ADMIN, definition(null));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -718,7 +796,8 @@ class ReportExportServiceImplTest {
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
-                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec);
+                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec,
+                dataPrecheck);
         ExportRequestDto request = ExportRequestDto.builder()
                 .exportType(ExportType.DYNAMIC_METRICS).courseId(COURSE_ID).build();
         stubDefinition(USER_PROF, definition(COURSE_ID));

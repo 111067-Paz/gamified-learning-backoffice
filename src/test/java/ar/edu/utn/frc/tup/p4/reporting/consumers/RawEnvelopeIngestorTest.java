@@ -210,6 +210,23 @@ class RawEnvelopeIngestorTest {
     }
 
     @Test
+    @DisplayName("An organization mismatch of a source filtered by type is dropped by cause, never copied to the shared DLT")
+    void ingest_untrustedOrganizationWithAcceptedTypes_isDroppedAsOrganizationMismatch() {
+        // GIVEN
+        when(organizationResolver.resolve(any(), any()))
+                .thenThrow(new IllegalArgumentException("Event organization is unknown or suspended"));
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("BALANCE_CHANGED"));
+
+        // THEN
+        verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
+        assertThat(drops("organization_mismatch")).isEqualTo(1.0);
+        assertThat(meterRegistry.find(RawEnvelopeIngestor.DROPPED_METRIC)
+                .tag("reason", "unreadable").counter()).isNull();
+    }
+
+    @Test
     @DisplayName("A malformed envelope of a source without filter goes to the DLT and is not counted as dropped")
     void ingest_malformedEnvelopeWithoutFilter_isNotCountedAsDropped() {
         // WHEN

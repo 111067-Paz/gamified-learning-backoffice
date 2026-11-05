@@ -62,7 +62,10 @@ public class ReportExportController {
                     + "exactly one of `config` (the definition) or `template_id` (a template of the caller). The "
                     + "course comes from the definition (none = the whole platform, ADMIN only) and the period is "
                     + "resolved when the export is requested. `config` and `template_id` on any other type are "
-                    + "rejected with 400.")
+                    + "rejected with 400. A report that has no rows is refused with 422 `BACKOFFICE_EXPORT_NO_DATA` "
+                    + "before the job is created, whatever the format. The PDF carries the organization logo (PNG), "
+                    + "a title, a description, the generation date, the number of students and the course, and a "
+                    + "footer with the page number.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
@@ -88,8 +91,9 @@ public class ReportExportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "422",
-                    description = "Unprocessable - the DYNAMIC_METRICS period is out of the limits, or the saved "
-                            + "template no longer passes the report rules",
+                    description = "Unprocessable - the report has no rows to export (`BACKOFFICE_EXPORT_NO_DATA`, "
+                            + "checked before any job exists, for CSV, PDF and XLSX); the DYNAMIC_METRICS period is "
+                            + "out of the limits, or the saved template no longer passes the report rules",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",

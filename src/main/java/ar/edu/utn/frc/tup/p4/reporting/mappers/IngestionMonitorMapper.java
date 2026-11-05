@@ -21,13 +21,13 @@ public class IngestionMonitorMapper {
     /** Entity to DTO mapping of the events, as the latest-events endpoint does. */
     private final ModelMapper modelMapper;
 
-    /** Course of each event: it tells course events from platform ones. */
+    /** Course and challenge of each event; no course means a platform event. */
     private final EventCourseResolver eventCourseResolver;
 
     // Same mapping as IngestionReportServiceImpl#toDto, so an event reads the
     // same in the latest events and in the history.
     /**
-     * Maps an accepted event, without its payload, with its course and scope.
+     * Maps an accepted event without its payload: course, scope, challenge.
      *
      * @param event accepted event
      * @return the DTO
@@ -37,6 +37,7 @@ public class IngestionMonitorMapper {
         String courseId = eventCourseResolver.courseIdOf(event.getPayload());
         dto.setCourseId(courseId);
         dto.setScope(courseId == null ? IngestionScope.PLATFORM : IngestionScope.COURSE);
+        dto.setChallengeId(eventCourseResolver.challengeIdOf(event.getPayload()));
         return dto;
     }
 
