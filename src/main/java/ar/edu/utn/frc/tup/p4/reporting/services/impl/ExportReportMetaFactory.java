@@ -49,6 +49,11 @@ public class ExportReportMetaFactory {
     /** Shown for the course of a report of one whole organization. */
     static final String WHOLE_ORGANIZATION = "Toda la organización";
 
+    /** Note under the tables that show a risk level. */
+    static final String RISK_NOTE = "Nivel de riesgo: indicador de "
+            + "seguimiento que debe interpretarse junto con la evolución y "
+            + "la última actividad del estudiante.";
+
     /** Tells how a course is called. */
     private final ExportNameResolver nameResolver;
 
@@ -92,7 +97,8 @@ public class ExportReportMetaFactory {
         info.add(new ExportReportMeta.Item(LABEL_GENERATED_AT, generated));
         info.addAll(subjectItems(type, job, rowCount));
         return new ExportReportMeta(titleOf(type), descriptionOf(type),
-                organization, generated, info);
+                organization, generated, info)
+                .withSheet(sheetNameOf(type), noteOf(type));
     }
 
     private String logoOf(final ExportJob job) {
@@ -149,6 +155,27 @@ public class ExportReportMetaFactory {
                 .filter(ExportCells::isUsableName)
                 .orElse(COURSE_FALLBACK);
         return new ExportReportMeta.Item(LABEL_COURSE, name);
+    }
+
+    // Short name of the sheet of the spreadsheet (31 characters at most).
+    private static String sheetNameOf(final ExportType type) {
+        return switch (type) {
+            case COHORT_SUMMARY -> "Resumen del curso";
+            case TEACHER_PANEL -> "Panel docente";
+            case STUDENTS_AT_RISK -> "Alumnos en riesgo";
+            case PARAMETERS_AUDIT -> "Auditoría de parámetros";
+            case DYNAMIC_METRICS -> "Métricas";
+            case AI_CONSUMPTION_METRICS -> "Consumo de IA";
+        };
+    }
+
+    // The note under the table of a spreadsheet, "Label: text", or empty.
+    private static String noteOf(final ExportType type) {
+        return switch (type) {
+            case COHORT_SUMMARY, TEACHER_PANEL, STUDENTS_AT_RISK -> RISK_NOTE;
+            case PARAMETERS_AUDIT, DYNAMIC_METRICS,
+                 AI_CONSUMPTION_METRICS -> "";
+        };
     }
 
     private static String titleOf(final ExportType type) {
