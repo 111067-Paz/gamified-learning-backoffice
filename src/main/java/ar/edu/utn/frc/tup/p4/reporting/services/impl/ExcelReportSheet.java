@@ -62,14 +62,15 @@ final class ExcelReportSheet {
         final int lastRow = firstRow + table.rows().size() - 1;
         cover.writeNote(Math.max(lastRow, headerRow) + NOTE_GAP, meta.note(),
                 columns);
-        settle(sheet, headerRow, lastRow, columns, meta.title());
+        settle(sheet, headerRow, lastRow, columns, meta);
     }
 
     // Filters the table and sets the page to print. Nothing is frozen: the
     // cover above the table would stay fixed and leave no room to scroll.
     private static void settle(final SXSSFSheet sheet, final int headerRow,
                                final int lastRow, final int columns,
-                               final String title) {
+                               final ExportReportMeta meta) {
+        final ReportTexts texts = ReportTexts.of(meta.language());
         if (lastRow >= headerRow && columns > 0) {
             sheet.setAutoFilter(new CellRangeAddress(headerRow, lastRow, 0,
                     columns - 1));
@@ -79,8 +80,9 @@ final class ExcelReportSheet {
         sheet.getPrintSetup().setLandscape(true);
         sheet.getPrintSetup().setFitWidth((short) 1);
         sheet.getPrintSetup().setFitHeight((short) 0);
-        sheet.getFooter().setLeft(title);
-        sheet.getFooter().setRight("Pág. &P de &N");
+        sheet.getFooter().setLeft(meta.title());
+        sheet.getFooter().setRight(texts.get("footer.page")
+                + " &P " + texts.get("footer.of") + " &N");
     }
 
     // Each column fits its longest text, within a range.

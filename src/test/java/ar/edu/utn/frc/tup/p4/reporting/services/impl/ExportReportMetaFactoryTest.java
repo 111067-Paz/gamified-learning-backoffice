@@ -45,6 +45,8 @@ class ExportReportMetaFactoryTest {
     @Mock
     private OrganizationNamePort organizationNamePort;
 
+    private static final ReportTexts ES = ReportTexts.of("es");
+
     private ExportReportMetaFactory factory;
 
     @BeforeEach
@@ -82,9 +84,9 @@ class ExportReportMetaFactoryTest {
         assertTrue(meta.description().contains("intentos, desafíos y nivel de riesgo"));
         assertEquals("logo", meta.organization().logoDataUrl());
         assertEquals("TUP", meta.organization().name());
-        assertEquals("5", valueOf(meta, ExportReportMetaFactory.LABEL_TOTAL_STUDENTS));
-        assertEquals("Programación IV", valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
-        assertEquals("20/10/2026 16:41", valueOf(meta, ExportReportMetaFactory.LABEL_GENERATED_AT));
+        assertEquals("5", valueOf(meta, ES.get("label.total_students")));
+        assertEquals("Programación IV", valueOf(meta, ES.get("label.course")));
+        assertEquals("20/10/2026 16:41", valueOf(meta, ES.get("label.generated_at")));
         assertEquals("20/10/2026 16:41", meta.generatedAt());
     }
 
@@ -111,7 +113,7 @@ class ExportReportMetaFactoryTest {
         ExportReportMeta meta = factory.build(job(ExportType.TEACHER_PANEL, COURSE_ID), GENERATED_AT, 3, ExportReportMeta.Organization.NONE);
 
         // THEN
-        assertEquals(ExportReportMetaFactory.COURSE_FALLBACK, valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
+        assertEquals(ES.get("course.fallback"), valueOf(meta, ES.get("label.course")));
     }
 
     @Test
@@ -125,8 +127,8 @@ class ExportReportMetaFactoryTest {
 
         // THEN
         assertEquals("Reporte de alumnos en riesgo académico", meta.title());
-        assertEquals("2", valueOf(meta, ExportReportMetaFactory.LABEL_STUDENTS_AT_RISK));
-        assertNull(valueOf(meta, ExportReportMetaFactory.LABEL_TOTAL_STUDENTS));
+        assertEquals("2", valueOf(meta, ES.get("label.students_at_risk")));
+        assertNull(valueOf(meta, ES.get("label.total_students")));
     }
 
     @Test
@@ -137,8 +139,8 @@ class ExportReportMetaFactoryTest {
 
         // THEN
         assertEquals("Reporte de métricas personalizado", meta.title());
-        assertEquals("12", valueOf(meta, ExportReportMetaFactory.LABEL_RECORDS));
-        assertEquals(ExportReportMetaFactory.WHOLE_ORGANIZATION, valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
+        assertEquals("12", valueOf(meta, ES.get("label.records")));
+        assertEquals(ES.get("course.whole_organization"), valueOf(meta, ES.get("label.course")));
     }
 
     @Test
@@ -152,7 +154,7 @@ class ExportReportMetaFactoryTest {
         ExportReportMeta meta = factory.build(platformJob, GENERATED_AT, 12, null);
 
         // THEN
-        assertEquals(ExportReportMetaFactory.WHOLE_PLATFORM, valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
+        assertEquals(ES.get("course.whole_platform"), valueOf(meta, ES.get("label.course")));
     }
 
     @Test
@@ -164,9 +166,56 @@ class ExportReportMetaFactoryTest {
 
         // THEN
         assertEquals("Resumen del curso", cohort.sheetName());
-        assertEquals(ExportReportMetaFactory.RISK_NOTE, cohort.note());
+        assertEquals(ES.get("note.risk"), cohort.note());
         assertEquals("Auditoría de parámetros", audit.sheetName());
         assertEquals("", audit.note());
+    }
+
+    @Test
+    @DisplayName("build writes every text around the table in the language of the job")
+    void build_jobInEnglishOrPortuguese_writesTheTextsInThatLanguage() {
+        // GIVEN
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.of("Programación IV"));
+        ExportJob english = job(ExportType.COHORT_SUMMARY, COURSE_ID);
+        english.setLanguage("en");
+        ExportJob portuguese = job(ExportType.COHORT_SUMMARY, COURSE_ID);
+        portuguese.setLanguage("pt");
+
+        // WHEN
+        ExportReportMeta en = factory.build(english, GENERATED_AT, 5, null);
+        ExportReportMeta pt = factory.build(portuguese, GENERATED_AT, 5, null);
+
+        // THEN
+        assertEquals("Attempts and challenges report by student", en.title());
+        assertEquals("Course summary", en.sheetName());
+        assertEquals("Total students", valueLabelAt(en, 1));
+        assertEquals("en", en.language());
+        assertEquals("Relatório de tentativas e desafios por aluno", pt.title());
+        assertEquals("Total de alunos", valueLabelAt(pt, 1));
+        assertTrue(pt.note().startsWith("Nível de risco:"));
+        assertEquals("pt", pt.language());
+    }
+
+    @Test
+    @DisplayName("build writes Spanish when the job names no language or one that is not supported")
+    void build_noLanguageOrUnsupported_writesSpanish() {
+        // GIVEN
+        ExportJob unsupported = job(ExportType.PARAMETERS_AUDIT, null);
+        unsupported.setLanguage("fr");
+
+        // WHEN
+        ExportReportMeta byDefault = factory.build(job(ExportType.PARAMETERS_AUDIT, null), GENERATED_AT, 1, null);
+        ExportReportMeta fallback = factory.build(unsupported, GENERATED_AT, 1, null);
+
+        // THEN
+        assertEquals("Auditoría de parámetros globales", byDefault.title());
+        assertEquals("es", byDefault.language());
+        assertEquals("Auditoría de parámetros globales", fallback.title());
+        assertEquals("es", fallback.language());
+    }
+
+    private static String valueLabelAt(final ExportReportMeta meta, final int index) {
+        return meta.info().get(index).label();
     }
 
     @Test
@@ -177,9 +226,9 @@ class ExportReportMetaFactoryTest {
 
         // THEN
         assertEquals("Auditoría de parámetros globales", meta.title());
-        assertEquals("40", valueOf(meta, ExportReportMetaFactory.LABEL_RECORDS));
-        assertNull(valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
-        assertNull(valueOf(meta, ExportReportMetaFactory.LABEL_TOTAL_STUDENTS));
+        assertEquals("40", valueOf(meta, ES.get("label.records")));
+        assertNull(valueOf(meta, ES.get("label.course")));
+        assertNull(valueOf(meta, ES.get("label.total_students")));
     }
 
     @Test

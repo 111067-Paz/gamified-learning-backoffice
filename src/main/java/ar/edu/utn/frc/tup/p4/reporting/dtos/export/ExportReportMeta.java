@@ -41,6 +41,9 @@ public final class ExportReportMeta {
     /** Note shown under the table of a spreadsheet, or empty. */
     private final String note;
 
+    /** Language of the texts around the table: es, en or pt. */
+    private final String language;
+
     /**
      * Missing parts become empty, so a writer never sees a null.
      * @param reportTitle name of the report
@@ -59,7 +62,7 @@ public final class ExportReportMeta {
                         Organization.NONE),
                 orEmpty(generated),
                 List.copyOf(Objects.requireNonNullElse(facts, List.of())),
-                "", "");
+                "", "", "es");
     }
 
     /**
@@ -71,7 +74,18 @@ public final class ExportReportMeta {
     public ExportReportMeta withSheet(final String sheet,
                                       final String footnote) {
         return new ExportReportMeta(title, description, organization,
-                generatedAt, info, orEmpty(sheet), orEmpty(footnote));
+                generatedAt, info, orEmpty(sheet), orEmpty(footnote),
+                language);
+    }
+
+    /**
+     * The same report with the language of the texts around its table.
+     * @param lang es, en or pt
+     * @return a copy that carries it
+     */
+    public ExportReportMeta withLanguage(final String lang) {
+        return new ExportReportMeta(title, description, organization,
+                generatedAt, info, sheetName, note, lang);
     }
 
     private static String orEmpty(final String text) {

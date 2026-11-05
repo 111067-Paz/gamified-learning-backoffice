@@ -99,8 +99,11 @@ final class PdfReportFooter extends PdfPageEventHelper {
 
     // "Generado el <date>   |   Pág. N de"; the total goes after it.
     private String rightText(final int page) {
-        final String generated = meta.generatedAt().isBlank()
-                ? "" : "Generado el " + meta.generatedAt() + "   |   ";
-        return generated + "Pág. " + page + " de";
+        final ReportTexts texts = ReportTexts.of(meta.language());
+        final String generated = meta.generatedAt().isBlank() ? ""
+                : texts.get("footer.generated") + " " + meta.generatedAt()
+                + "   |   ";
+        return generated + texts.get("footer.page") + " " + page + " "
+                + texts.get("footer.of");
     }
 }

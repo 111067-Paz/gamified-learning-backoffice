@@ -323,8 +323,13 @@ Se calculan con las mismas reglas de anonimato que los KPI de CSAT (`CsatKpiCalc
 | GET | `/reports/exports/{id}` | `ADMIN_OR_PROFESSOR` | — | `ExportJobResponseDto` | 200 / 404 |
 | GET | `/reports/exports/{id}/download` | `ADMIN_OR_PROFESSOR` | — | bytes + `Content-Disposition` | 200 / 404 / 409 / 410 |
 
-**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `filters` (`AuditExportFiltersDto`, solo
-`PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`).
+**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `language`, `filters` (`AuditExportFiltersDto`,
+solo `PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`).
+
+**Idioma (`language`).** `es` (default), `en` o `pt`; cualquier otro valor es un 400. El job lo guarda
+(`export_job.language`, V173) y el PDF y el Excel escriben en ese idioma lo que rodea a la tabla: título,
+descripción, etiquetas de las tarjetas, palabra «Reporte», pie de página, nombre de la hoja y nota. Los
+encabezados y los valores de la tabla siguen en español (los comparte el CSV).
 
 **Reporte sin datos.** Antes de crear el job, el backend cuenta las filas con la misma consulta y el mismo
 alcance que usará el archivo. Si no hay ninguna responde **422 `BACKOFFICE_EXPORT_NO_DATA`** y no crea el job,
