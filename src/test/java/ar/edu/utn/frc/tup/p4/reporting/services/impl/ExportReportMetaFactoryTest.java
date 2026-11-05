@@ -156,6 +156,20 @@ class ExportReportMetaFactoryTest {
     }
 
     @Test
+    @DisplayName("build names the sheet of each report and notes the risk level only where it is shown")
+    void build_eachType_namesTheSheetAndNotesTheRiskWhereItApplies() {
+        // GIVEN / WHEN
+        ExportReportMeta cohort = factory.build(job(ExportType.COHORT_SUMMARY, COURSE_ID), GENERATED_AT, 5, null);
+        ExportReportMeta audit = factory.build(job(ExportType.PARAMETERS_AUDIT, null), GENERATED_AT, 5, null);
+
+        // THEN
+        assertEquals("Resumen del curso", cohort.sheetName());
+        assertEquals(ExportReportMetaFactory.RISK_NOTE, cohort.note());
+        assertEquals("Auditoría de parámetros", audit.sheetName());
+        assertEquals("", audit.note());
+    }
+
+    @Test
     @DisplayName("build for the parameters audit shows the records and no course nor students")
     void build_parametersAudit_hasNoCourseAndNoStudents() {
         // GIVEN / WHEN

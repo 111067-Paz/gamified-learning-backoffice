@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
@@ -133,6 +134,24 @@ class ExportFileWriterImplsTest {
             // THEN
             assertArrayEquals(BYTES, bytes);
             verify(excelStreamGenerator, never()).generateExcelBytes(anyList(), anyList());
+        }
+
+        @Test
+        @DisplayName("write with report information gives the generator the cover to draw")
+        void write_tableWithMeta_usesTheReportGenerator() {
+            // GIVEN
+            ExcelFileWriter writer = new ExcelFileWriter(excelStreamGenerator);
+            ExportReportMeta meta = new ExportReportMeta("Reporte", "Descripción", null, "20/10/2026 16:41",
+                    List.of());
+            ExportTable table = new ExportTable(HEADERS, ROWS, Set.of(1), meta);
+            when(excelStreamGenerator.generateExcelBytes(table)).thenReturn(BYTES);
+
+            // WHEN
+            byte[] bytes = writer.write(table);
+
+            // THEN
+            assertArrayEquals(BYTES, bytes);
+            verify(excelStreamGenerator, never()).generateExcelBytes(anyList(), anyList(), anySet());
         }
 
         @Test

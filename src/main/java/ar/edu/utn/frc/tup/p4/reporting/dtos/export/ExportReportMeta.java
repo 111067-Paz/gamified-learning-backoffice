@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.dtos.export;
 
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
@@ -15,6 +17,7 @@ import lombok.experimental.Accessors;
 @Accessors(fluent = true)
 @EqualsAndHashCode
 @ToString
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ExportReportMeta {
 
     /** Name of the report. */
@@ -32,6 +35,12 @@ public final class ExportReportMeta {
     /** Labelled facts of this run, in the order they are shown. */
     private final List<Item> info;
 
+    /** Short name of the sheet of a spreadsheet, or empty. */
+    private final String sheetName;
+
+    /** Note shown under the table of a spreadsheet, or empty. */
+    private final String note;
+
     /**
      * Missing parts become empty, so a writer never sees a null.
      * @param reportTitle name of the report
@@ -45,12 +54,28 @@ public final class ExportReportMeta {
                             final Organization reportOrganization,
                             final String generated,
                             final List<Item> facts) {
-        this.title = Objects.requireNonNullElse(reportTitle, "");
-        this.description = Objects.requireNonNullElse(reportDescription, "");
-        this.organization = Objects.requireNonNullElse(reportOrganization,
-                Organization.NONE);
-        this.generatedAt = Objects.requireNonNullElse(generated, "");
-        this.info = List.copyOf(Objects.requireNonNullElse(facts, List.of()));
+        this(orEmpty(reportTitle), orEmpty(reportDescription),
+                Objects.requireNonNullElse(reportOrganization,
+                        Organization.NONE),
+                orEmpty(generated),
+                List.copyOf(Objects.requireNonNullElse(facts, List.of())),
+                "", "");
+    }
+
+    /**
+     * The same report with the sheet name and the note of a spreadsheet.
+     * @param sheet short name of the sheet, or null
+     * @param footnote note under the table, "Label: text", or null
+     * @return a copy that carries them
+     */
+    public ExportReportMeta withSheet(final String sheet,
+                                      final String footnote) {
+        return new ExportReportMeta(title, description, organization,
+                generatedAt, info, orEmpty(sheet), orEmpty(footnote));
+    }
+
+    private static String orEmpty(final String text) {
+        return Objects.requireNonNullElse(text, "");
     }
 
     /**
