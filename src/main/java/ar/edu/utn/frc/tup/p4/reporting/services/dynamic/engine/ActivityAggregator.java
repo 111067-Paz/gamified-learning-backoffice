@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.temporal.TemporalAdjusters;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -34,6 +35,9 @@ public final class ActivityAggregator {
 
     /** Order of the risk levels in a report: the most urgent first. */
     private static final List<RiskLevel> RISK_ORDER = List.of(RiskLevel.RED, RiskLevel.YELLOW, RiskLevel.GREEN);
+
+    /** Null-safe comparator for dimension string keys. */
+    private static final Comparator<String> STRING_COMPARATOR = Comparator.nullsFirst(Comparator.naturalOrder());
 
     /**
      * Aggregates the attempts of the population inside [start, end) of the
@@ -64,10 +68,16 @@ public final class ActivityAggregator {
         Map<List<String>, StudentSnapshot> population = new HashMap<>();
         for (StudentSnapshot student : students) {
             if (plan.riskLevels().isEmpty() || plan.riskLevels().contains(student.riskLevel())) {
-                population.put(List.of(student.courseId(), student.studentId()), student);
+                population.put(enrolmentOf(student.courseId(), student.studentId()), student);
             }
         }
         return population;
+    }
+
+    // Key of an enrolment. A roster row may lack its course and List.of
+    // rejects null: one such row must not fail the whole report.
+    private static List<String> enrolmentOf(String courseId, String studentId) {
+        return Arrays.asList(courseId, studentId);
     }
 
     // One group per value of the student dimensions; no group-by: the total.
@@ -90,7 +100,7 @@ public final class ActivityAggregator {
     // inside [start, end) of the period.
     private static void addFact(ReportPlan plan, Map<List<String>, StudentSnapshot> population,
                                 Map<List<String>, GroupAccumulator> groups, AttemptFact fact) {
-        StudentSnapshot student = population.get(List.of(fact.courseId(), fact.studentId()));
+        StudentSnapshot student = population.get(enrolmentOf(fact.courseId(), fact.studentId()));
         Instant occurredAt = fact.occurredAt();
         if (student == null || occurredAt.isBefore(plan.period().start()) || !occurredAt.isBefore(plan.period().end())) {
             return;
@@ -117,9 +127,6 @@ public final class ActivityAggregator {
         return fact.occurredAt().atZone(plan.period().zone()).toLocalDate()
                 .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
     }
-
-    /** Null-safe comparator for dimension string keys. */
-    private static final Comparator<String> STRING_COMPARATOR = Comparator.nullsFirst(Comparator.naturalOrder());
 
     // Fixed order, dimension by dimension: risk levels by urgency; weeks,
     // courses and challenges by their text (ISO dates sort by time).
