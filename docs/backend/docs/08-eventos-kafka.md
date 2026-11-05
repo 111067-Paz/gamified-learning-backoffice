@@ -120,7 +120,7 @@ de la organización en el envelope para cambios tenant, incluyendo claves `org.*
 | Consumidor | Topic | Grupo | Qué hace |
 |---|---|---|---|
 | `ChallengeEventConsumer` | `challenges.events` | `tema-12-backoffice-group` | Guarda intentos/resultados de desafíos |
-| `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Padrón y encuestas: `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` (con `INGESTION_T02_SURVEY_ENABLED`); el padrón (`ROSTER_UPDATED`) lo proyecta `ReadModelProjectionJob` |
+| `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Padrón, encuestas y cohortes archivadas: `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` (con `INGESTION_T02_SURVEY_ENABLED`) y los conteos de estado académico final de `COURSE_COHORT_ARCHIVED` (con `INGESTION_T02_COHORT_ARCHIVED_ENABLED`); el padrón (`ROSTER_UPDATED`) lo proyecta `ReadModelProjectionJob` |
 | `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Transacciones de T08; `LIFE_CREDITED` / `LIFE_DEBITED` además actualizan las vidas |
 | `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | `NODE_COMPLETED`, `NODE_UNLOCKED`, `BADGE_AWARDED` y `ROADMAP_MANDATORY_AVAILABILITY_CHANGED` (contrato `roadmap-events-v1`, tpi-roadmap#360). No hay eventos de nivel, promoción ni abandono |
 | `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
@@ -171,6 +171,7 @@ parameters.catalog.topics=users.events,courses.events,challenges.events,llm.even
 | `ingestion.sources.t05.enabled` | `false` | Habilita eventos de T05 que llegan por `challenges.events` |
 | `ingestion.sources.t05.event-types` | vacío | Lista blanca de eventos de T05 a guardar |
 | `reporting.projection.t02-roster-enabled` | `false` | Usa padrón de T02 en vez de derivarlo de T03 |
+| `reporting.ingestion.t02-cohort-archived-enabled` | `false` (`true` en el perfil `prod`) | Guarda `final_academic_status_counts` y `validated_enrollments` de `COURSE_COHORT_ARCHIVED` de T02 (tabla `reporting.cohort_academic_outcome`, V172). Apagada, el evento se ignora sin registrarlo ni contarlo |
 | `reporting.ingestion.t02-survey-enabled` | `false` (`true` en el perfil `prod`) | Habilita `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02. Apagada, esos eventos se ignoran sin registrarlos ni contarlos (reingesta en `09-despliegue.md`) |
 | `parameters.catalog.consumer.enabled` | `false` | Habilita el catálogo declarado |
 

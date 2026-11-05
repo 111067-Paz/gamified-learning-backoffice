@@ -103,8 +103,11 @@ public class ReportDefinitionValidator {
                         "Metric %s requires grouping by %s".formatted(metric, required));
             }
         }
-        // Survey answers must never be crossed with subgroups of students.
-        if (rule.family() == MetricRules.Family.SURVEY && !riskLevels.isEmpty()) {
+        // Survey answers and final statuses are counts of a cohort: they
+        // must never be crossed with subgroups of students.
+        boolean cohortCounts = rule.family() == MetricRules.Family.SURVEY
+                || rule.family() == MetricRules.Family.ACADEMIC_OUTCOME;
+        if (cohortCounts && !riskLevels.isEmpty()) {
             throw new InvalidReportDefinitionException(BackofficeErrorCode.BACKOFFICE_REPORT_FILTER_NOT_ALLOWED,
                     Map.of("metric", metric.name(), "filter", "riskLevels"),
                     "Metric %s cannot be filtered by risk level".formatted(metric));

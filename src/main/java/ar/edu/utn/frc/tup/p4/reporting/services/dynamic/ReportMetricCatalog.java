@@ -23,11 +23,8 @@ public final class ReportMetricCatalog {
     /** Theme that supplies the challenge results. */
     private static final String CHALLENGES_TEAM = "T03";
 
-    /** Theme that supplies the survey summaries. */
+    /** Theme of the survey summaries and the final status of cohorts. */
     private static final String COURSES_TEAM = "T02";
-
-    /** Theme that supplies promotion and dropout. */
-    private static final String ROADMAP_TEAM = "T10";
 
     /** Theme that supplies the practical deliveries. */
     private static final String PRACTICE_TEAM = "T05";
@@ -68,8 +65,8 @@ public final class ReportMetricCatalog {
         define(ReportMetric.CSAT_DETRACTOR_PCT, COURSES_TEAM, Rule.CONTRACT, surveyNote());
         define(ReportMetric.SURVEY_RESPONSES, COURSES_TEAM, Rule.CONTRACT, surveyNote());
         define(ReportMetric.SURVEY_ABSTENTIONS, COURSES_TEAM, Rule.CONTRACT, surveyNote());
-        define(ReportMetric.PROMOTION_RATE, ROADMAP_TEAM, Rule.CONTRACT, null);
-        define(ReportMetric.DROPOUT_RATE, ROADMAP_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.PROMOTION_RATE, COURSES_TEAM, Rule.CONTRACT, outcomeNote());
+        define(ReportMetric.DROPOUT_RATE, COURSES_TEAM, Rule.CONTRACT, outcomeNote());
         define(ReportMetric.LATE_SUBMISSIONS, PRACTICE_TEAM, Rule.CONTRACT, null);
         for (ReportMetric metric : ReportMetric.values()) {
             if (!BASE.containsKey(metric)) {
@@ -93,6 +90,21 @@ public final class ReportMetricCatalog {
                 + "people submitted it; otherwise its cells stay empty. Without grouping, the total adds up "
                 + "only the courses that show their values, not every cohort. "
                 + "The period of the report does not apply: the survey is the closed one of each course.";
+    }
+
+    // Promotion and dropout come from the status the teacher confirms.
+    /**
+     * Note shared by promotion and dropout.
+     *
+     * @return the warning about archived cohorts and the minimum sample
+     */
+    private static String outcomeNote() {
+        return "Only archived cohorts have data: the final academic status is confirmed when the course "
+                + "is archived, so a cohort that is still active shows empty cells, and so does one archived "
+                + "before Courses started to send it. Aggregated only: a cohort shows its rates once at "
+                + "least PAR-18 enrollments were validated. Both are a percentage of the validated "
+                + "enrollments of the cohort. Without grouping, the total adds up only the cohorts that show "
+                + "their values. The period of the report does not apply.";
     }
 
     /**

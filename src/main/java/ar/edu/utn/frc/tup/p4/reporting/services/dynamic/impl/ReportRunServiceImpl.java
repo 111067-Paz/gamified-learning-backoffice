@@ -108,12 +108,15 @@ public class ReportRunServiceImpl implements ReportRunService {
                 .build();
     }
 
-    // PAR-18 lives in the administration schema, so it is read here, before the
-    // runner opens the scoped transaction, and only when a survey metric runs.
+    // PAR-18 lives in the administration schema, so it is read here, before
+    // the runner opens the scoped transaction, and only when a survey or
+    // an academic outcome metric runs.
     private int minimumSampleOf(List<ReportMetric> executable) {
-        boolean readsSurveys = executable.stream()
-                .anyMatch(metric -> MetricRules.ruleOf(metric).family() == MetricRules.Family.SURVEY);
-        return readsSurveys ? minimumSampleProvider.getMinimumSample() : 0;
+        boolean readsCohortCounts = executable.stream().anyMatch(metric -> {
+            MetricRules.Family family = MetricRules.ruleOf(metric).family();
+            return family == MetricRules.Family.SURVEY || family == MetricRules.Family.ACADEMIC_OUTCOME;
+        });
+        return readsCohortCounts ? minimumSampleProvider.getMinimumSample() : 0;
     }
 
     // The request rule is checked again: the service may be called directly.

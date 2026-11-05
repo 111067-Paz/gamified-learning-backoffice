@@ -94,7 +94,7 @@ class ExportFileWriterImplsTest {
         void write_table_delegatesToThePdfGenerator() {
             // GIVEN
             PdfFileWriter writer = new PdfFileWriter(pdfStreamGenerator);
-            when(pdfStreamGenerator.generatePdfBytes(HEADERS, ROWS)).thenReturn(BYTES);
+            when(pdfStreamGenerator.generatePdfBytes(null, HEADERS, ROWS)).thenReturn(BYTES);
 
             // WHEN
             byte[] bytes = writer.write(new ExportTable(HEADERS, ROWS, Set.of(1)));

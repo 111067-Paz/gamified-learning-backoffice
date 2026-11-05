@@ -44,6 +44,13 @@ POST /api/backoffice/reports/exports
 - `format`: `CSV` (default), `PDF`, `XLSX`.
 - `course_id` es obligatorio salvo en los tipos de plataforma.
 - El job nace `PENDING` con `requester_id` y `requester_role` del contexto.
+- Si el reporte no tiene filas, el pedido se rechaza con **422 `BACKOFFICE_EXPORT_NO_DATA`** antes de crear el
+  job (`ExportDataPrecheck`), en cualquier formato. El front lo muestra como aviso; no se genera ni se descarga
+  ningún archivo vacío.
+- El PDF lleva, además de la tabla, el logo de la organización (setting `SYS-07`, solo PNG: OpenPDF no lee SVG
+  ni WebP), el título y una descripción del tipo de reporte, la fecha de generación, el total de alumnos y el
+  curso, y un pie con «Pág. N de M» (`ExportReportMetaFactory`). Aplica a las exportaciones asíncronas; el export
+  de KPI de CSAT (`CsatKpiExportServiceImpl`) sigue armando una tabla sin esta información.
 
 **`DYNAMIC_METRICS`** exporta un reporte dinámico: el pedido lleva su definición, con los mismos nombres
 y reglas que `POST /reports/run`, y **exactamente una** de estas dos fuentes (`DynamicExportDefinitionCodec`):

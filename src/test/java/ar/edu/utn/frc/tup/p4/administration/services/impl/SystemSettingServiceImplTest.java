@@ -535,6 +535,68 @@ class SystemSettingServiceImplTest {
     }
 
     @Test
+    @DisplayName("findOrganizationLogo reads the catalog SYS-07 when the organization has no override")
+    void findOrganizationLogo_catalogValue_returnsTheDataUrl() {
+        // GIVEN
+        when(repository.findById("SYS-07")).thenReturn(Optional.of(setting(
+                "SYS-07", "\"data:image/png;base64,AAAA\"", SystemSetting.TYPE_JSON)));
+        when(organizationRepository.findByOrganizationIdAndSettingKey(ORGANIZATION_ID, "SYS-07"))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        Optional<String> logo = service.findOrganizationLogo(ORGANIZATION_ID);
+
+        // THEN
+        assertEquals(Optional.of("data:image/png;base64,AAAA"), logo);
+    }
+
+    @Test
+    @DisplayName("findOrganizationLogo prefers the logo the organization uploaded")
+    void findOrganizationLogo_override_winsOverTheCatalog() {
+        // GIVEN
+        when(repository.findById("SYS-07")).thenReturn(Optional.of(setting("SYS-07", "null", SystemSetting.TYPE_JSON)));
+        OrganizationSystemSetting override = new OrganizationSystemSetting();
+        override.setValue("\"data:image/png;base64,BBBB\"");
+        when(organizationRepository.findByOrganizationIdAndSettingKey(ORGANIZATION_ID, "SYS-07"))
+                .thenReturn(Optional.of(override));
+
+        // WHEN
+        Optional<String> logo = service.findOrganizationLogo(ORGANIZATION_ID);
+
+        // THEN
+        assertEquals(Optional.of("data:image/png;base64,BBBB"), logo);
+    }
+
+    @Test
+    @DisplayName("findOrganizationLogo answers empty when the logo is null (no logo configured)")
+    void findOrganizationLogo_nullValue_returnsEmpty() {
+        // GIVEN
+        when(repository.findById("SYS-07")).thenReturn(Optional.of(setting("SYS-07", "null", SystemSetting.TYPE_JSON)));
+        when(organizationRepository.findByOrganizationIdAndSettingKey(ORGANIZATION_ID, "SYS-07"))
+                .thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        assertEquals(Optional.empty(), service.findOrganizationLogo(ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("findOrganizationLogo answers empty when SYS-07 is missing from the catalog")
+    void findOrganizationLogo_missingSetting_returnsEmpty() {
+        // GIVEN
+        when(repository.findById("SYS-07")).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        assertEquals(Optional.empty(), service.findOrganizationLogo(ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("findOrganizationLogo answers empty without an organization")
+    void findOrganizationLogo_nullOrganization_returnsEmpty() {
+        // GIVEN / WHEN / THEN
+        assertEquals(Optional.empty(), service.findOrganizationLogo(null));
+    }
+
+    @Test
     @DisplayName("findReportLimits reads the stored SYS-05")
     void findReportLimits_storedValue_returnsIt() {
         // GIVEN
