@@ -209,15 +209,15 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
 
     private List<IngestedEvent> organizationEvents(UUID organizationId, String team, PageRequest page) {
         return team == null
-                ? ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDesc(organizationId, page)
-                : ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                ? ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDescIdDesc(organizationId, page)
+                : ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDescIdDesc(
                         organizationId, team, page);
     }
 
     private List<IngestedEvent> platformEvents(String team, PageRequest page) {
         return team == null
-                ? ingestedEventRepository.findAllByOrderByReceivedAtDesc(page)
-                : ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc(team, page);
+                ? ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(page)
+                : ingestedEventRepository.findBySourceTeamOrderByReceivedAtDescIdDesc(team, page);
     }
 
     /**

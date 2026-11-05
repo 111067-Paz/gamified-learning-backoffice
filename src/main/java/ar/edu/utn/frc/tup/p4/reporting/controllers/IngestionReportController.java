@@ -85,6 +85,7 @@ public class IngestionReportController {
 
     /**
      * Lists the latest accepted events, newest first.
+     * For filters, totals and every page see GET /ingestion/history.
      * @param sourceTeam team to filter by; omitted returns every team
      * @param limit maximum number of events, between 1 and 200
      * @param page zero-based page of {@code limit} events, between 0 and 1000
@@ -94,6 +95,8 @@ public class IngestionReportController {
             summary = "Latest ingested events",
             description = "Returns the latest accepted events, newest first, optionally filtered by source team. "
                     + "Ask page=1, 2... for the older ones: a page shorter than limit is the last. "
+                    + "For filters by period, event type or organization, totals and sorting use "
+                    + "GET /reports/ingestion/history. "
                     + "An organization caller only receives the events of its organization.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Latest accepted events"),

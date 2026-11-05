@@ -188,9 +188,9 @@ class IngestionReportServiceImplTest {
     void findLatestEvents_organizationContext_readsOnlyItsOrganization() {
         // GIVEN
         setOrganizationContext();
-        when(ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDesc(
+        when(ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDescIdDesc(
                 TestOrganizations.ORGANIZATION_ID, PageRequest.of(0, 50))).thenReturn(List.of());
-        when(ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+        when(ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDescIdDesc(
                 TestOrganizations.ORGANIZATION_ID, "T03", PageRequest.of(0, 50))).thenReturn(List.of());
 
         // WHEN
@@ -198,12 +198,12 @@ class IngestionReportServiceImplTest {
         service.findLatestEvents(" T03 ", 50);
 
         // THEN
-        verify(ingestedEventRepository).findByOrganizationIdOrderByReceivedAtDesc(
+        verify(ingestedEventRepository).findByOrganizationIdOrderByReceivedAtDescIdDesc(
                 TestOrganizations.ORGANIZATION_ID, PageRequest.of(0, 50));
-        verify(ingestedEventRepository).findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+        verify(ingestedEventRepository).findByOrganizationIdAndSourceTeamOrderByReceivedAtDescIdDesc(
                 TestOrganizations.ORGANIZATION_ID, "T03", PageRequest.of(0, 50));
-        verify(ingestedEventRepository, never()).findAllByOrderByReceivedAtDesc(any());
-        verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDesc(anyString(), any());
+        verify(ingestedEventRepository, never()).findAllByOrderByReceivedAtDescIdDesc(any());
+        verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDescIdDesc(anyString(), any());
     }
 
     private static void setOrganizationContext() {
@@ -615,7 +615,7 @@ class IngestionReportServiceImplTest {
     @DisplayName("Null or blank source team queries latest events of all teams")
     void findLatestEvents_nullOrBlankSourceTeam_queriesEveryTeam() {
         // GIVEN
-        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50))).thenReturn(List.of());
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 50))).thenReturn(List.of());
 
         // WHEN
         List<IngestedEventDto> eventsNull = service.findLatestEvents(null, 50);
@@ -624,30 +624,30 @@ class IngestionReportServiceImplTest {
         // THEN
         assertTrue(eventsNull.isEmpty());
         assertTrue(eventsBlank.isEmpty());
-        verify(ingestedEventRepository, times(2)).findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50));
-        verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDesc(anyString(), any());
+        verify(ingestedEventRepository, times(2)).findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 50));
+        verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDescIdDesc(anyString(), any());
     }
 
     @Test
     @DisplayName("With source team filters by trimmed team name")
     void findLatestEvents_withSourceTeam_filtersByTrimmedTeam() {
         // GIVEN
-        when(ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc("T03", PageRequest.of(0, 10)))
+        when(ingestedEventRepository.findBySourceTeamOrderByReceivedAtDescIdDesc("T03", PageRequest.of(0, 10)))
                 .thenReturn(List.of());
 
         // WHEN
         service.findLatestEvents(" T03 ", 10);
 
         // THEN
-        verify(ingestedEventRepository).findBySourceTeamOrderByReceivedAtDesc("T03", PageRequest.of(0, 10));
+        verify(ingestedEventRepository).findBySourceTeamOrderByReceivedAtDescIdDesc("T03", PageRequest.of(0, 10));
     }
 
     @Test
     @DisplayName("A page asks the repository for that page of the newest events")
     void findLatestEvents_page_readsThatPage() {
         // GIVEN
-        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(2, 10))).thenReturn(List.of());
-        when(ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc("T03", PageRequest.of(1, 25)))
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(2, 10))).thenReturn(List.of());
+        when(ingestedEventRepository.findBySourceTeamOrderByReceivedAtDescIdDesc("T03", PageRequest.of(1, 25)))
                 .thenReturn(List.of());
 
         // WHEN
@@ -655,21 +655,21 @@ class IngestionReportServiceImplTest {
         service.findLatestEvents("T03", 25, 1);
 
         // THEN
-        verify(ingestedEventRepository).findAllByOrderByReceivedAtDesc(PageRequest.of(2, 10));
-        verify(ingestedEventRepository).findBySourceTeamOrderByReceivedAtDesc("T03", PageRequest.of(1, 25));
+        verify(ingestedEventRepository).findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(2, 10));
+        verify(ingestedEventRepository).findBySourceTeamOrderByReceivedAtDescIdDesc("T03", PageRequest.of(1, 25));
     }
 
     @Test
     @DisplayName("Without a page the newest events come back, as before the page existed")
     void findLatestEvents_withoutPage_readsTheFirstPage() {
         // GIVEN
-        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 20))).thenReturn(List.of());
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 20))).thenReturn(List.of());
 
         // WHEN
         service.findLatestEvents(null, 20);
 
         // THEN
-        verify(ingestedEventRepository).findAllByOrderByReceivedAtDesc(PageRequest.of(0, 20));
+        verify(ingestedEventRepository).findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 20));
     }
 
     @Test
@@ -689,13 +689,13 @@ class IngestionReportServiceImplTest {
     void findLatestEvents_lastPage_isAccepted() {
         // GIVEN
         PageRequest last = PageRequest.of(IngestionReportServiceImpl.MAX_EVENTS_PAGE, 200);
-        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(last)).thenReturn(List.of());
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(last)).thenReturn(List.of());
 
         // WHEN
         service.findLatestEvents(null, 200, IngestionReportServiceImpl.MAX_EVENTS_PAGE);
 
         // THEN
-        verify(ingestedEventRepository).findAllByOrderByReceivedAtDesc(last);
+        verify(ingestedEventRepository).findAllByOrderByReceivedAtDescIdDesc(last);
     }
 
     @Test
@@ -722,7 +722,7 @@ class IngestionReportServiceImplTest {
         event.setOccurredAt(NOW.minusSeconds(5));
         event.setReceivedAt(NOW);
         event.setPayload("{\"courseId\":\"cur-1\"}");
-        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50)))
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 50)))
                 .thenReturn(List.of(event));
 
         // WHEN
@@ -747,7 +747,7 @@ class IngestionReportServiceImplTest {
         IngestedEvent noCourse = new IngestedEvent();
         noCourse.setEventId("evt-2");
         noCourse.setPayload("{\"model\":\"gpt\"}");
-        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50)))
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 50)))
                 .thenReturn(List.of(noCourse));
 
         // WHEN
@@ -765,7 +765,7 @@ class IngestionReportServiceImplTest {
         IngestedEvent unreadable = new IngestedEvent();
         unreadable.setEventId("evt-3");
         unreadable.setPayload("{not json");
-        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50)))
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 50)))
                 .thenReturn(List.of(unreadable));
 
         // WHEN
