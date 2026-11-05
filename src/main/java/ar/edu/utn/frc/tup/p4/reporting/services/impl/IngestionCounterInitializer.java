@@ -11,13 +11,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Initializes {@link IngestionCounter} records in an isolated transaction
- * to safely handle concurrent insertions without rolling back the caller's transaction.
+ * to safely handle concurrent insertions without rolling back the
+ * caller's transaction.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class IngestionCounterInitializer {
 
+    /** Per-team running totals of the ingestion monitor. */
     private final IngestionCounterRepository ingestionCounterRepository;
 
     /**

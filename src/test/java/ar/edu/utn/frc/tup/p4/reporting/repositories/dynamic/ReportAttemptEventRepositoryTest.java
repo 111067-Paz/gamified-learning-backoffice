@@ -62,8 +62,8 @@ class ReportAttemptEventRepositoryTest {
     }
 
     private List<AttemptEventRow> read() {
-        try (Stream<AttemptEventRow> rows = repository.streamAttempts(List.of(T03), AttemptFactParser.EVENT_TYPES,
-                START, END)) {
+        try (Stream<AttemptEventRow> rows = repository.streamAttempts(TestOrganizations.ORGANIZATION_ID,
+                List.of(T03), AttemptFactParser.EVENT_TYPES, START, END)) {
             return rows.sorted((left, right) -> left.getEventId().compareTo(right.getEventId())).toList();
         }
     }
