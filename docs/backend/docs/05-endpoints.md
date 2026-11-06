@@ -476,7 +476,7 @@ datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos
 
 | Método | Path | Rol | Request / Query | Response | Éxito |
 |---|---|---|---|---|---|
-| GET | `/reports/alerts` | `ADMIN_OR_PROFESSOR` | `status` (`ACTIVE`/`RESOLVED`), `courseId` | `List<AlertResponseDto>` | 200 |
+| GET | `/reports/alerts` | `ADMIN_OR_PROFESSOR` | `status` (`ACTIVE`/`RESOLVED`), `courseId` | `List<AlertResponseDto>` (**deprecado**, ver «Listas sin paginar») | 200 |
 | GET | `/reports/alerts/paged` | `ADMIN_OR_PROFESSOR` | `page`, `size` (1–100, default 20), `status`, `courseId` | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
 | GET | `/reports/alerts/page` | `ADMIN` | `page`, `size` (1–100, default 10), `status`, `courseId`, `indicator` (exacto, código `AlertIndicator`; vacío no filtra, desconocido 400), `platform`, `q`, `indicators`, `courses`, `globalMatch`, `sort` (`indicator`, `status`, `current_value`, `triggered_at` o `notified_at`, con `,asc` o `,desc`) | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
 | GET | `/reports/alerts/manual/page` | `ADMIN` | `page`, `size`, `courseId`, `sort` (`title`, `notices_count` o `created_at`, con `,asc` o `,desc`) | `AlertPageDto<ManualAlertResponseDto>` | 200 / 400 |
@@ -510,6 +510,22 @@ debe indicar un curso propio y nunca obtiene alcance global. Ambas rutas respond
 bajo `/api/reports/alerts`. No registrar dos métodos para el mismo GET/path: la autorización
 de método no distingue mappings y Spring no puede iniciar el contexto. Si un consumidor de
 la consulta docente usaba `/page`, debe migrar a `/paged`; las listas sin paginar no cambian.
+
+**Listas sin paginar (#381, #382).** Ninguna de las dos recibe tope: cortar en silencio una lista que un
+consumidor lee entera repite el problema que la paginación resuelve, así que el cambio de contrato se hace
+con el consumidor, no contra él (mismo criterio que el arreglo transitorio de `GET /parameters`).
+
+- `GET /reports/alerts` (alertas de umbral) está **deprecado**: las genera el sistema en cada evaluación y el
+  historial crece sin límite. Se conserva sin cambios hasta que el frontend deje de leerlo (hoy lo usa el
+  banner del panel de administración, con `?status=ACTIVE`); después se borra, como los arreglos transitorios
+  de «Listados paginados». El reemplazo es `/reports/alerts/paged` (`ADMIN_OR_PROFESSOR`, mismo permiso
+  `backoffice.alerts.read`, orden `triggered_at desc`) o `/reports/alerts/page` (`ADMIN`, con `sort`, por
+  ejemplo `triggered_at,asc` para recibir primero las más viejas).
+- `GET /reports/alerts/manual` (alertas manuales) **no se deprecó**: las escriben personas, así que la
+  lista crece despacio, y es la única consulta con rol `ADMIN_OR_PROFESSOR`. El historial administrativo ya
+  está paginado en `/reports/alerts/manual/page`. No existe `/manual/paged` para docentes porque ningún
+  consumidor lo necesita hoy (el panel docente solo crea avisos con `POST`); si aparece uno, se agrega con
+  el mismo patrón que `/paged`.
 
 **Monitoring alert deletion:** `DELETE /api/backoffice/reports/alerts/{id}` also accepts
 the legacy `/api/reports/alerts/{id}` prefix. It atomically sets `reporting.alert.deleted_at`,

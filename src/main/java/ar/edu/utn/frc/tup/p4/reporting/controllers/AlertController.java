@@ -71,9 +71,12 @@ public class AlertController {
      * @param courseId optional course filter
      * @return list of alerts
      */
-    @Operation(summary = "List alerts",
-            description = "Retrieves alerts for the active organization. ADMIN may list all its alerts; "
-                    + "PROFESSOR must request alerts for a course they teach.")
+    @Operation(summary = "List alerts (deprecated, unpaginated)", deprecated = true,
+            description = "Deprecated: transitional and unbounded, the history grows with every "
+                    + "evaluation. Use GET /reports/alerts/paged (ADMIN or PROFESSOR) or, for the "
+                    + "administrative history, GET /reports/alerts/page. It stays, unchanged, until the "
+                    + "Backoffice front stops reading it. Retrieves alerts for the active organization. "
+                    + "ADMIN may list all its alerts; PROFESSOR must request alerts for a course they teach.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "List of internal alerts",
                     content = @Content(array = @ArraySchema(

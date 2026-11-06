@@ -438,7 +438,7 @@ El sistema de alertas internas permite a los administradores supervisar métrica
 | `GET` | `/api/reports/alert-thresholds/{id}` | Obtiene detalle de un umbral específico |
 | `PUT` | `/api/reports/alert-thresholds/{id}` | Modifica límites o estado (habilitado/deshabilitado) de un umbral |
 | `DELETE` | `/api/reports/alert-thresholds/{id}` | Baja lógica: asigna `deleted_at` y resuelve alertas activas asociadas |
-| `GET` | `/api/reports/alerts` | Consulta historial de alertas (filtros `status`, `courseId`) |
+| `GET` | `/api/reports/alerts` | Consulta historial de alertas (filtros `status`, `courseId`). **Deprecado**: sin paginar; usar `/api/reports/alerts/paged` |
 | `POST` | `/api/reports/alerts/{id}/resolve` | Resuelve manualmente una alerta activa |
 | `POST` | `/api/reports/alerts/evaluate` | Dispara evaluación síncrona manual de todos los umbrales |
 

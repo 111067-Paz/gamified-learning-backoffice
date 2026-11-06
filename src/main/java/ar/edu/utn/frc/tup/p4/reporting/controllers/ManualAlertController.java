@@ -108,8 +108,10 @@ public class ManualAlertController {
      * @return the alerts
      */
     @Operation(summary = "List manual alerts",
-            description = "Newest first. A caller without organization-wide report access must name a "
-                    + "course they teach. Permission: backoffice.alerts.read.")
+            description = "Newest first, unpaginated on purpose: manual alerts are written by people, so the "
+                    + "list grows slowly. The administrative history is paged in GET "
+                    + "/reports/alerts/manual/page. A caller without organization-wide report access must "
+                    + "name a course they teach. Permission: backoffice.alerts.read.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Manual alerts",
                     content = @Content(array = @ArraySchema(
