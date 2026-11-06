@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertHistoryPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
@@ -104,6 +105,9 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
             final List<Predicate> filters = new ArrayList<>();
             if (query.getStatus() != null) {
                 filters.add(builder.equal(root.get("status"), query.getStatus()));
+            }
+            if (query instanceof AlertHistoryPageQueryDto history && history.getIndicator() != null) {
+                filters.add(builder.equal(root.get("indicator"), history.getIndicator()));
             }
             if (query.isPlatform()) {
                 filters.add(builder.isNull(root.get(COURSE_ID)));

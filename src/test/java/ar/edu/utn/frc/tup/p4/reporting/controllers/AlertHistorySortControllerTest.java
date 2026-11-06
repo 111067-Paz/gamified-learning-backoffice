@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertHistoryPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertHistoryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -139,4 +141,41 @@ class AlertHistorySortControllerTest {
                         + "optionally followed by ,asc or ,desc"));
         verifyNoInteractions(history);
     }
-}
+
+    @Test
+    @DisplayName("alerts forwards a valid indicator filter to the service")
+    void alerts_validIndicator_forwardsItToTheService() throws Exception {
+        // GIVEN / WHEN
+        mvc.perform(admin(ALERTS, null).param("indicator", "FAILURE_RATE")).andExpect(status().isOk());
+
+        // THEN
+        final ArgumentCaptor<AlertPageQueryDto> captor = ArgumentCaptor.forClass(AlertPageQueryDto.class);
+        verify(history).alerts(captor.capture());
+        final AlertHistoryPageQueryDto forwarded = (AlertHistoryPageQueryDto) captor.getValue();
+        assertEquals(AlertIndicator.FAILURE_RATE, forwarded.getIndicator());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  "})
+    @DisplayName("alerts without an indicator or with a blank one applies no indicator filter")
+    void alerts_blankIndicator_forwardsNoFilter(final String indicator) throws Exception {
+        // GIVEN / WHEN
+        mvc.perform(admin(ALERTS, null).param("indicator", indicator)).andExpect(status().isOk());
+
+        // THEN
+        final ArgumentCaptor<AlertPageQueryDto> captor = ArgumentCaptor.forClass(AlertPageQueryDto.class);
+        verify(history).alerts(captor.capture());
+        assertNull(((AlertHistoryPageQueryDto) captor.getValue()).getIndicator());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UNKNOWN", "failure_rate", "FAILURE_RATE,DROPOUT_RATE"})
+    @DisplayName("alerts rejects an unknown indicator with 400 problem+json, without calling the service")
+    void alerts_invalidIndicator_returns400WithoutCallingTheService(final String indicator) throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(admin(ALERTS, null).param("indicator", indicator))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400));
+        verifyNoInteractions(history);
+    }}

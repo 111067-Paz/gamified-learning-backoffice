@@ -422,7 +422,7 @@ datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos
 |---|---|---|---|---|---|
 | GET | `/reports/alerts` | `ADMIN_OR_PROFESSOR` | `status` (`ACTIVE`/`RESOLVED`), `courseId` | `List<AlertResponseDto>` | 200 |
 | GET | `/reports/alerts/paged` | `ADMIN_OR_PROFESSOR` | `page`, `size` (1–100, default 20), `status`, `courseId` | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
-| GET | `/reports/alerts/page` | `ADMIN` | `page`, `size` (1–100, default 10), `status`, `courseId`, `platform`, `q`, `indicators`, `courses`, `globalMatch`, `sort` (`indicator`, `status`, `current_value`, `triggered_at` o `notified_at`, con `,asc` o `,desc`) | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
+| GET | `/reports/alerts/page` | `ADMIN` | `page`, `size` (1–100, default 10), `status`, `courseId`, `indicator` (exacto, código `AlertIndicator`; vacío no filtra, desconocido 400), `platform`, `q`, `indicators`, `courses`, `globalMatch`, `sort` (`indicator`, `status`, `current_value`, `triggered_at` o `notified_at`, con `,asc` o `,desc`) | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
 | GET | `/reports/alerts/manual/page` | `ADMIN` | `page`, `size`, `courseId`, `sort` (`title`, `notices_count` o `created_at`, con `,asc` o `,desc`) | `AlertPageDto<ManualAlertResponseDto>` | 200 / 400 |
 | GET | `/reports/alerts/summary` | `ADMIN` | — | `AlertSummaryDto` (`active_alerts`, `manual_alerts`) | 200 |
 | POST | `/reports/alerts/evaluate` | `ADMIN` | — | `List<AlertResponseDto>` | 200 |

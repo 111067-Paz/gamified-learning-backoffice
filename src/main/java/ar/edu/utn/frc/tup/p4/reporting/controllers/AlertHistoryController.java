@@ -44,7 +44,9 @@ public class AlertHistoryController {
                     + "ignored; it orders the whole result before paging, then by triggered_at desc and id "
                     + "desc. indicator and status order by the stored code, and never notified rows go last "
                     + "ascending and first descending. Without sort: status, then newest first. Another field or "
-                    + "direction answers 400.")
+                    + "direction answers 400. indicator (optional, the stored code such as FAILURE_RATE) keeps "
+                    + "only the alerts of that exact indicator, together with the other filters and independent "
+                    + "of q; blank applies no filter and an unknown code answers 400.")
     public AlertPageDto<AlertResponseDto> alerts(@Valid @ModelAttribute final AlertHistoryPageQueryDto query) {
         return history.alerts(query);
     }
