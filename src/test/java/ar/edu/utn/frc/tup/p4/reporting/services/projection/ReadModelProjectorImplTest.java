@@ -48,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -1255,43 +1256,48 @@ class ReadModelProjectorImplTest {
         assertThrows(IllegalArgumentException.class, () -> ReadModelProjectorImpl.eventTypesOf("nope"));
     }
 
+    private static IngestedEvent approvedAttempt(UUID organizationId, String courseId, String studentId,
+            String challengeId, int minutesAgo) {
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"" + studentId + "\",\"id_course\":\"" + courseId + "\",\"challenge_id\":\""
+                        + challengeId + "\",\"challenge_type\":\"NORMAL\",\"result\":{\"status\":\"APPROVED\","
+                        + "\"last_attempt\":true,\"completed_at\":\"" + NOW.minusMinutes(minutesAgo) + "\"}}",
+                minutesAgo);
+        event.setOrganizationId(organizationId);
+        return event;
+    }
+
     @Test
-    @DisplayName("Batch with multiple organizations scopes tenantContext before saveAll for each organization")
-    void projectChallengeBatch_multipleOrganizations_scopesTenantPerGroup() {
-        // GIVEN
+    @DisplayName("Interleaved organizations: each tenant is scoped once per group and saved in one batch")
+    void projectChallengeBatch_interleavedOrganizations_scopesAndSavesPerOrganizationGroup() {
+        // GIVEN: events A, B, A with a different student each, so A has two rows and B one
         UUID orgA = UUID.randomUUID();
         UUID orgB = UUID.randomUUID();
-
-        IngestedEvent eventA = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
-                "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"verdict\":\"APPROVED\",\"challengeId\":\"ch-1\"}", 5);
-        eventA.setOrganizationId(orgA);
-
-        IngestedEvent eventB = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
-                "{\"courseId\":\"c-2\",\"studentId\":\"u-2\",\"verdict\":\"APPROVED\",\"challengeId\":\"ch-2\"}", 4);
-        eventB.setOrganizationId(orgB);
-
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
-                .thenReturn(Optional.of(checkpoint));
-        when(ingestedEventRepository.findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
-                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
-                any(), any(), any())).thenReturn(List.of(eventA, eventB));
-
-        when(studentActivitySummaryRepository.findById(new CohortStudentId("c-1", "u-1"))).thenReturn(Optional.empty());
-        when(studentActivitySummaryRepository.findById(new CohortStudentId("c-2", "u-2"))).thenReturn(Optional.empty());
+        givenChallengeEvents(approvedAttempt(orgA, "c-1", "u-1", "ch-1", 5),
+                approvedAttempt(orgB, "c-2", "u-2", "ch-2", 4),
+                approvedAttempt(orgA, "c-1", "u-3", "ch-3", 3));
+        List<Object> log = new ArrayList<>();
+        doAnswer(invocation -> log.add(invocation.getArgument(0))).when(tenantContext).apply(any());
+        when(studentChallengeOutcomeRepository.saveAll(any())).thenAnswer(invocation -> {
+            log.add("outcomes:" + ((List<?>) invocation.getArgument(0)).size());
+            return List.of();
+        });
+        when(studentActivitySummaryRepository.saveAll(any())).thenAnswer(invocation -> {
+            log.add("summaries:" + ((List<?>) invocation.getArgument(0)).size());
+            return List.of();
+        });
 
         // WHEN
-        ProjectionBatchResult result = projector.projectChallengeBatch(NOW, 10);
+        ProjectionBatchResult result = projector.projectChallengeBatch(NOW, BATCH);
 
-        // THEN
-        assertEquals(2, result.projectedEvents());
-        InOrder inOrder = inOrder(tenantContext, studentActivitySummaryRepository);
-        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(orgA));
-        inOrder.verify(studentActivitySummaryRepository).saveAll(argThat(list ->
-                list instanceof List<?> l && l.size() == 1
-                        && ((StudentActivitySummary) l.get(0)).getOrganizationId().equals(orgA)));
-        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(orgB));
-        inOrder.verify(studentActivitySummaryRepository).saveAll(argThat(list ->
-                list instanceof List<?> l && l.size() == 1
-                        && ((StudentActivitySummary) l.get(0)).getOrganizationId().equals(orgB)));
+        // THEN: the per-event scopes come first, then one scope per organization before each of its saves
+        assertEquals(3, result.projectedEvents());
+        ReportScope scopeA = ReportScope.forOrganization(orgA);
+        ReportScope scopeB = ReportScope.forOrganization(orgB);
+        List<Object> writePhase = log.subList(log.indexOf("outcomes:2") - 1, log.size());
+        assertEquals(List.of(scopeA, "outcomes:2", scopeB, "outcomes:1", scopeA, "summaries:2", scopeB,
+                "summaries:1"), writePhase);
+        verify(studentChallengeOutcomeRepository, times(2)).saveAll(any());
+        verify(studentActivitySummaryRepository, times(2)).saveAll(any());
     }
 }

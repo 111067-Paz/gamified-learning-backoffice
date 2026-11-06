@@ -39,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -123,6 +122,7 @@ class ReadModelProjectorReprocessingTest {
         final ArgumentCaptor<List<StudentActivitySummary>> captor =
                 ArgumentCaptor.forClass(List.class);
         verify(studentActivitySummaryRepository).saveAll(captor.capture());
+        assertEquals(1, captor.getValue().size());
         return captor.getValue().get(0);
     }
 
@@ -337,7 +337,12 @@ class ReadModelProjectorReprocessingTest {
                 projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
         // THEN: Each unique student-course gets saved, and changedStudents accurately marks new vs existing
-        verify(studentActivitySummaryRepository).saveAll(any());
+        final ArgumentCaptor<List<StudentActivitySummary>> savedCaptor = ArgumentCaptor.forClass(List.class);
+        verify(studentActivitySummaryRepository).saveAll(savedCaptor.capture());
+        assertEquals(List.of(student1CourseA, student2CourseA, student1CourseB),
+                savedCaptor.getValue().stream()
+                        .map(row -> new CohortStudentId(row.getCourseId(), row.getStudentId()))
+                        .toList());
         final Map<CohortStudentId, Boolean> changed = result.changedStudents();
         assertEquals(3, changed.size());
         assertTrue(changed.get(student1CourseA)); // New in batch
