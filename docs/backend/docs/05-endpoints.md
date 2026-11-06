@@ -198,7 +198,7 @@ el tratamiento local anterior. El destino sale de configuración del servidor.
 
 | Método | Path | Rol | Query | Response |
 |---|---|---|---|---|
-| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key` o `actor_id`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
+| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key`, `entity_name` o `actor_id`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
 
 Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`, `actor_id`, `role`,
 `source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `old_value`, `new_value`.
@@ -206,7 +206,11 @@ Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`,
 `q` busca por coincidencia parcial, sin distinguir mayúsculas, en la clave, el nombre del parámetro (catálogo
 compartido o definición propia de la organización) y el autor; `%` y `_` se buscan literales. **No ignora
 tildes**: `maximo` no encuentra `máximo` (hace falta la extensión `unaccent` de la base). `sort` ordena todo el
-historial, no solo la página; un valor distinto de los listados responde 400. La exportación (` PARAMETERS_AUDIT`)
+historial, no solo la página; un valor distinto de los listados responde 400 (un `sort` vacío equivale a no enviarlo).
+`entity_name` ordena por el nombre que muestra la fila: la definición propia de la organización, si no el nombre
+del catálogo compartido, si no la clave, sin distinguir mayúsculas de minúsculas («alfa» va antes que «Zeta»; los
+acentos sí cuentan); dentro de un mismo nombre manda el cambio más reciente (después versión
+e id). La exportación (` PARAMETERS_AUDIT`)
 todavía **no toma** `q` ni `sort`.
 
 ## Gobernanza LLM
@@ -474,8 +478,8 @@ datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos
 |---|---|---|---|---|---|
 | GET | `/reports/alerts` | `ADMIN_OR_PROFESSOR` | `status` (`ACTIVE`/`RESOLVED`), `courseId` | `List<AlertResponseDto>` | 200 |
 | GET | `/reports/alerts/paged` | `ADMIN_OR_PROFESSOR` | `page`, `size` (1–100, default 20), `status`, `courseId` | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
-| GET | `/reports/alerts/page` | `ADMIN` | `page`, `size` (1–100, default 10), `status`, `courseId`, `platform`, `q`, `indicators`, `courses`, `globalMatch` | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
-| GET | `/reports/alerts/manual/page` | `ADMIN` | `page`, `size`, `courseId` | `AlertPageDto<ManualAlertResponseDto>` | 200 / 400 |
+| GET | `/reports/alerts/page` | `ADMIN` | `page`, `size` (1–100, default 10), `status`, `courseId`, `indicator` (exacto, código `AlertIndicator`; vacío no filtra, desconocido 400), `platform`, `q`, `indicators`, `courses`, `globalMatch`, `sort` (`indicator`, `status`, `current_value`, `triggered_at` o `notified_at`, con `,asc` o `,desc`) | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
+| GET | `/reports/alerts/manual/page` | `ADMIN` | `page`, `size`, `courseId`, `sort` (`title`, `notices_count` o `created_at`, con `,asc` o `,desc`) | `AlertPageDto<ManualAlertResponseDto>` | 200 / 400 |
 | GET | `/reports/alerts/summary` | `ADMIN` | — | `AlertSummaryDto` (`active_alerts`, `manual_alerts`) | 200 |
 | POST | `/reports/alerts/evaluate` | `ADMIN` | — | `List<AlertResponseDto>` | 200 |
 | POST | `/reports/alerts/{id}/resolve` | `ADMIN` | — | `AlertResponseDto` | 200 |
@@ -488,6 +492,17 @@ datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos
 | GET | `/reports/alert-thresholds/{id}` | `ADMIN` | — | `AlertThresholdResponseDto` | 200 / 404 |
 | PUT | `/reports/alert-thresholds/{id}` | `ADMIN` | `AlertThresholdRequestDto` | `AlertThresholdResponseDto` | 200 |
 | DELETE | `/reports/alert-thresholds/{id}` | `ADMIN` | — | — | 204 |
+
+**Orden por columna (`sort`) de los historiales de alertas:** `/reports/alerts/page` y `/reports/alerts/manual/page`
+ordenan **todo** el historial en la base y después paginan (no reordenan solo la página visible). Sin `sort` (o
+vacío) rige el orden de siempre: `/page` por estado y luego lo más nuevo primero (`status asc, triggered_at desc,
+id desc`), `/manual/page` lo más nuevo primero (`created_at desc, id desc`). El empate se desempata por
+`triggered_at desc, id desc` (`/page`) o `created_at desc, id desc` (`/manual/page`), sin repetir el campo pedido.
+Mayúsculas y minúsculas se ignoran; un campo o dirección fuera de la lista responde 400 `application/problem+json`
+(`sort must be one of ...`). Límite aceptado: `indicator` y `status` ordenan por el código guardado
+(`FAILURE_RATE`, `ACTIVE`, ...), no por la etiqueta traducida. En `notified_at` las alertas nunca notificadas van
+**al final** en orden ascendente (`NULLS LAST`) y **al principio** en descendente (`NULLS FIRST`), como ordena
+PostgreSQL por defecto y como las muestra la tabla del frontend.
 
 **Rutas paginadas (25/10, #276):** `/page` pertenece al historial administrativo usado por
 el panel FE. La consulta con alcance `ADMIN_OR_PROFESSOR` se publica en `/paged`; un docente

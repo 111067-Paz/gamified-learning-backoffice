@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -76,12 +77,17 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         UUID organizationId = OrganizationContext.requireOrganizationId();
         // The database orders and pages the rows, so only the page is read.
         Pageable window = new OffsetLimitRequest(offset, limit, AuditSortResolver.resolve(effectiveQuery.getSort()));
+        Specification<OrganizationParameterHistory> rows =
+                AuditHistorySpecifications.ofOrganization(filter, organizationId, effectiveQuery.getQ());
+        if (AuditSortResolver.ordersByEntityName(effectiveQuery.getSort())) {
+            // The name lives in other tables: the specification orders the whole result by it.
+            rows = rows.and(AuditHistorySpecifications.orderedByEntityName(
+                    organizationId, AuditSortResolver.isDescending(effectiveQuery.getSort())));
+        }
         List<Candidate> candidates = new ArrayList<>();
         long total = 0;
         if (filter.asksForChanges()) {
-            Page<OrganizationParameterHistory> organizational = organizationHistoryRepository.findAll(
-                    AuditHistorySpecifications.ofOrganization(filter, organizationId, effectiveQuery.getQ()),
-                    window);
+            Page<OrganizationParameterHistory> organizational = organizationHistoryRepository.findAll(rows, window);
             total += organizational.getTotalElements();
             organizational.getContent().forEach(row -> candidates.add(new Candidate(asHistory(row), true)));
         }

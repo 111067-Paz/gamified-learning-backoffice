@@ -81,6 +81,69 @@ class AuditSortResolverTest {
     }
 
     @Test
+    @DisplayName("entity_name is accepted by the query in any case and with a direction")
+    void query_entityName_isValidated() {
+        // GIVEN / WHEN / THEN
+        assertThat(violationsOfSort("entity_name")).isEmpty();
+        assertThat(violationsOfSort("entity_name,asc")).isEmpty();
+        assertThat(violationsOfSort("ENTITY_NAME,DESC")).isEmpty();
+        assertThat(violationsOfSort("entity_names")).isNotEmpty();
+        assertThat(violationsOfSort("entity_name,up")).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("A blank sort is accepted by the query and keeps the default order")
+    void query_blankSort_isValid() {
+        // GIVEN / WHEN / THEN
+        assertThat(violationsOfSort("")).isEmpty();
+        assertThat(violationsOfSort("   ")).isEmpty();
+        assertThat(AuditSortResolver.resolve("")).isEqualTo(AuditSortResolver.NEWEST_FIRST);
+    }
+
+    @Test
+    @DisplayName("The message of a bad sort lists the four fields as they travel")
+    void query_badSort_namesTheAllowedFields() {
+        // GIVEN / WHEN
+        Set<ConstraintViolation<AuditQueryDto>> violations = violationsOfSort("summary_label");
+
+        // THEN
+        assertThat(violations).singleElement().extracting(ConstraintViolation::getMessage).isEqualTo(
+                "sort must be one of occurred_at, entity_key, entity_name or actor_id, "
+                        + "optionally followed by ,asc or ,desc");
+    }
+
+    @Test
+    @DisplayName("entity_name leaves the pageable unsorted: the specification orders by the name in the query")
+    void resolve_entityName_isUnsortedBecauseTheSpecificationOrders() {
+        // GIVEN / WHEN / THEN
+        assertThat(AuditSortResolver.resolve("entity_name")).isEqualTo(Sort.unsorted());
+        assertThat(AuditSortResolver.resolve("ENTITY_NAME,desc")).isEqualTo(Sort.unsorted());
+    }
+
+    @Test
+    @DisplayName("Only entity_name asks for the name order, in any case")
+    void ordersByEntityName_eachValue_isTrueOnlyForTheName() {
+        // GIVEN / WHEN / THEN
+        assertThat(AuditSortResolver.ordersByEntityName("entity_name")).isTrue();
+        assertThat(AuditSortResolver.ordersByEntityName(" Entity_Name,DESC ")).isTrue();
+        assertThat(AuditSortResolver.ordersByEntityName("entity_key")).isFalse();
+        assertThat(AuditSortResolver.ordersByEntityName("")).isFalse();
+        assertThat(AuditSortResolver.ordersByEntityName(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("The direction is descending only when desc is asked, in any case")
+    void isDescending_eachValue_isTrueOnlyForDesc() {
+        // GIVEN / WHEN / THEN
+        assertThat(AuditSortResolver.isDescending("entity_name,desc")).isTrue();
+        assertThat(AuditSortResolver.isDescending("entity_name,DESC")).isTrue();
+        assertThat(AuditSortResolver.isDescending("entity_name,asc")).isFalse();
+        assertThat(AuditSortResolver.isDescending("entity_name")).isFalse();
+        assertThat(AuditSortResolver.isDescending(null)).isFalse();
+        assertThat(AuditSortResolver.isDescending(" ")).isFalse();
+    }
+
+    @Test
     @DisplayName("The free text is limited to 100 characters")
     void query_textOverTheLimit_isRejected() {
         // GIVEN

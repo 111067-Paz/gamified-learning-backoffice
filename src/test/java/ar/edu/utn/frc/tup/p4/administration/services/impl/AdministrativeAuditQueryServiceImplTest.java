@@ -345,6 +345,19 @@ class AdministrativeAuditQueryServiceImplTest {
         assertThat(sort.getOrderFor("paramKey")).isEqualTo(Sort.Order.asc("paramKey"));
     }
 
+    @Test
+    @DisplayName("findAuditEvents sorted by entity_name hands the repository an unsorted window")
+    void findAuditEvents_entityName_leavesTheWindowUnsorted() {
+        // GIVEN
+        givenHistory(List.of(), 0);
+
+        // WHEN
+        service.findAuditEvents(AuditQueryDto.builder().sort("entity_name,desc").build());
+
+        // THEN a sorted window would replace the order the specification sets in the query
+        assertThat(capturedPageable().getSort().isSorted()).isFalse();
+    }
+
     @ParameterizedTest(name = "limit={0}, offset={1} reads {2} rows from {3}")
     @CsvSource(nullValues = "null", value = {
             "null, null, 50, 0",

@@ -34,22 +34,54 @@ public final class AuditSortResolver {
             "entity_key", "paramKey",
             "actor_id", "updatedBy");
 
+    /** Wire field of the name the row shows, which no column of the history holds. */
+    private static final String ENTITY_NAME = "entity_name";
+
+    /**
+     * Tells whether the sort asks for the entity name, which lives in other
+     * tables and is ordered by {@link AuditHistorySpecifications}.
+     *
+     * @param sort field and optional direction, or null or blank
+     * @return true when the field is entity_name, in any case
+     */
+    public static boolean ordersByEntityName(String sort) {
+        String field = StringUtils.hasText(sort) ? sort.trim().split(",", 2)[0] : "";
+        return ENTITY_NAME.equalsIgnoreCase(field);
+    }
+
+    /**
+     * Tells whether the sort asks for a descending order.
+     *
+     * @param sort field and optional direction, or null or blank
+     * @return true only when the direction is desc, in any case
+     */
+    public static boolean isDescending(String sort) {
+        if (!StringUtils.hasText(sort)) {
+            return false;
+        }
+        String[] parts = sort.trim().split(",", 2);
+        return parts.length > 1 && "desc".equalsIgnoreCase(parts[1]);
+    }
+
     /**
      * Resolves a sort parameter that already passed the pattern of the query.
      *
      * @param sort field and optional direction, or null or blank for the default order
-     * @return the order of the query, newest first when there is no sort
+     * @return the order, newest first without a sort, none for entity_name
      */
     public static Sort resolve(String sort) {
         if (!StringUtils.hasText(sort)) {
             return NEWEST_FIRST;
+        }
+        if (ordersByEntityName(sort)) {
+            return Sort.unsorted();
         }
         String[] parts = sort.trim().split(",", 2);
         String attribute = ATTRIBUTES.get(parts[0].toLowerCase(Locale.ROOT));
         if (attribute == null) {
             return NEWEST_FIRST;
         }
-        boolean descending = parts.length > 1 && "desc".equalsIgnoreCase(parts[1]);
+        boolean descending = isDescending(sort);
         Sort.Order requested = descending ? Sort.Order.desc(attribute) : Sort.Order.asc(attribute);
         List<Sort.Order> orders = new ArrayList<>();
         orders.add(requested);

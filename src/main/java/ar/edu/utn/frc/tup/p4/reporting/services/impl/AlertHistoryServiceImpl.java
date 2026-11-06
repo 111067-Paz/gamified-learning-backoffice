@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertHistoryPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
@@ -19,7 +20,6 @@ import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,9 +51,8 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
     @Override
     public AlertPageDto<AlertResponseDto> alerts(final AlertPageQueryDto query) {
         scope.resolve(null);
-        final Sort sort = Sort.by("status").ascending().and(Sort.by("triggeredAt", "id").descending());
         final Page<Alert> page = alertRepository.findAll(alertFilter(query),
-                PageRequest.of(query.getPage(), query.getSize(), sort));
+                PageRequest.of(query.getPage(), query.getSize(), AlertSortResolver.resolveAlerts(query.getSort())));
         final List<AlertResponseDto> rows = page.getContent().stream().map(this::alertDto).toList();
         return new AlertPageDto<>(rows, page.getNumber(), page.getSize(), page.getTotalElements());
     }
@@ -69,7 +68,7 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
                     : builder.and(ownedByOrganization, builder.equal(root.get(COURSE_ID), query.getCourseId()));
         };
         final Page<ManualAlert> page = manualAlerts.findAll(filter,
-                PageRequest.of(query.getPage(), query.getSize(), Sort.by("createdAt", "id").descending()));
+                PageRequest.of(query.getPage(), query.getSize(), AlertSortResolver.resolveManual(query.getSort())));
         final List<ManualAlertResponseDto> rows = page.getContent().stream()
                 .map(alert -> mapper.map(alert, ManualAlertResponseDto.class)).toList();
         return new AlertPageDto<>(rows, page.getNumber(), page.getSize(), page.getTotalElements());
@@ -106,6 +105,9 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
             final List<Predicate> filters = new ArrayList<>();
             if (query.getStatus() != null) {
                 filters.add(builder.equal(root.get("status"), query.getStatus()));
+            }
+            if (query instanceof AlertHistoryPageQueryDto history && history.getIndicator() != null) {
+                filters.add(builder.equal(root.get("indicator"), history.getIndicator()));
             }
             if (query.isPlatform()) {
                 filters.add(builder.isNull(root.get(COURSE_ID)));

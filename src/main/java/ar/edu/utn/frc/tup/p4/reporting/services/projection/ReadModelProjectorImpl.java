@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -137,15 +138,25 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
                     .filter(outcome -> fitsColumns(outcome.courseId(), outcome.studentId(), event))
                     .ifPresent(outcome -> apply(outcome, organizationId, summaries, settled, created, rosterChecked));
         }
+        Map<UUID, Map<StudentChallengeId, StudentChallengeOutcome>> settledByOrg = new LinkedHashMap<>();
         for (Map.Entry<StudentChallengeId, StudentChallengeOutcome> entry : settled.entrySet()) {
-            tenantContext.apply(ReportScope.forOrganization(entry.getValue().getOrganizationId()));
-            challengeSettler.save(Map.of(entry.getKey(), entry.getValue()));
+            settledByOrg.computeIfAbsent(entry.getValue().getOrganizationId(), k -> new LinkedHashMap<>())
+                    .put(entry.getKey(), entry.getValue());
+        }
+        for (Map.Entry<UUID, Map<StudentChallengeId, StudentChallengeOutcome>> orgEntry : settledByOrg.entrySet()) {
+            tenantContext.apply(ReportScope.forOrganization(orgEntry.getKey()));
+            challengeSettler.save(orgEntry.getValue());
         }
         Map<CohortStudentId, Boolean> changed = new LinkedHashMap<>();
+        Map<UUID, List<StudentActivitySummary>> summariesByOrg = new LinkedHashMap<>();
         for (Map.Entry<CohortStudentId, StudentActivitySummary> entry : summaries.entrySet()) {
-            tenantContext.apply(ReportScope.forOrganization(entry.getValue().getOrganizationId()));
-            studentActivitySummaryRepository.save(entry.getValue());
+            summariesByOrg.computeIfAbsent(entry.getValue().getOrganizationId(), k -> new ArrayList<>())
+                    .add(entry.getValue());
             changed.put(entry.getKey(), created.contains(entry.getKey()));
+        }
+        for (Map.Entry<UUID, List<StudentActivitySummary>> orgEntry : summariesByOrg.entrySet()) {
+            tenantContext.apply(ReportScope.forOrganization(orgEntry.getKey()));
+            studentActivitySummaryRepository.saveAll(orgEntry.getValue());
         }
         moveCheckpoint(checkpoint, events);
         return new ProjectionBatchResult(events.size(), changed, events.size() == batchSize);

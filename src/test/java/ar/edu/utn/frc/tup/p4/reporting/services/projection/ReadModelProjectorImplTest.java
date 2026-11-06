@@ -35,6 +35,7 @@ import org.springframework.data.domain.PageRequest;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -164,10 +166,11 @@ class ReadModelProjectorImplTest {
                 any(), any(), any())).thenReturn(List.of(events));
     }
 
+    @SuppressWarnings("unchecked")
     private StudentActivitySummary savedSummary() {
-        ArgumentCaptor<StudentActivitySummary> captor = ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(captor.capture());
-        return captor.getValue();
+        ArgumentCaptor<List<StudentActivitySummary>> captor = ArgumentCaptor.forClass(List.class);
+        verify(studentActivitySummaryRepository).saveAll(captor.capture());
+        return captor.getValue().get(0);
     }
 
     @Test
@@ -1252,5 +1255,50 @@ class ReadModelProjectorImplTest {
     void eventTypesOf_unknownProjector_throwsIllegalArgument() {
         // WHEN / THEN
         assertThrows(IllegalArgumentException.class, () -> ReadModelProjectorImpl.eventTypesOf("nope"));
+    }
+
+    private static IngestedEvent approvedAttempt(UUID organizationId, String courseId, String studentId,
+            String challengeId, int minutesAgo) {
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"" + studentId + "\",\"id_course\":\"" + courseId + "\",\"challenge_id\":\""
+                        + challengeId + "\",\"challenge_type\":\"NORMAL\",\"result\":{\"status\":\"APPROVED\","
+                        + "\"last_attempt\":true,\"completed_at\":\"" + NOW.minusMinutes(minutesAgo) + "\"}}",
+                minutesAgo);
+        event.setOrganizationId(organizationId);
+        return event;
+    }
+
+    @Test
+    @DisplayName("Interleaved organizations: each tenant is scoped once per group and saved in one batch")
+    void projectChallengeBatch_interleavedOrganizations_scopesAndSavesPerOrganizationGroup() {
+        // GIVEN: events A, B, A with a different student each, so A has two rows and B one
+        UUID orgA = UUID.randomUUID();
+        UUID orgB = UUID.randomUUID();
+        givenChallengeEvents(approvedAttempt(orgA, "c-1", "u-1", "ch-1", 5),
+                approvedAttempt(orgB, "c-2", "u-2", "ch-2", 4),
+                approvedAttempt(orgA, "c-1", "u-3", "ch-3", 3));
+        List<Object> log = new ArrayList<>();
+        doAnswer(invocation -> log.add(invocation.getArgument(0))).when(tenantContext).apply(any());
+        when(studentChallengeOutcomeRepository.saveAll(any())).thenAnswer(invocation -> {
+            log.add("outcomes:" + ((Collection<?>) invocation.getArgument(0)).size());
+            return List.of();
+        });
+        when(studentActivitySummaryRepository.saveAll(any())).thenAnswer(invocation -> {
+            log.add("summaries:" + ((List<?>) invocation.getArgument(0)).size());
+            return List.of();
+        });
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN: the per-event scopes come first, then one scope per organization before each of its saves
+        assertEquals(3, result.projectedEvents());
+        ReportScope scopeA = ReportScope.forOrganization(orgA);
+        ReportScope scopeB = ReportScope.forOrganization(orgB);
+        List<Object> writePhase = log.subList(log.indexOf("outcomes:2") - 1, log.size());
+        assertEquals(List.of(scopeA, "outcomes:2", scopeB, "outcomes:1", scopeA, "summaries:2", scopeB,
+                "summaries:1"), writePhase);
+        verify(studentChallengeOutcomeRepository, times(2)).saveAll(any());
+        verify(studentActivitySummaryRepository, times(2)).saveAll(any());
     }
 }
