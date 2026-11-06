@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResol
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportScopeGuard;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ScopedReportRunner;
+import ar.edu.utn.frc.tup.p4.reporting.services.practice.PracticeSnapshotFreshness;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -41,6 +42,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.EnumSet;
 import java.util.List;
@@ -113,6 +115,9 @@ class ReportRunServiceImplTest {
     @Mock
     private MinimumSampleProvider minimumSampleProvider;
 
+    @Mock
+    private PracticeSnapshotFreshness practiceFreshness;
+
     /** What the read model holds: the projector may be behind the ingestion. */
     private final DataFreshnessDto readModelFreshness = DataFreshnessDto.builder().thresholdMinutes(15)
             .stale(true).build();
@@ -129,7 +134,7 @@ class ReportRunServiceImplTest {
                 systemSettings);
         service = new ReportRunServiceImpl(new ReportDefinitionValidator(), periodResolver, scopeGuard, runner,
                 readModelFreshnessProvider, ingestionFreshnessProvider, templateLookup, availability,
-                minimumSampleProvider);
+                minimumSampleProvider, practiceFreshness);
         lenient().when(readModelFreshnessProvider.freshness()).thenReturn(readModelFreshness);
         lenient().when(ingestionFreshnessProvider.freshnessOf(any())).thenReturn(ingestionFreshness);
         lenient().when(availability.availableMetrics()).thenReturn(EnumSet.allOf(ReportMetric.class));
@@ -225,6 +230,112 @@ class ReportRunServiceImplTest {
     }
 
     @Test
+    @DisplayName("run - late submissions only: dated by the refresh of the counts, never by the events of T05")
+    void run_lateSubmissionsOnly_answersTheFreshnessOfTheRefresh() {
+        // GIVEN: the events of T05 may be fresh or off, the figure is as old as its refresh
+        OffsetDateTime syncedAt = OffsetDateTime.parse("2026-10-03T14:40:00Z");
+        DataFreshnessDto snapshotFreshness = DataFreshnessDto.builder().thresholdMinutes(90).stale(true).build();
+        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
+        when(runner.practiceSnapshotSyncOf(COURSE)).thenReturn(Optional.of(syncedAt));
+        when(practiceFreshness.freshnessOf(null, syncedAt)).thenReturn(snapshotFreshness);
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS)));
+
+        // THEN
+        assertSame(snapshotFreshness, response.getFreshness());
+        InOrder order = inOrder(runner, practiceFreshness);
+        order.verify(runner).run(any(), eq(COURSE), anyInt());
+        order.verify(runner).practiceSnapshotSyncOf(COURSE);
+        verifyNoInteractions(ingestionFreshnessProvider, readModelFreshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - late submissions of a course never refreshed: the freshness has no instant")
+    void run_lateSubmissionsNeverRefreshed_answersTheFreshnessWithoutAnInstant() {
+        // GIVEN
+        DataFreshnessDto neverRefreshed = DataFreshnessDto.builder().thresholdMinutes(90).stale(true).build();
+        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.practiceSnapshotSyncOf(COURSE)).thenReturn(Optional.empty());
+        when(practiceFreshness.freshnessOf(null, null)).thenReturn(neverRefreshed);
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS)));
+
+        // THEN
+        assertSame(neverRefreshed, response.getFreshness());
+    }
+
+    @Test
+    @DisplayName("run - platform report of late submissions: the refresh is dated in the platform scope")
+    void run_lateSubmissionsOnThePlatform_datesTheRefreshWithoutCourse() {
+        // GIVEN
+        ReportConfigDto platform = ReportConfigDto.builder().metrics(List.of(LATE_SUBMISSIONS)).build();
+        when(runner.run(any(), eq(null), anyInt())).thenReturn(List.of());
+
+        // WHEN
+        service.run(inline(platform));
+
+        // THEN
+        verify(runner).practiceSnapshotSyncOf(null);
+    }
+
+    @Test
+    @DisplayName("run - late submissions with an activity metric: the read model freshness is joined with the refresh")
+    void run_lateSubmissionsWithActivity_joinsTheReadModelFreshnessWithTheRefresh() {
+        // GIVEN
+        OffsetDateTime syncedAt = OffsetDateTime.parse("2026-10-03T14:50:00Z");
+        DataFreshnessDto joined = DataFreshnessDto.builder().thresholdMinutes(15).build();
+        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
+        when(runner.practiceSnapshotSyncOf(COURSE)).thenReturn(Optional.of(syncedAt));
+        when(practiceFreshness.freshnessOf(readModelFreshness, syncedAt)).thenReturn(joined);
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(ACTIVE_STUDENTS, LATE_SUBMISSIONS)));
+
+        // THEN: the events of T05 are not asked for the counts, only the read model for the activity
+        assertSame(joined, response.getFreshness());
+        verify(readModelFreshnessProvider).freshness();
+        verifyNoInteractions(ingestionFreshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - late submissions with a survey metric: the ingestion of the survey theme only, plus the refresh")
+    void run_lateSubmissionsWithSurvey_asksTheIngestionOfTheSurveyThemeOnly() {
+        // GIVEN
+        OffsetDateTime syncedAt = OffsetDateTime.parse("2026-10-03T14:50:00Z");
+        DataFreshnessDto joined = DataFreshnessDto.builder().thresholdMinutes(15).build();
+        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
+        when(runner.practiceSnapshotSyncOf(COURSE)).thenReturn(Optional.of(syncedAt));
+        when(practiceFreshness.freshnessOf(ingestionFreshness, syncedAt)).thenReturn(joined);
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(CSAT_SATISFIED_PCT, LATE_SUBMISSIONS)));
+
+        // THEN: T05 is not among the themes asked to the ingestion
+        assertSame(joined, response.getFreshness());
+        verify(ingestionFreshnessProvider).freshnessOf(List.of("T02"));
+        verify(readModelFreshnessProvider, never()).freshness();
+    }
+
+    @Test
+    @DisplayName("run - late submissions the catalog does not offer: nothing of the refresh is read or dated")
+    void run_lateSubmissionsNotOffered_keepsTheIngestionFreshness() {
+        // GIVEN: the metric waits for its contract, so it does not run
+        when(availability.availableMetrics()).thenReturn(EnumSet.of(ACTIVE_STUDENTS));
+        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS)));
+
+        // THEN
+        assertEquals(List.of(LATE_SUBMISSIONS), response.getUnavailableMetrics());
+        assertSame(ingestionFreshness, response.getFreshness());
+        verify(runner, never()).practiceSnapshotSyncOf(any());
+        verifyNoInteractions(practiceFreshness);
+    }
+
+    @Test
     @DisplayName("run - no dates: the plan covers the default 30 days up to today in Cordoba")
     void run_withoutDates_usesTheDefaultPeriod() {
         // GIVEN
@@ -261,13 +372,12 @@ class ReportRunServiceImplTest {
         when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
 
         // WHEN
-        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS, ACTIVE_STUDENTS,
-                AI_TUTOR_USAGE)));
+        ReportRunResponseDto response = service.run(inline(config(AI_TUTOR_USAGE, ACTIVE_STUDENTS)));
 
         // THEN
         assertEquals(List.of(ACTIVE_STUDENTS), planSentToTheRunner().metrics());
         assertEquals(List.of(ACTIVE_STUDENTS), response.getMetrics());
-        assertEquals(List.of(LATE_SUBMISSIONS, AI_TUTOR_USAGE), response.getUnavailableMetrics());
+        assertEquals(List.of(AI_TUTOR_USAGE), response.getUnavailableMetrics());
         assertSame(readModelFreshness, response.getFreshness());
         verifyNoInteractions(ingestionFreshnessProvider);
     }
@@ -279,15 +389,15 @@ class ReportRunServiceImplTest {
         when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
 
         // WHEN
-        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS, AI_TUTOR_USAGE)));
+        ReportRunResponseDto response = service.run(inline(config(AI_TUTOR_USAGE)));
 
         // THEN
         assertEquals(List.of(), planSentToTheRunner().metrics());
         assertEquals(List.of(), response.getMetrics());
         assertEquals(List.of(), response.getRows());
-        assertEquals(List.of(LATE_SUBMISSIONS, AI_TUTOR_USAGE), response.getUnavailableMetrics());
+        assertEquals(List.of(AI_TUTOR_USAGE), response.getUnavailableMetrics());
         assertSame(ingestionFreshness, response.getFreshness());
-        verify(ingestionFreshnessProvider).freshnessOf(List.of("T05", "T03"));
+        verify(ingestionFreshnessProvider).freshnessOf(List.of("T03"));
         verify(readModelFreshnessProvider, never()).freshness();
     }
 
@@ -343,11 +453,11 @@ class ReportRunServiceImplTest {
         when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
 
         // WHEN
-        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS)));
+        ReportRunResponseDto response = service.run(inline(config(AI_TUTOR_USAGE)));
 
         // THEN
         assertEquals(List.of(), planSentToTheRunner().metrics());
-        assertEquals(List.of(LATE_SUBMISSIONS), response.getUnavailableMetrics());
+        assertEquals(List.of(AI_TUTOR_USAGE), response.getUnavailableMetrics());
     }
 
     @Test

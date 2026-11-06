@@ -331,6 +331,35 @@ decide cuáles son promoción y cuáles abandono (`reporting.dynamic.promoted-st
 - El período del reporte no aplica: solo hay dato de cohortes archivadas, una cohorte activa o archivada antes de
   que Cursos enviara los conteos tiene celdas vacías.
 
+**Entregas tardías** (`LATE_SUBMISSIONS`): cantidad de intentos entregados después de su fecha límite, tal como
+los cuenta Prácticos (T05) en `GET /api/practical-challenge/courses/{courseId}/attempts/summary`
+(tpi-practical-challenge#293; sus eventos no traen la fecha límite ni `is_late`). El Backoffice pide ese resumen
+de cada curso conocido (`reporting.course_organization`) cada 30 minutos
+(`REPORTING_PRACTICE_SYNC_ENABLED`, apagado por defecto; ver «09-despliegue») y guarda el último conteo en
+`reporting.practice_course_summary` (`V174`, con RLS como los demás): solo conteos, nunca un intento ni un alumno.
+
+- Es un número entero por curso, acumulado hasta la última actualización: el período del reporte no aplica y no
+  se agrupa por semana ni por desafío, solo por `COURSE` o sin agrupar, sin filtro por nivel de riesgo. Sin agrupar
+  suma los cursos que tienen conteo.
+- Un curso sin intentos (`NO_DATA`) o sin actualizar todavía tiene la celda vacía, nunca cero. Solo el estado
+  explícito `NO_DATA` borra el conteo de un curso: un cuerpo vacío, sin contadores o con un estado desconocido se
+  descarta y el último conteo guardado queda como estaba.
+- **Frescura.** La frescura de esta métrica no sale de los eventos de T05 sino del último refresco de los cursos que
+  el reporte leyó (`synced_at`; el más viejo si lee varios, en el alcance del llamador): `as_of` es ese instante y
+  `stale` pasa a `true` cuando tiene más de `REPORTING_PRACTICE_FRESHNESS_THRESHOLD_MINUTES` (90 por defecto, tres
+  períodos del refresco). Sin ningún refresco la fuente `T05` queda `NO_EVENTS`. En un reporte mixto la fuente `T05`
+  se suma a las demás y `threshold_minutes` sigue siendo PAR-23.
+- **Disponibilidad.** El contrato de T05 sigue **pendiente** en `reporting.source_contract` (la `V174` no lo toca): el
+  catálogo ofrece la métrica como `AWAITING_CONTRACT` en todos los entornos hasta que una migración posterior lo
+  marque como acordado, lo que solo corresponde cuando T05 confirme el acceso con token de servicio
+  (tpi-practical-challenge#529: hoy su endpoint exige una persona, `@RequirePerson` y `X-User-Id`, y no ofrece un
+  scope de servicio para el resumen).
+- El token de servicio lleva la organización del curso (`practical-challenge.attempts.read`, supuesto hasta que T05
+  confirme el alcance); si T05 contesta 401/403 o no responde, la corrida termina, queda en el log y la siguiente
+  reintenta.
+- El mismo resumen de T05 trae el uso del tutor por cantidad de interacciones: cuando el PO defina qué es «Uso del
+  tutor IA» y su denominador, esa es la fuente (hoy la métrica sigue sin proveedor).
+
 **Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`): vienen del resumen de encuesta cerrada que publica Cursos
 (`SURVEY_SUMMARY_CLOSED`, contrato acordado en V170; hace falta `INGESTION_T02_SURVEY_ENABLED` para que haya datos).

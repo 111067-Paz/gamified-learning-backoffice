@@ -78,7 +78,7 @@ class ReportDefinitionValidatorTest {
         matrix.put(SURVEY_ABSTENTIONS, ONLY_COURSE);
         matrix.put(ReportMetric.PROMOTION_RATE, ONLY_COURSE);
         matrix.put(ReportMetric.DROPOUT_RATE, ONLY_COURSE);
-        matrix.put(ReportMetric.LATE_SUBMISSIONS, EnumSet.of(WEEK, COURSE));
+        matrix.put(ReportMetric.LATE_SUBMISSIONS, ONLY_COURSE);
         return matrix;
     }
 
@@ -142,8 +142,9 @@ class ReportDefinitionValidatorTest {
                 arguments("one forbidden pair among valid metrics",
                         configOf(List.of(APPROVAL_RATE, CSAT_SATISFIED_PCT, ACTIVE_STUDENTS), List.of(COURSE, WEEK)),
                         "Metric CSAT_SATISFIED_PCT cannot be grouped by WEEK"));
+        // The figures of a cohort (survey, final status, attempt counts) are never crossed with a risk level.
         Stream<Arguments> surveyWithRiskFilter = Stream.of(CSAT_SATISFIED_PCT, CSAT_DETRACTOR_PCT, SURVEY_RESPONSES,
-                        SURVEY_ABSTENTIONS)
+                        SURVEY_ABSTENTIONS, ReportMetric.LATE_SUBMISSIONS)
                 .map(survey -> arguments("risk level filter with " + survey,
                         withRiskLevels(configOf(List.of(APPROVAL_RATE, survey), List.of(COURSE)), List.of(RED)),
                         "Metric " + survey + " cannot be filtered by risk level"));
@@ -275,14 +276,14 @@ class ReportDefinitionValidatorTest {
     }
 
     @Test
-    @DisplayName("allowedMatrix - the hand-written table has 41 allowed and 23 forbidden pairs")
+    @DisplayName("allowedMatrix - the hand-written table has 40 allowed and 24 forbidden pairs")
     void allowedMatrix_handWrittenTable_coversEveryPair() {
         // GIVEN / WHEN
         long allowed = allowedCombinations().count();
         long forbidden = forbiddenCombinations().count();
 
         // THEN
-        assertEquals(41, allowed);
-        assertEquals(23, forbidden);
+        assertEquals(40, allowed);
+        assertEquals(24, forbidden);
     }
 }

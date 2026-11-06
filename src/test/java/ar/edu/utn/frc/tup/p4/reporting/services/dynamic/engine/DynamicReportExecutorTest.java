@@ -25,6 +25,7 @@ import java.util.Map;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.ACTIVE_STUDENTS;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.CSAT_SATISFIED_PCT;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.DROPOUT_RATE;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.LATE_SUBMISSIONS;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.PROMOTION_RATE;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.SURVEY_RESPONSES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,6 +52,9 @@ class DynamicReportExecutorTest {
 
     @Mock
     private AcademicOutcomeQueryStrategy outcomeStrategy;
+
+    @Mock
+    private AssignmentsQueryStrategy assignmentsStrategy;
 
     @InjectMocks
     private DynamicReportExecutor executor;
@@ -80,8 +84,35 @@ class DynamicReportExecutorTest {
         // WHEN
         List<ReportRowDto> rows = executor.execute(plan, SCOPE, MINIMUM);
 
-        // THEN: neither the survey nor the academic outcome strategy is even asked
+        // THEN: neither the survey, the academic outcome nor the assignments strategy is even asked
         assertSame(activityRows, rows);
+        verifyNoInteractions(surveyStrategy, outcomeStrategy, assignmentsStrategy);
+    }
+
+    @Test
+    @DisplayName("execute - activity and late submissions: one row per course, an empty cell where a family has none")
+    void execute_activityAndLateSubmissions_joinsTheRowsOfEachCourse() {
+        // GIVEN: C-1 and C-2 have activity, C-2 and C-3 have attempt counts
+        ReportPlan plan = plan(List.of(ACTIVE_STUDENTS, LATE_SUBMISSIONS), List.of(ReportDimension.COURSE));
+        when(activityStrategy.execute(plan, SCOPE)).thenReturn(List.of(
+                row("C-1", Map.of(ACTIVE_STUDENTS, BigDecimal.valueOf(8))),
+                row("C-2", Map.of(ACTIVE_STUDENTS, BigDecimal.valueOf(5)))));
+        when(assignmentsStrategy.execute(plan, SCOPE)).thenReturn(List.of(
+                row("C-2", Map.of(LATE_SUBMISSIONS, BigDecimal.valueOf(3))),
+                row("C-3", Map.of(LATE_SUBMISSIONS, BigDecimal.valueOf(7)))));
+
+        // WHEN
+        List<ReportRowDto> rows = executor.execute(plan, SCOPE, MINIMUM);
+
+        // THEN: ordered by course, a cell per metric of the plan, and the survey strategies stay untouched
+        assertEquals(3, rows.size());
+        assertEquals("C-1", rows.get(0).getDimensions().get(ReportDimension.COURSE));
+        assertEquals(BigDecimal.valueOf(8), rows.get(0).getValues().get(ACTIVE_STUDENTS));
+        assertNull(rows.get(0).getValues().get(LATE_SUBMISSIONS));
+        assertEquals(BigDecimal.valueOf(5), rows.get(1).getValues().get(ACTIVE_STUDENTS));
+        assertEquals(BigDecimal.valueOf(3), rows.get(1).getValues().get(LATE_SUBMISSIONS));
+        assertNull(rows.get(2).getValues().get(ACTIVE_STUDENTS));
+        assertEquals(BigDecimal.valueOf(7), rows.get(2).getValues().get(LATE_SUBMISSIONS));
         verifyNoInteractions(surveyStrategy, outcomeStrategy);
     }
 

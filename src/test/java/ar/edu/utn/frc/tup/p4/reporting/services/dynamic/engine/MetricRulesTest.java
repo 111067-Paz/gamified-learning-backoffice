@@ -45,7 +45,7 @@ class MetricRulesTest {
         "SURVEY_ABSTENTIONS,  SURVEY,      T02, COURSE,                                     , true",
         "PROMOTION_RATE,      ACADEMIC_OUTCOME, T02, COURSE,                                , true",
         "DROPOUT_RATE,        ACADEMIC_OUTCOME, T02, COURSE,                                , true",
-        "LATE_SUBMISSIONS,    ASSIGNMENTS, T05, WEEK+COURSE,                                , false"
+        "LATE_SUBMISSIONS,    ASSIGNMENTS, T05, COURSE,                                     , true"
     })
     @DisplayName("ruleOf - every metric matches its row of the design table")
     void ruleOf_metricOfTheDesignTable_matchesItsRow(ReportMetric metric, MetricRules.Family family, String sourceTeam,
@@ -69,7 +69,8 @@ class MetricRulesTest {
         "SURVEY,      true,  true",
         "ACADEMIC_OUTCOME, true, true",
         "ACADEMIC_OUTCOME, false, false",
-        "ASSIGNMENTS, true,  false",
+        "ASSIGNMENTS, true,  true",
+        "ASSIGNMENTS, false, false",
         "SURVEY,      false, false"
     })
     @DisplayName("executable - a metric runs only when it is available and its family has a strategy")
