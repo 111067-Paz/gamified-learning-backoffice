@@ -31,7 +31,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Case 1 - Inactivity limit RED: 10 days + 1 hour inactive (> 10 days) -> RED with INACTIVITY_CRITICAL")
+    @DisplayName("Case 1 - Inactivity limit RED: 10 days + 1 hour inactive (> 10 days) -> RED with INACTIVITY_GT_10_DAYS")
     void evaluate_inactivityLimitRed_returnsRed() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
@@ -51,7 +51,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Case 2 - Inactivity limit YELLOW: exactly 5 days inactive -> YELLOW with INACTIVITY_WARNING")
+    @DisplayName("Case 2 - Inactivity limit YELLOW: exactly 5 days inactive -> YELLOW with INACTIVITY_5_TO_10_DAYS")
     void evaluate_inactivityLimitYellow_returnsYellow() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
@@ -111,7 +111,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Case 3 - Failure rate limit RED: 100 attempts, 61 failed (61% > 60%) -> RED with FAILURE_RATE_CRITICAL")
+    @DisplayName("Case 3 - Failure rate limit RED: 100 attempts, 61 failed (61% > 60%) -> RED with FAILURE_RATE_GT_60")
     void evaluate_failureRateLimitRed_returnsRed() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
@@ -151,7 +151,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Case 4 - Failure rate limit YELLOW: 100 attempts, 40 failed (40% >= 40%) -> YELLOW with FAILURE_RATE_WARNING")
+    @DisplayName("Case 4 - Failure rate limit YELLOW: 100 attempts, 40 failed (40% >= 40%) -> YELLOW with FAILURE_RATE_40_TO_60")
     void evaluate_failureRateLimitYellow_returnsYellow() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
@@ -191,7 +191,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Case 5 - Approval rate limit GREEN: 100 attempts, 70 passed (70% >= 70%) -> GREEN with APPROVAL_RATE_SATISFACTORY")
+    @DisplayName("Case 5 - Approval rate limit GREEN: 100 attempts, 70 passed (70% >= 70%) -> GREEN with APPROVAL_RATE_GE_70")
     void evaluate_approvalRateLimitGreen_returnsGreen() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
@@ -291,7 +291,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Case 8 (Rule R-2) - At min attempts: 3 attempts, 1 passed, 2 failed (67% fail) -> RED with FAILURE_RATE_CRITICAL")
+    @DisplayName("Case 8 (Rule R-2) - At min attempts: 3 attempts, 1 passed, 2 failed (67% fail) -> RED with FAILURE_RATE_GT_60")
     void evaluate_atMinAttemptsRuleR2_returnsRed() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()

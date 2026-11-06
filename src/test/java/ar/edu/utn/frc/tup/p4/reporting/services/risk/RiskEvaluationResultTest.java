@@ -62,13 +62,13 @@ class RiskEvaluationResultTest {
     void getJoinedRiskFactors_singleFactor_returnsWithoutComma() {
         // GIVEN
         final RiskEvaluationResult result = new RiskEvaluationResult();
-        result.setRiskFactors(List.of("INACTIVITY_CRITICAL"));
+        result.setRiskFactors(List.of("INACTIVITY_GT_10_DAYS"));
 
         // WHEN
         final String joined = result.getJoinedRiskFactors();
 
         // THEN
-        assertEquals("INACTIVITY_CRITICAL", joined);
+        assertEquals("INACTIVITY_GT_10_DAYS", joined);
     }
 
     @Test
