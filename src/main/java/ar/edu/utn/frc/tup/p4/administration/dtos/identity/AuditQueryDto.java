@@ -78,8 +78,8 @@ public class AuditQueryDto {
     /** Order of the rows: field and optional direction, separated by a comma. */
     @Pattern(regexp = SORT_PATTERN, message = "sort must be one of occurred_at, entity_key, "
             + "entity_name or actor_id, optionally followed by ,asc or ,desc")
-    @Schema(description = "Order of the rows: occurred_at, entity_key, entity_name (the name the row shows) or "
-            + "actor_id, optionally followed by ,asc or ,desc. Newest first (occurred_at,desc) by default",
+    @Schema(description = "Order of the rows: occurred_at, entity_key, entity_name (the name the row shows, ordered "
+            + "ignoring case) or actor_id, optionally followed by ,asc or ,desc. Newest first (occurred_at,desc) by default",
             example = "entity_name,asc")
     private String sort;
 

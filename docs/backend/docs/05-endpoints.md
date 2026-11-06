@@ -181,7 +181,8 @@ compartido o definición propia de la organización) y el autor; `%` y `_` se bu
 tildes**: `maximo` no encuentra `máximo` (hace falta la extensión `unaccent` de la base). `sort` ordena todo el
 historial, no solo la página; un valor distinto de los listados responde 400 (un `sort` vacío equivale a no enviarlo).
 `entity_name` ordena por el nombre que muestra la fila: la definición propia de la organización, si no el nombre
-del catálogo compartido, si no la clave; dentro de un mismo nombre manda el cambio más reciente (después versión
+del catálogo compartido, si no la clave, sin distinguir mayúsculas de minúsculas («alfa» va antes que «Zeta»; los
+acentos sí cuentan); dentro de un mismo nombre manda el cambio más reciente (después versión
 e id). La exportación (` PARAMETERS_AUDIT`)
 todavía **no toma** `q` ni `sort`.
 

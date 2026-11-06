@@ -132,9 +132,8 @@ public final class AuditHistorySpecifications {
     }
 
     /**
-     * Orders by the name each row shows (own definition, catalogue, key).
-     * Use it with an unsorted pageable: a sorted one replaces this order.
-     *
+     * Orders by the name each row shows (own definition, catalogue, key),
+     * ignoring case. Use it with an unsorted pageable: a sorted one replaces it.
      * @param organizationId organization whose definitions name the rows
      * @param descending true for Z to A
      * @return specification that only sets the order of the row query
@@ -156,8 +155,10 @@ public final class AuditHistorySpecifications {
             Root<GlobalParameter> shared = sharedName.from(GlobalParameter.class);
             sharedName.select(shared.<String>get(NAME))
                     .where(builder.equal(shared.get(PARAM_KEY), root.get(PARAM_KEY)));
-            Expression<String> name = builder.coalesce(builder.coalesce(ownName, sharedName),
-                    root.<String>get(PARAM_KEY));
+            // Lower case, so the order does not depend on the database
+            // collation: Zeta goes after alpha.
+            Expression<String> name = builder.lower(builder.coalesce(builder.coalesce(ownName, sharedName),
+                    root.<String>get(PARAM_KEY)));
             criteria.orderBy(
                     descending ? builder.desc(name) : builder.asc(name),
                     builder.desc(root.get(UPDATED_AT)),
