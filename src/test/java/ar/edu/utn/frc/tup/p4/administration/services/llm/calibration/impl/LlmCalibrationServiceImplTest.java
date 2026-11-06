@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.calibration.LlmCalibrationException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -81,18 +84,76 @@ class LlmCalibrationServiceImplTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
     }
 
+    /** The runs "r-0", "r-1"... in the order a client would send them. */
+    private static List<Map<String, Object>> runs(int count) {
+        return IntStream.range(0, count).<Map<String, Object>>mapToObj(i -> Map.of("run_id", "r-" + i)).toList();
+    }
+
     @Test
-    @DisplayName("The runs of T07 are returned untouched, in the order T07 sent them")
-    void getRuns_clientAnswers_returnsTheSameList() {
+    @DisplayName("Without page or size the first ten runs come back in the order T07 sent them, with the real totals")
+    void getRuns_noPageNorSize_returnsTheFirstTenInT07Order() {
         // GIVEN
-        List<Map<String, Object>> runs = List.of(Map.of("run_id", "r-2"), Map.of("run_id", "r-1"));
-        when(client.findRuns()).thenReturn(runs);
+        when(client.findRuns()).thenReturn(runs(12));
 
         // WHEN
-        List<Map<String, Object>> found = service.getRuns();
+        PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().build());
 
         // THEN
-        assertSame(runs, found);
+        assertEquals(10, found.getContent().size());
+        assertEquals("r-0", found.getContent().get(0).get("run_id"));
+        assertEquals("r-9", found.getContent().get(9).get("run_id"));
+        assertEquals(0, found.getPage());
+        assertEquals(10, found.getSize());
+        assertEquals(12, found.getTotalElements());
+        assertEquals(2, found.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("The requested page and size cut the list of T07, keeping its order")
+    void getRuns_pageAndSize_returnsThatSlice() {
+        // GIVEN
+        when(client.findRuns()).thenReturn(runs(12));
+
+        // WHEN
+        PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().page(1).size(5).build());
+
+        // THEN
+        assertEquals(List.of("r-5", "r-6", "r-7", "r-8", "r-9"),
+                found.getContent().stream().map(run -> run.get("run_id")).toList());
+        assertEquals(1, found.getPage());
+        assertEquals(5, found.getSize());
+        assertEquals(12, found.getTotalElements());
+        assertEquals(3, found.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("A page past the end has no content but keeps the real totals")
+    void getRuns_pagePastTheEnd_returnsEmptyContentWithTotals() {
+        // GIVEN
+        when(client.findRuns()).thenReturn(runs(12));
+
+        // WHEN
+        PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().page(5).build());
+
+        // THEN
+        assertTrue(found.getContent().isEmpty());
+        assertEquals(12, found.getTotalElements());
+        assertEquals(2, found.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("Without runs in T07 the page is empty with no pages")
+    void getRuns_noRuns_returnsEmptyPage() {
+        // GIVEN
+        when(client.findRuns()).thenReturn(List.of());
+
+        // WHEN
+        PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().build());
+
+        // THEN
+        assertTrue(found.getContent().isEmpty());
+        assertEquals(0, found.getTotalElements());
+        assertEquals(0, found.getTotalPages());
     }
 
     @Test

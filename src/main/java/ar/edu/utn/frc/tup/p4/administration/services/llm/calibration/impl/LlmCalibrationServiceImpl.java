@@ -2,10 +2,11 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,6 +19,9 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class LlmCalibrationServiceImpl implements LlmCalibrationService {
+
+    /** Runs per page when the caller sends no size, the same default as the other LLM lists. */
+    private static final int DEFAULT_PAGE_SIZE = 10;
 
     /** Outbound client to the institutional calibration endpoints of T07. */
     private final LlmCalibrationClient client;
@@ -34,8 +38,9 @@ public class LlmCalibrationServiceImpl implements LlmCalibrationService {
      * {@inheritDoc}
      */
     @Override
-    public List<Map<String, Object>> getRuns() {
-        return client.findRuns();
+    public PageDto<Map<String, Object>> getRuns(PageQueryDto query) {
+        // shortcut: T07 answers every run and the page is cut here; ask T07 for the page if its list grows large
+        return PageDto.of(client.findRuns(), query.resolvedPage(), query.resolvedSize(DEFAULT_PAGE_SIZE));
     }
 
     /**

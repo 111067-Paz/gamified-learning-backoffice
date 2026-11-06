@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.administration.services.llm.calibration;
 
-import java.util.List;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
+
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,12 +22,15 @@ public interface LlmCalibrationService {
     Optional<Map<String, Object>> getInstitutionalProfile();
 
     /**
-     * Returns the institutional calibration runs as T07 reports them, without
-     * sorting or filtering.
+     * Returns one page of the institutional calibration runs, in the order T07
+     * reports them, without sorting or filtering. T07 answers the whole list;
+     * the page is cut here.
      *
-     * @return the runs; empty when T07 has none.
+     * @param query page and size; the default size is 10.
+     * @return the page envelope; empty content when T07 has no runs or the page
+     *         is past the end.
      */
-    List<Map<String, Object>> getRuns();
+    PageDto<Map<String, Object>> getRuns(PageQueryDto query);
 
     /**
      * Asks T07 to start an institutional calibration run.

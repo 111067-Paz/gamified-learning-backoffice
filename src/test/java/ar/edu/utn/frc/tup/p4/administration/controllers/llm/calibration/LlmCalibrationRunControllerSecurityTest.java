@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
 import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -109,7 +112,7 @@ class LlmCalibrationRunControllerSecurityTest {
     @DisplayName("ADMIN lists the runs")
     void listRuns_adminRole_isAllowed() throws Exception {
         // GIVEN
-        when(calibrationService.getRuns()).thenReturn(List.of(Map.of("k", "v")));
+        when(calibrationService.getRuns(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(Map.of("k", "v")), 0, 10));
 
         // WHEN / THEN
         mockMvc.perform(GatewayIdentityTestSupport.asAuthority(get(RUNS_URL), "ROLE_ADMIN"))

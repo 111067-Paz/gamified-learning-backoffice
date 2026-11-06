@@ -56,7 +56,7 @@ class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTes
     }
 
     @Test
-    @DisplayName("The ADMIN gets the runs of the T07 items page, unwrapped and with every snake_case field")
+    @DisplayName("The ADMIN gets the runs of the T07 items page in the page envelope, with every snake_case field")
     void listRuns_t07AnswersItemsPage_returnsTheRunsUnchanged() throws Exception {
         // GIVEN
         GATEWAY.stubFor(get(urlEqualTo(T07_RUNS_URL)).willReturn(okJson("{\"items\":[" + T07_RUN + "]}")));
@@ -64,14 +64,34 @@ class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTes
         // WHEN / THEN
         mockMvc.perform(listAsAdmin())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value(RUN_ID))
-                .andExpect(jsonPath("$[0].stage").value("PLATFORM"))
-                .andExpect(jsonPath("$[0].state").value("EXPIRED"))
-                .andExpect(jsonPath("$[0].model_deployment_id").value("d-1"))
-                .andExpect(jsonPath("$[0].mae_final").value(4.5))
-                .andExpect(jsonPath("$[0].max_individual_error").value(9))
-                .andExpect(jsonPath("$[0].expiration_reason").value("TIME_LIMIT_EXCEEDED"));
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(RUN_ID))
+                .andExpect(jsonPath("$.content[0].stage").value("PLATFORM"))
+                .andExpect(jsonPath("$.content[0].state").value("EXPIRED"))
+                .andExpect(jsonPath("$.content[0].model_deployment_id").value("d-1"))
+                .andExpect(jsonPath("$.content[0].mae_final").value(4.5))
+                .andExpect(jsonPath("$.content[0].max_individual_error").value(9))
+                .andExpect(jsonPath("$.content[0].expiration_reason").value("TIME_LIMIT_EXCEEDED"))
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1));
+    }
+
+    @Test
+    @DisplayName("The page is cut here: T07 is asked for the whole list and the ADMIN gets only the requested page")
+    void listRuns_pageAndSize_cutsTheListOfT07() throws Exception {
+        // GIVEN
+        GATEWAY.stubFor(get(urlEqualTo(T07_RUNS_URL))
+                .willReturn(okJson("{\"items\":[" + T07_RUN + "," + T07_RUN + "," + T07_RUN + "]}")));
+
+        // WHEN / THEN
+        mockMvc.perform(asAdmin(MockMvcRequestBuilders.get(FACADE_RUNS_PATH).param("page", "1").param("size", "2")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.total_elements").value(3))
+                .andExpect(jsonPath("$.total_pages").value(2));
+        GATEWAY.verify(getRequestedFor(urlEqualTo(T07_RUNS_URL)));
     }
 
     @Test
