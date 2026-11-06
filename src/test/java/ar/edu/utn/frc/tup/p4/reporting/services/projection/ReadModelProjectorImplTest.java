@@ -164,10 +164,11 @@ class ReadModelProjectorImplTest {
                 any(), any(), any())).thenReturn(List.of(events));
     }
 
+    @SuppressWarnings("unchecked")
     private StudentActivitySummary savedSummary() {
-        ArgumentCaptor<StudentActivitySummary> captor = ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(captor.capture());
-        return captor.getValue();
+        ArgumentCaptor<List<StudentActivitySummary>> captor = ArgumentCaptor.forClass(List.class);
+        verify(studentActivitySummaryRepository).saveAll(captor.capture());
+        return captor.getValue().get(0);
     }
 
     @Test
