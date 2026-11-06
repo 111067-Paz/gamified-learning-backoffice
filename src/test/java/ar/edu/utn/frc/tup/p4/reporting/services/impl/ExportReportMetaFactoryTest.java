@@ -15,8 +15,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -310,5 +316,28 @@ class ExportReportMetaFactoryTest {
         // THEN
         assertNull(organization.name());
         assertEquals("data:image/png;base64,AAAA", organization.logoDataUrl());
+    }
+
+    @Test
+    @DisplayName("findOrganization hands the report a PNG when the logo setting is an SVG")
+    void findOrganization_svgLogo_returnsPngDataUrl() throws IOException {
+        // GIVEN
+        String svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'>"
+                + "<rect width='40' height='20' fill='#c00'/></svg>";
+        when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID)).thenReturn(Optional.of(
+                "data:image/svg+xml;base64," + Base64.getEncoder().encodeToString(svg.getBytes(StandardCharsets.UTF_8))));
+        when(organizationNamePort.displayName(ORGANIZATION_ID)).thenReturn(Optional.empty());
+
+        // WHEN
+        ExportReportMeta.Organization organization =
+                factory.findOrganization(job(ExportType.COHORT_SUMMARY, COURSE_ID));
+
+        // THEN
+        String prefix = "data:image/png;base64,";
+        assertTrue(organization.logoDataUrl().startsWith(prefix));
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(
+                Base64.getDecoder().decode(organization.logoDataUrl().substring(prefix.length()))));
+        assertEquals(640, image.getWidth());
+        assertEquals(2.0, (double) image.getWidth() / image.getHeight(), 0.01);
     }
 }

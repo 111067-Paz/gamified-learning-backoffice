@@ -9,13 +9,16 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Tests of the redrawing of the organization logo as PNG. */
@@ -23,16 +26,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("ReportLogoPng")
 class ReportLogoPngTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
+
     private static final String PNG_PREFIX = "data:image/png;base64,";
 
     private static final String SVG = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'>"
             + "<rect width='40' height='20' fill='#c00'/></svg>";
 
+    // A lossless WebP of 8x4 red pixels, 36 bytes.
+    private static final String WEBP_8X4 = "UklGRhwAAABXRUJQVlA4TA8AAAAvB8AAAAcQRY7+ByKi/wEA";
+
     private static String dataUrl(final String type, final byte[] bytes) {
         return "data:image/" + type + ";base64," + Base64.getEncoder().encodeToString(bytes);
     }
 
+    private static String svgUrl(final String svg) {
+        return dataUrl("svg+xml", svg.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] png(final int width, final int height) throws IOException {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY), "png", out);
+        return out.toByteArray();
+    }
+
     private static BufferedImage decode(final String pngDataUrl) throws IOException {
+        assertNotNull(pngDataUrl);
         assertTrue(pngDataUrl.startsWith(PNG_PREFIX));
         return ImageIO.read(new ByteArrayInputStream(
                 Base64.getDecoder().decode(pngDataUrl.substring(PNG_PREFIX.length()))));
@@ -42,55 +61,82 @@ class ReportLogoPngTest {
     @DisplayName("A PNG stays as it is")
     void toPngDataUrl_png_returnsSameValue() throws IOException {
         // GIVEN
-        final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB), "png", out);
-        final String png = dataUrl("png", out.toByteArray());
+        final String png = dataUrl("png", png(4, 4));
         // WHEN / THEN
-        assertSame(png, ReportLogoPng.toPngDataUrl(png));
+        assertEquals(png, ReportLogoPng.toPngDataUrl(png, ORGANIZATION_ID));
     }
 
     @Test
     @DisplayName("An SVG is redrawn as PNG keeping its proportion")
     void toPngDataUrl_svg_returnsPngWithSameRatio() throws IOException {
-        // GIVEN
-        final String svg = dataUrl("svg+xml", SVG.getBytes(StandardCharsets.UTF_8));
-        // WHEN
-        final BufferedImage image = decode(ReportLogoPng.toPngDataUrl(svg));
+        // GIVEN / WHEN
+        final BufferedImage image = decode(ReportLogoPng.toPngDataUrl(svgUrl(SVG), ORGANIZATION_ID));
         // THEN
-        assertNotNull(image);
-        assertEquals(2, image.getWidth() / image.getHeight());
+        assertEquals(640, image.getWidth());
+        assertEquals(2.0, (double) image.getWidth() / image.getHeight(), 0.01);
     }
 
     @Test
-    @DisplayName("An SVG does not read files outside of it")
-    void toPngDataUrl_svgWithExternalImage_doesNotFail() {
+    @DisplayName("A very tall SVG stays inside the box, not 640 pixels wide by thousands high")
+    void toPngDataUrl_tallSvg_staysInsideTheBox() throws IOException {
+        // GIVEN
+        final String svg = "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1000'>"
+                + "<rect width='1' height='1000'/></svg>";
+        // WHEN
+        final BufferedImage image = decode(ReportLogoPng.toPngDataUrl(svgUrl(svg), ORGANIZATION_ID));
+        // THEN
+        assertEquals(640, image.getHeight());
+        assertTrue(image.getWidth() < 640);
+    }
+
+    @Test
+    @DisplayName("An SVG with an image embedded in it keeps the logo")
+    void toPngDataUrl_svgWithEmbeddedImage_returnsPng() throws IOException {
         // GIVEN
         final String svg = "<svg xmlns='http://www.w3.org/2000/svg' "
-                + "xmlns:xlink='http://www.w3.org/1999/xlink' width='10' height='10'>"
-                + "<image xlink:href='file:///etc/passwd' width='10' height='10'/></svg>";
-        // WHEN / THEN: a PNG or null, never an exception
-        ReportLogoPng.toPngDataUrl(dataUrl("svg+xml", svg.getBytes(StandardCharsets.UTF_8)));
+                + "xmlns:xlink='http://www.w3.org/1999/xlink' width='20' height='20'>"
+                + "<image xlink:href='" + dataUrl("png", png(8, 8)) + "' width='20' height='20'/></svg>";
+        // WHEN / THEN
+        assertNotNull(decode(ReportLogoPng.toPngDataUrl(svgUrl(svg), ORGANIZATION_ID)));
+    }
+
+    @Test
+    @DisplayName("An SVG that points to a server does not reach it")
+    void toPngDataUrl_svgWithRemoteImage_doesNotConnect() throws IOException {
+        // GIVEN
+        try (ServerSocket server = new ServerSocket(0)) {
+            server.setSoTimeout(1500);
+            final String svg = "<svg xmlns='http://www.w3.org/2000/svg' "
+                    + "xmlns:xlink='http://www.w3.org/1999/xlink' width='10' height='10'>"
+                    + "<image xlink:href='http://127.0.0.1:" + server.getLocalPort() + "/logo.png' "
+                    + "width='10' height='10'/></svg>";
+            // WHEN
+            final String result = ReportLogoPng.toPngDataUrl(svgUrl(svg), ORGANIZATION_ID);
+            // THEN
+            assertNull(result);
+            assertThrows(SocketTimeoutException.class, server::accept);
+        }
+    }
+
+    @Test
+    @DisplayName("A WebP is redrawn as PNG")
+    void toPngDataUrl_webp_returnsPng() throws IOException {
+        // GIVEN / WHEN
+        final BufferedImage image = decode(ReportLogoPng.toPngDataUrl(
+                "data:image/webp;base64," + WEBP_8X4, ORGANIZATION_ID));
+        // THEN
+        assertEquals(8, image.getWidth());
+        assertEquals(4, image.getHeight());
     }
 
     @Test
     @DisplayName("A broken SVG, a broken WebP and anything else give null")
-    void toPngDataUrl_unreadableOrUnknown_returnsNull() {
+    void toPngDataUrl_unreadableOrUnknown_returnsNull() throws IOException {
         // GIVEN / WHEN / THEN
-        assertNull(ReportLogoPng.toPngDataUrl(dataUrl("svg+xml", "no xml".getBytes(StandardCharsets.UTF_8))));
-        assertNull(ReportLogoPng.toPngDataUrl(dataUrl("webp", new byte[] {1, 2, 3})));
-        assertNull(ReportLogoPng.toPngDataUrl("not a data url"));
-        assertNull(ReportLogoPng.toPngDataUrl(null));
-    }
-
-    @Test
-    @DisplayName("A JPEG is redrawn as PNG")
-    void toPngDataUrl_jpeg_returnsPng() throws IOException {
-        // GIVEN
-        final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(8, 4, BufferedImage.TYPE_INT_RGB), "jpg", out);
-        // WHEN
-        final BufferedImage image = decode(ReportLogoPng.toPngDataUrl(dataUrl("jpeg", out.toByteArray())));
-        // THEN
-        assertEquals(8, image.getWidth());
+        assertNull(ReportLogoPng.toPngDataUrl(svgUrl("no xml"), ORGANIZATION_ID));
+        assertNull(ReportLogoPng.toPngDataUrl(dataUrl("webp", new byte[] {1, 2, 3}), ORGANIZATION_ID));
+        assertNull(ReportLogoPng.toPngDataUrl(dataUrl("jpeg", png(2, 2)), ORGANIZATION_ID));
+        assertNull(ReportLogoPng.toPngDataUrl("not a data url", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.toPngDataUrl(null, ORGANIZATION_ID));
     }
 }
