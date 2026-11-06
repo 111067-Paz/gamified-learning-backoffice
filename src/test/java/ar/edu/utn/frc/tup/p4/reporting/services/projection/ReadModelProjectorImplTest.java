@@ -1254,4 +1254,44 @@ class ReadModelProjectorImplTest {
         // WHEN / THEN
         assertThrows(IllegalArgumentException.class, () -> ReadModelProjectorImpl.eventTypesOf("nope"));
     }
+
+    @Test
+    @DisplayName("Batch with multiple organizations scopes tenantContext before saveAll for each organization")
+    void projectChallengeBatch_multipleOrganizations_scopesTenantPerGroup() {
+        // GIVEN
+        UUID orgA = UUID.randomUUID();
+        UUID orgB = UUID.randomUUID();
+
+        IngestedEvent eventA = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"verdict\":\"APPROVED\",\"challengeId\":\"ch-1\"}", 5);
+        eventA.setOrganizationId(orgA);
+
+        IngestedEvent eventB = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"courseId\":\"c-2\",\"studentId\":\"u-2\",\"verdict\":\"APPROVED\",\"challengeId\":\"ch-2\"}", 4);
+        eventB.setOrganizationId(orgB);
+
+        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(checkpoint));
+        when(ingestedEventRepository.findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+                any(), any(), any())).thenReturn(List.of(eventA, eventB));
+
+        when(studentActivitySummaryRepository.findById(new CohortStudentId("c-1", "u-1"))).thenReturn(Optional.empty());
+        when(studentActivitySummaryRepository.findById(new CohortStudentId("c-2", "u-2"))).thenReturn(Optional.empty());
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectChallengeBatch(NOW, 10);
+
+        // THEN
+        assertEquals(2, result.projectedEvents());
+        InOrder inOrder = inOrder(tenantContext, studentActivitySummaryRepository);
+        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(orgA));
+        inOrder.verify(studentActivitySummaryRepository).saveAll(argThat(list ->
+                list instanceof List<?> l && l.size() == 1
+                        && ((StudentActivitySummary) l.get(0)).getOrganizationId().equals(orgA)));
+        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(orgB));
+        inOrder.verify(studentActivitySummaryRepository).saveAll(argThat(list ->
+                list instanceof List<?> l && l.size() == 1
+                        && ((StudentActivitySummary) l.get(0)).getOrganizationId().equals(orgB)));
+    }
 }

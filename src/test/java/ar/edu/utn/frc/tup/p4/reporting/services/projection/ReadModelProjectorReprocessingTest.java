@@ -118,6 +118,14 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME);
     }
 
+    @SuppressWarnings("unchecked")
+    private StudentActivitySummary captureSavedSummary() {
+        final ArgumentCaptor<List<StudentActivitySummary>> captor =
+                ArgumentCaptor.forClass(List.class);
+        verify(studentActivitySummaryRepository).saveAll(captor.capture());
+        return captor.getValue().get(0);
+    }
+
     private static IngestedEvent buildEvent(
             UUID id, String eventType, OffsetDateTime receivedAt) {
         IngestedEvent event = new IngestedEvent();
