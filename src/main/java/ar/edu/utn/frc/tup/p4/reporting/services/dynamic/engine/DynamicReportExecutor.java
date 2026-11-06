@@ -38,6 +38,9 @@ public class DynamicReportExecutor {
     /** Strategy of the academic outcome family (promotion and dropout). */
     private final AcademicOutcomeQueryStrategy outcomeStrategy;
 
+    /** Strategy of the assignments family (late submissions). */
+    private final AssignmentsQueryStrategy assignmentsStrategy;
+
     /** Null-safe comparator for dimension string values. */
     private static final Comparator<String> NULL_SAFE_DIMENSION_COMPARATOR =
             Comparator.nullsFirst(Comparator.naturalOrder());
@@ -55,22 +58,25 @@ public class DynamicReportExecutor {
         List<ReportRowDto> activityRows = activityStrategy.execute(plan, scope);
         boolean runsSurveys = SurveyQueryStrategy.runsAny(plan);
         boolean runsOutcomes = AcademicOutcomeQueryStrategy.runsAny(plan);
-        if (!runsSurveys && !runsOutcomes) {
+        boolean runsAssignments = AssignmentsQueryStrategy.runsAny(plan);
+        if (!runsSurveys && !runsOutcomes && !runsAssignments) {
             return activityRows;
         }
         List<ReportRowDto> surveyRows = runsSurveys ? surveyStrategy.execute(plan, scope, minimumSample) : List.of();
         List<ReportRowDto> outcomeRows =
                 runsOutcomes ? outcomeStrategy.execute(plan, scope, minimumSample) : List.of();
-        return join(plan, activityRows, surveyRows, outcomeRows);
+        List<ReportRowDto> assignmentRows = runsAssignments ? assignmentsStrategy.execute(plan, scope) : List.of();
+        return join(plan, activityRows, surveyRows, outcomeRows, assignmentRows);
     }
 
-    // A survey or an outcome metric is only grouped by course, so a group
-    // is a course or the whole scope. A group one family does not have
-    // keeps its cells empty: a cell per metric of the plan, always.
+    // A survey, an outcome or an assignments metric is only grouped by
+    // course, so a group is a course or the whole scope. A group one family
+    // does not have keeps its cells empty: a cell per metric of the plan, always.
     private static List<ReportRowDto> join(ReportPlan plan, List<ReportRowDto> activityRows,
-                                           List<ReportRowDto> surveyRows, List<ReportRowDto> outcomeRows) {
+                                           List<ReportRowDto> surveyRows, List<ReportRowDto> outcomeRows,
+                                           List<ReportRowDto> assignmentRows) {
         Map<Map<ReportDimension, String>, Map<ReportMetric, BigDecimal>> groups = new HashMap<>();
-        Stream.of(activityRows, surveyRows, outcomeRows).flatMap(List::stream).forEach(row ->
+        Stream.of(activityRows, surveyRows, outcomeRows, assignmentRows).flatMap(List::stream).forEach(row ->
                 groups.computeIfAbsent(row.getDimensions(), key -> new HashMap<>()).putAll(row.getValues()));
         return groups.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey(groupOrder(plan.groupBy())))

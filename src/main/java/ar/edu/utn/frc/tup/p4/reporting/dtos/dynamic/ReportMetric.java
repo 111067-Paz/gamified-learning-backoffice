@@ -53,6 +53,6 @@ public enum ReportMetric {
     /** Students who dropped out (T10, pending contract). */
     DROPOUT_RATE,
 
-    /** Late submissions (T05, pending contract). */
+    /** Late submissions of each course (T05, attempt summary by REST). */
     LATE_SUBMISSIONS
 }

@@ -103,10 +103,12 @@ public class ReportDefinitionValidator {
                         "Metric %s requires grouping by %s".formatted(metric, required));
             }
         }
-        // Survey answers and final statuses are counts of a cohort: they
-        // must never be crossed with subgroups of students.
+        // Survey answers, final statuses and the attempt counts of a course
+        // are figures of the cohort: they must never be crossed with
+        // subgroups of students.
         boolean cohortCounts = rule.family() == MetricRules.Family.SURVEY
-                || rule.family() == MetricRules.Family.ACADEMIC_OUTCOME;
+                || rule.family() == MetricRules.Family.ACADEMIC_OUTCOME
+                || rule.family() == MetricRules.Family.ASSIGNMENTS;
         if (cohortCounts && !riskLevels.isEmpty()) {
             throw new InvalidReportDefinitionException(BackofficeErrorCode.BACKOFFICE_REPORT_FILTER_NOT_ALLOWED,
                     Map.of("metric", metric.name(), "filter", "riskLevels"),

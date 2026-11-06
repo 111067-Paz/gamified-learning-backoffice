@@ -327,6 +327,21 @@ decide cuáles son promoción y cuáles abandono (`reporting.dynamic.promoted-st
 - El período del reporte no aplica: solo hay dato de cohortes archivadas, una cohorte activa o archivada antes de
   que Cursos enviara los conteos tiene celdas vacías.
 
+**Entregas tardías** (`LATE_SUBMISSIONS`): cantidad de intentos entregados después de su fecha límite, tal como
+los cuenta Prácticos (T05) en `GET /api/practical-challenge/courses/{courseId}/attempts/summary`
+(tpi-practical-challenge#293; sus eventos no traen la fecha límite ni `is_late`). El Backoffice pide ese resumen
+de cada curso conocido (`reporting.course_organization`) cada 30 minutos
+(`REPORTING_PRACTICE_SYNC_ENABLED`, apagado por defecto; ver «09-despliegue») y guarda el último conteo en
+`reporting.practice_course_summary` (`V174`, con RLS como los demás): solo conteos, nunca un intento ni un alumno.
+
+- Es un número entero por curso, acumulado hasta la última actualización: el período del reporte no aplica y no
+  se agrupa por semana ni por desafío, solo por `COURSE` o sin agrupar, sin filtro por nivel de riesgo. Sin agrupar
+  suma los cursos que tienen conteo.
+- Un curso sin intentos (`NO_DATA`) o sin actualizar todavía tiene la celda vacía, nunca cero.
+- El token de servicio lleva la organización del curso (`practical-challenge.attempts.read`, supuesto hasta que T05
+  confirme el alcance); si T05 contesta 401/403 o no responde, la corrida termina, queda en el log y la siguiente
+  reintenta.
+
 **Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`): vienen del resumen de encuesta cerrada que publica Cursos
 (`SURVEY_SUMMARY_CLOSED`, contrato acordado en V170; hace falta `INGESTION_T02_SURVEY_ENABLED` para que haya datos).

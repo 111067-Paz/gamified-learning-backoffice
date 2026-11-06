@@ -35,11 +35,12 @@ class MetricRulesCatalogCoherenceTest {
 
     /**
      * Accepted: the catalog can offer these once their contract is agreed,
-     * but the engine has no strategy for their family yet (the survey and the academic outcome ones have it). A run answers
-     * them in unavailableMetrics, never with a value.
+     * but the engine has no strategy for their family yet. A run answers
+     * them in unavailableMetrics, never with a value. Every family has one
+     * today, so the list is empty: a metric added without a strategy shows here.
      */
-    private static final Set<ReportMetric> OFFERED_BEFORE_THE_ENGINE_COMPUTES_THEM = EnumSet.of(
-            ReportMetric.LATE_SUBMISSIONS);
+    private static final Set<ReportMetric> OFFERED_BEFORE_THE_ENGINE_COMPUTES_THEM =
+            EnumSet.noneOf(ReportMetric.class);
 
     /**
      * Accepted: the catalog names who signs the contract (T12, our own read
@@ -123,10 +124,11 @@ class MetricRulesCatalogCoherenceTest {
     }
 
     @Test
-    @DisplayName("only T03 and T02 agreed, as in the seed - the catalog offers exactly what the engine computes")
+    @DisplayName("T03, T02 and T05 agreed, as in the seed - the catalog offers exactly what the engine computes")
     void availability_onlyChallengesAgreed_matchesTheEngineExactly() {
-        // GIVEN: V14 seeds T03 as AGREED and V170 agrees T02; T05 and T10 are still open
-        Map<String, ContractStatus> contracts = Map.of("T03", ContractStatus.AGREED, "T02", ContractStatus.AGREED);
+        // GIVEN: V14 seeds T03 as AGREED, V170 agrees T02 and V174 agrees T05; T10 is still open
+        Map<String, ContractStatus> contracts = Map.of("T03", ContractStatus.AGREED, "T02", ContractStatus.AGREED,
+                "T05", ContractStatus.AGREED);
 
         // WHEN
         Set<ReportMetric> offered = offered(contracts);
