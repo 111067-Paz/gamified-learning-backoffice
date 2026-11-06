@@ -95,7 +95,8 @@ public final class AlertSortResolver {
         final boolean descending = parts.length > 1 && "desc".equalsIgnoreCase(parts[1]);
         Sort.Order requested = descending ? Sort.Order.desc(attribute) : Sort.Order.asc(attribute);
         if (NOTIFIED_AT.equals(field)) {
-            // PostgreSQL's order, as the table shows it: never notified rows last ascending, first descending.
+            // PostgreSQL's order, as the table shows it: never notified rows
+            // last ascending, first descending. Explicit, not left to the database.
             requested = descending ? requested.nullsFirst() : requested.nullsLast();
         }
         final List<Sort.Order> orders = new ArrayList<>();
