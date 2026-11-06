@@ -444,7 +444,8 @@ id desc`), `/manual/page` lo más nuevo primero (`created_at desc, id desc`). El
 Mayúsculas y minúsculas se ignoran; un campo o dirección fuera de la lista responde 400 `application/problem+json`
 (`sort must be one of ...`). Límite aceptado: `indicator` y `status` ordenan por el código guardado
 (`FAILURE_RATE`, `ACTIVE`, ...), no por la etiqueta traducida. En `notified_at` las alertas nunca notificadas van
-**al final** en ambas direcciones (`NULLS LAST`).
+**al final** en orden ascendente (`NULLS LAST`) y **al principio** en descendente (`NULLS FIRST`), como ordena
+PostgreSQL por defecto y como las muestra la tabla del frontend.
 
 **Rutas paginadas (25/10, #276):** `/page` pertenece al historial administrativo usado por
 el panel FE. La consulta con alcance `ADMIN_OR_PROFESSOR` se publica en `/paged`; un docente

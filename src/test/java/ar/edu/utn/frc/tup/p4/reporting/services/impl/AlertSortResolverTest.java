@@ -72,9 +72,9 @@ class AlertSortResolverTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"asc,notifiedAt:ASC:NULLS_LAST", "desc,notifiedAt:DESC:NULLS_LAST"})
-    @DisplayName("alerts sorted by notified_at puts the never notified rows last in both directions")
-    void resolveAlerts_notifiedAt_nullsLastInBothDirections(final String direction, final String expectedFirst) {
+    @CsvSource({"asc,notifiedAt:ASC:NULLS_LAST", "desc,notifiedAt:DESC:NULLS_FIRST"})
+    @DisplayName("alerts sorted by notified_at follows PostgreSQL: nulls last ascending, first descending")
+    void resolveAlerts_notifiedAt_nullsFollowTheDirection(final String direction, final String expectedFirst) {
         // GIVEN / WHEN
         final Sort sort = AlertSortResolver.resolveAlerts("notified_at," + direction);
 

@@ -236,7 +236,7 @@ class AlertHistoryIntegrationTest {
     }
 
     @Test
-    void alerts_sortByNotifiedAt_putsNeverNotifiedLastInBothDirections() throws Exception {
+    void alerts_sortByNotifiedAt_nullsLastAscendingAndFirstDescending() throws Exception {
         // GIVEN rows 1, 2 and 3 were notified, in that order; the other ten never were
         numberAlertsFromOldestToNewest();
         jdbc.update("UPDATE reporting.alert SET notified_at = triggered_at + interval '1 second', "
@@ -248,12 +248,12 @@ class AlertHistoryIntegrationTest {
         final List<Integer> descFirst = pageValues("/page?page=0&size=5&sort=notified_at,desc", "current_value");
         final List<Integer> descSecond = pageValues("/page?page=1&size=5&sort=notified_at,desc", "current_value");
 
-        // THEN the notified rows come first in the requested direction and the null ones go last,
-        // newest alert first among them (the tie-break)
+        // THEN ascending the null rows go last and descending first, as PostgreSQL does by default;
+        // newest alert first among the null rows (the tie-break)
         assertEquals(List.of(1, 2, 3, 13, 12), ascFirst);
         assertEquals(List.of(11, 10, 9, 8, 7), ascSecond);
-        assertEquals(List.of(3, 2, 1, 13, 12), descFirst);
-        assertEquals(List.of(11, 10, 9, 8, 7), descSecond);
+        assertEquals(List.of(13, 12, 11, 10, 9), descFirst);
+        assertEquals(List.of(8, 7, 6, 5, 4), descSecond);
     }
 
     @Test

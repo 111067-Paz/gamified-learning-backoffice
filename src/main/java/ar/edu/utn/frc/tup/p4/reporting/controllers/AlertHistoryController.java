@@ -43,7 +43,7 @@ public class AlertHistoryController {
                     + "current_value, triggered_at or notified_at with an optional ,asc or ,desc, case "
                     + "ignored; it orders the whole result before paging, then by triggered_at desc and id "
                     + "desc. indicator and status order by the stored code, and never notified rows go last "
-                    + "in both directions. Without sort: status, then newest first. Another field or "
+                    + "ascending and first descending. Without sort: status, then newest first. Another field or "
                     + "direction answers 400.")
     public AlertPageDto<AlertResponseDto> alerts(@Valid @ModelAttribute final AlertHistoryPageQueryDto query) {
         return history.alerts(query);
