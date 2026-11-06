@@ -14,6 +14,7 @@ import org.springframework.web.context.WebApplicationContext;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,38 +34,29 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("Integration tests for the actuator endpoints of the Gateway contract")
 class ObservabilityEndpointsTest {
 
-    /** Identity header set by the Gateway for a person. */
-    private static final String PRINCIPAL_TYPE = "X-Principal-Type";
-
-    /** Roles header set by the Gateway for a person. */
-    private static final String USER_ROLES = "X-User-Roles";
-
-    /** User header set by the Gateway for a person. */
-    private static final String USER_ID = "X-User-Id";
-
-    /** MockMvc over the full web application context. */
+    /** MockMvc over the full web application context, behind the real security filter chain. */
     private final MockMvc mockMvc;
 
     /** Application context, used to probe the Tracer bean registered by the tracing autoconfig. */
     private final ApplicationContext applicationContext;
 
     /**
-     * Builds MockMvc from the web context received by constructor.
+     * Builds MockMvc from the web context received by constructor. The security chain is applied:
+     * without it these requests would skip the filter that rejects the scraper in production.
      * @param webApplicationContext the application context under test
      */
     ObservabilityEndpointsTest(WebApplicationContext webApplicationContext) {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(springSecurity())
+                .build();
         this.applicationContext = webApplicationContext;
     }
 
     @Test
-    @DisplayName("The prometheus endpoint publishes JVM metrics for the platform scraper")
-    void prometheus_whenExposed_returnsPrometheusMetrics() throws Exception {
+    @DisplayName("The prometheus endpoint publishes JVM metrics to the platform scraper, which sends no identity")
+    void prometheus_withoutIdentityHeaders_returnsPrometheusMetrics() throws Exception {
         // GIVEN / WHEN / THEN
-        mockMvc.perform(get("/actuator/prometheus")
-                        .header(PRINCIPAL_TYPE, "user")
-                        .header(USER_ID, "ccf4e4fa-2a1f-5a29-baa9-e869b7e8cb4f")
-                        .header(USER_ROLES, "ADMIN"))
+        mockMvc.perform(get("/actuator/prometheus"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("jvm_memory_used_bytes")));
     }
