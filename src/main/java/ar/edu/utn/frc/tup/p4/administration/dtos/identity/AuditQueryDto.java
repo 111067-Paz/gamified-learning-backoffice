@@ -34,8 +34,9 @@ public class AuditQueryDto {
     /** Longest free text accepted. */
     public static final int MAX_TEXT_LENGTH = 100;
 
-    /** Sortable fields with an optional direction; case is ignored. */
-    public static final String SORT_PATTERN = "^(?i)(occurred_at|entity_key|actor_id)(,(asc|desc))?$";
+    /** Allowed sort values, any case; blank keeps the default order. */
+    public static final String SORT_PATTERN =
+            "^(?i)(\\s*|(occurred_at|entity_key|entity_name|actor_id)(,(asc|desc))?)$";
 
     /** Audited resource, for example PAR-01. */
     @Schema(description = "Audited resource", example = "PAR-13")
@@ -75,10 +76,11 @@ public class AuditQueryDto {
     private String q;
 
     /** Order of the rows: field and optional direction, separated by a comma. */
-    @Pattern(regexp = SORT_PATTERN, message = "sort must be occurred_at, entity_key or actor_id, "
-            + "optionally followed by ,asc or ,desc")
-    @Schema(description = "Order of the rows: occurred_at, entity_key or actor_id, optionally followed by "
-            + ",asc or ,desc. Newest first (occurred_at,desc) by default", example = "entity_key,asc")
+    @Pattern(regexp = SORT_PATTERN, message = "sort must be one of occurred_at, entity_key, "
+            + "entity_name or actor_id, optionally followed by ,asc or ,desc")
+    @Schema(description = "Order of the rows: occurred_at, entity_key, entity_name (the name the row shows) or "
+            + "actor_id, optionally followed by ,asc or ,desc. Newest first (occurred_at,desc) by default",
+            example = "entity_name,asc")
     private String sort;
 
     /** Number of records requested in the page. */

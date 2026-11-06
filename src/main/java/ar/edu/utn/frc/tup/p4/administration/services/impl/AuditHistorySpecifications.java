@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefini
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.AccessLevel;
@@ -33,6 +34,9 @@ public final class AuditHistorySpecifications {
 
     /** Escape character of the LIKE patterns of the free text. */
     private static final char LIKE_ESCAPE = '\\';
+
+    /** Attribute holding the name of a parameter definition. */
+    private static final String NAME = "name";
 
     /** Attribute holding the instant of a history row. */
     private static final String UPDATED_AT = "updatedAt";
@@ -128,6 +132,42 @@ public final class AuditHistorySpecifications {
     }
 
     /**
+     * Orders by the name each row shows (own definition, catalogue, key).
+     * Use it with an unsorted pageable: a sorted one replaces this order.
+     *
+     * @param organizationId organization whose definitions name the rows
+     * @param descending true for Z to A
+     * @return specification that only sets the order of the row query
+     */
+    public static Specification<OrganizationParameterHistory> orderedByEntityName(UUID organizationId,
+                                                                                   boolean descending) {
+        return (root, criteria, builder) -> {
+            // The count query needs no order. Equal names keep the default order.
+            Class<?> resultType = criteria.getResultType();
+            if (Long.class.equals(resultType) || long.class.equals(resultType)) {
+                return null;
+            }
+            Subquery<String> ownName = criteria.subquery(String.class);
+            Root<OrganizationParameterDefinition> own = ownName.from(OrganizationParameterDefinition.class);
+            ownName.select(own.<String>get(NAME)).where(
+                    builder.equal(own.get("organizationId"), organizationId),
+                    builder.equal(own.get(PARAM_KEY), root.get(PARAM_KEY)));
+            Subquery<String> sharedName = criteria.subquery(String.class);
+            Root<GlobalParameter> shared = sharedName.from(GlobalParameter.class);
+            sharedName.select(shared.<String>get(NAME))
+                    .where(builder.equal(shared.get(PARAM_KEY), root.get(PARAM_KEY)));
+            Expression<String> name = builder.coalesce(builder.coalesce(ownName, sharedName),
+                    root.<String>get(PARAM_KEY));
+            criteria.orderBy(
+                    descending ? builder.desc(name) : builder.asc(name),
+                    builder.desc(root.get(UPDATED_AT)),
+                    builder.desc(root.get("version")),
+                    builder.desc(root.get("id")));
+            return null;
+        };
+    }
+
+    /**
      * Rows whose key, author or parameter name contain the text, any case.
      * The name is the catalogue's or the organization's own definition.
      *
@@ -142,13 +182,13 @@ public final class AuditHistorySpecifications {
             Root<GlobalParameter> shared = sharedName.from(GlobalParameter.class);
             sharedName.select(builder.literal(1)).where(
                     builder.equal(shared.get(PARAM_KEY), root.get(PARAM_KEY)),
-                    builder.like(builder.lower(shared.get("name")), pattern, LIKE_ESCAPE));
+                    builder.like(builder.lower(shared.get(NAME)), pattern, LIKE_ESCAPE));
             Subquery<Integer> ownName = criteria.subquery(Integer.class);
             Root<OrganizationParameterDefinition> own = ownName.from(OrganizationParameterDefinition.class);
             ownName.select(builder.literal(1)).where(
                     builder.equal(own.get("organizationId"), organizationId),
                     builder.equal(own.get(PARAM_KEY), root.get(PARAM_KEY)),
-                    builder.like(builder.lower(own.get("name")), pattern, LIKE_ESCAPE));
+                    builder.like(builder.lower(own.get(NAME)), pattern, LIKE_ESCAPE));
             return builder.or(
                     builder.like(builder.lower(root.get(PARAM_KEY)), pattern, LIKE_ESCAPE),
                     builder.like(builder.lower(root.get("updatedBy")), pattern, LIKE_ESCAPE),
