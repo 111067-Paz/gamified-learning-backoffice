@@ -29,6 +29,8 @@
         <shedlock.version>7.10.1</shedlock.version>
         <openpdf.version>2.4.0</openpdf.version>
         <poi.version>5.5.1</poi.version>
+        <batik.version>1.18</batik.version>
+        <twelvemonkeys.version>3.12.0</twelvemonkeys.version>
     </properties>
 
     <repositories>
@@ -253,6 +255,22 @@
             <artifactId>wiremock-standalone</artifactId>
             <version>${wiremock.version}</version>
             <scope>test</scope>
+        </dependency>
+        <!-- Logo of the reports: SVG and WebP are redrawn as PNG, the only format the PDF and the Excel take -->
+        <dependency>
+            <groupId>org.apache.xmlgraphics</groupId>
+            <artifactId>batik-transcoder</artifactId>
+            <version>${batik.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.xmlgraphics</groupId>
+            <artifactId>batik-codec</artifactId>
+            <version>${batik.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>${twelvemonkeys.version}</version>
         </dependency>
         <!-- OpenPDF for report PDF export -->
         <dependency>

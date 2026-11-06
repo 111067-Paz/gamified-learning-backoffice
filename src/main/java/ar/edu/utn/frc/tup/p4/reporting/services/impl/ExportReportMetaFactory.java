@@ -80,6 +80,7 @@ public class ExportReportMetaFactory {
         try {
             return systemSettingService
                     .findOrganizationLogo(job.getOrganizationId())
+                    .map(ReportLogoPng::toPngDataUrl)
                     .orElse(null);
         } catch (RuntimeException unreadable) {
             log.warn("Could not read the logo for export job {}",
