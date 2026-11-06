@@ -1,14 +1,22 @@
 openapi: 3.0.3
 info:
   title: Backoffice - Parametros globales (HU01)
-  version: 2.0.0
+  version: 2.1.0
   description: |
     Contrato REST de los parametros globales del Backoffice (Tema 12), HU01 - Modificacion y versionado.
 
-    **ESTADO: CONGELADO (2026-09-24).**
+    **ESTADO: CONGELADO (2026-09-24), con versiones nuevas para cada cambio posterior.**
     El formato de `{key}` (`PAR-XX`) esta confirmado por el seed del registro (#229), la longitud minima del
     motivo quedo definida en 10 caracteres, y `GlobalExceptionHandler` mapea `ParameterNotFoundException` (404)
     e `InvalidParameterValueException` (400). Cambios posteriores requieren una nueva version del contrato.
+
+    **Version 2.1.0 (2026-11-04):** `GET /parameters` y `GET /parameters/{key}/history` aceptan `page` y
+    `size` (issues #346 y #347). Si llega alguno de los dos responden el sobre paginado
+    `{content, page, size, total_elements, total_pages}`; sin ninguno siguen respondiendo el arreglo completo,
+    asi que es compatible con los consumidores actuales (review de la PR #360). Query `page` (0..1000000, por
+    defecto 0) y `size` (1..100; por defecto 100 en `/parameters` y 10 en el historial).
+    **El arreglo sin paginar es transitorio (deprecado):** se mantiene solo hasta que los consumidores y el
+    frontend envien `page`/`size`; una version posterior lo quita y el sobre pasa a ser la unica respuesta.
 
     **Version 2.0.0 (2026-10-05):** los cuerpos JSON pasan a **snake_case** (`value_type`, `updated_at`,
     `previous_value`, `changed_by`, `changed_at`), segun la convencion de la plataforma `snake-case-wire`
@@ -41,27 +49,44 @@ paths:
       operationId: listParameters
       summary: Catalogo vigente de parametros
       description: |
-        Devuelve el valor vigente y la version de cada parametro del registro.
+        Devuelve el catalogo: el valor vigente y la version de cada parametro, ordenados por clave ascendente.
         Roles: `ADMIN`, `PROFESOR`. La respuesta nunca incluye quien modifico el parametro ni su historial.
+
+        **Dos formas, compatibles:** sin `page` ni `size` responde el **arreglo completo** de `ParameterResponse`,
+        como antes. Con `page` o `size` (alcanza con uno) responde `{content, page, size, total_elements,
+        total_pages}`, con `size` por defecto 100. Una pagina mas alla de la ultima devuelve `content` vacio con
+        los totales reales. Quien pide el sobre lee `content` y, si `total_pages > 1`, recorre las paginas.
+      parameters:
+        - $ref: '#/components/parameters/PageIndex'
+        - $ref: '#/components/parameters/PageSizeCatalog'
       responses:
         '200':
-          description: Catalogo vigente.
+          description: Catalogo vigente; arreglo sin `page` ni `size`, pagina con alguno de los dos.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ParameterResponse'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/ParameterResponse'
+                  - $ref: '#/components/schemas/ParameterPage'
               example:
-                - key: PAR-01
-                  value:
-                    easy: 100
-                    medium: 250
-                    hard: 500
-                  version: 3
-                - key: PAR-13
-                  value: 3
-                  version: 1
+                content:
+                  - key: PAR-01
+                    value:
+                      easy: 100
+                      medium: 250
+                      hard: 500
+                    version: 3
+                  - key: PAR-13
+                    value: 3
+                    version: 1
+                page: 0
+                size: 100
+                total_elements: 2
+                total_pages: 1
+        '400':
+          $ref: '#/components/responses/InvalidPaging'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -185,32 +210,49 @@ paths:
       operationId: getParameterHistory
       summary: Historial de versiones de un parametro
       description: |
-        Devuelve la lista inmutable de cambios historicos de un parametro ordenados de forma descendente (version mas reciente primero).
-        Roles: `ADMIN`. Incluye el valor anterior, motivo, actor y fecha del cambio.
+        Devuelve los cambios historicos de un parametro ordenados de forma descendente (version mas reciente
+        primero). Roles: `ADMIN`. Incluye el valor anterior, motivo, actor y fecha del cambio.
+
+        **Dos formas, compatibles:** sin `page` ni `size` responde el **arreglo completo** de
+        `ParameterHistoryResponse`, como antes. Con `page` o `size` responde `{content, page, size,
+        total_elements, total_pages}`, con `size` por defecto 10. Una pagina mas alla de la ultima devuelve `content` vacio con los
+        totales reales. `previous_value` de la ultima fila de una pagina sale de la version anterior, aunque
+        caiga en la pagina siguiente.
       parameters:
         - $ref: '#/components/parameters/ParameterKey'
+        - $ref: '#/components/parameters/PageIndex'
+        - $ref: '#/components/parameters/PageSizeHistory'
       responses:
         '200':
-          description: Historial de versiones del parametro.
+          description: Historial del parametro; arreglo sin `page` ni `size`, pagina con alguno de los dos.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ParameterHistoryResponse'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/ParameterHistoryResponse'
+                  - $ref: '#/components/schemas/ParameterHistoryPage'
               example:
-                - version: 2
-                  value: 4
-                  previous_value: 3
-                  reason: "Ajuste tras feedback de docentes"
-                  changed_by: "admin-001"
-                  changed_at: "2026-09-20T14:30:00"
-                - version: 1
-                  value: 3
-                  previous_value: null
-                  reason: "SYSTEM_SEED"
-                  changed_by: "SYSTEM"
-                  changed_at: "2026-09-18T10:00:00"
+                content:
+                  - version: 2
+                    value: 4
+                    previous_value: 3
+                    reason: "Ajuste tras feedback de docentes"
+                    changed_by: "admin-001"
+                    changed_at: "2026-09-20T14:30:00"
+                  - version: 1
+                    value: 3
+                    previous_value: null
+                    reason: "SYSTEM_SEED"
+                    changed_by: "SYSTEM"
+                    changed_at: "2026-09-18T10:00:00"
+                page: 0
+                size: 10
+                total_elements: 2
+                total_pages: 1
+        '400':
+          $ref: '#/components/responses/InvalidPaging'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -228,6 +270,39 @@ components:
       schema:
         type: string
         example: PAR-13
+    PageIndex:
+      name: page
+      in: query
+      required: false
+      description: Indice de pagina, base cero (0 a 1000000). Por defecto 0.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+        maximum: 1000000
+        default: 0
+    PageSizeCatalog:
+      name: size
+      in: query
+      required: false
+      description: Elementos por pagina (1 a 100). Por defecto 100, asi el catalogo completo cabe en una pagina.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 100
+    PageSizeHistory:
+      name: size
+      in: query
+      required: false
+      description: Elementos por pagina (1 a 100). Por defecto 10.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 10
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -314,6 +389,69 @@ components:
           format: date-time
           description: Fecha y hora en que se registro el cambio.
           example: "2026-09-20T14:30:00"
+    ParameterPage:
+      type: object
+      description: |
+        Pagina de `GET /parameters` (PageDto), cuando se envia `page` o `size`. Sin ellos la respuesta es el arreglo.
+      required: [content, page, size, total_elements, total_pages]
+      properties:
+        content:
+          type: array
+          description: Parametros de la pagina; vacio si la pagina pedida esta mas alla de la ultima.
+          items:
+            $ref: '#/components/schemas/ParameterResponse'
+        page:
+          type: integer
+          format: int32
+          description: Indice de pagina efectivo (base cero).
+          example: 0
+        size:
+          type: integer
+          format: int32
+          description: Tamano de pagina efectivo (100 si no se envia `size`).
+          example: 100
+        total_elements:
+          type: integer
+          format: int64
+          description: Parametros del catalogo resuelto, en todas las paginas (PAR-26 no cuenta).
+          example: 26
+        total_pages:
+          type: integer
+          format: int32
+          description: Paginas necesarias para todos los elementos; 0 si no hay ninguno.
+          example: 1
+    ParameterHistoryPage:
+      type: object
+      description: |
+        Pagina de `GET /parameters/{key}/history` (PageDto), cuando se envia `page` o `size`. Sin ellos la
+        respuesta es el arreglo.
+      required: [content, page, size, total_elements, total_pages]
+      properties:
+        content:
+          type: array
+          description: Versiones de la pagina, la mas reciente primero; vacio si la pagina esta mas alla de la ultima.
+          items:
+            $ref: '#/components/schemas/ParameterHistoryResponse'
+        page:
+          type: integer
+          format: int32
+          description: Indice de pagina efectivo (base cero).
+          example: 0
+        size:
+          type: integer
+          format: int32
+          description: Tamano de pagina efectivo (10 si no se envia `size`).
+          example: 10
+        total_elements:
+          type: integer
+          format: int64
+          description: Versiones del parametro, en todas las paginas.
+          example: 2
+        total_pages:
+          type: integer
+          format: int32
+          description: Paginas necesarias para todas las versiones; 0 si no hay ninguna.
+          example: 1
     UpdateParameterRequest:
       type: object
       description: Nuevo valor del parametro y motivo del cambio (opcional).
@@ -353,7 +491,66 @@ components:
           type: string
           description: Detalle legible del error.
           example: El valor del parametro PAR-13 esta fuera del rango permitido
+    ProblemDetail:
+      type: object
+      description: |
+        Error RFC 9457 (`application/problem+json`) que emite `GlobalExceptionHandler`. Incluye `error` y
+        `message` por compatibilidad con `ErrorApi`.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Bad Request
+        status:
+          type: integer
+          format: int32
+          example: 400
+        detail:
+          type: string
+          example: size must be between 1 and 100
+        instance:
+          type: string
+          example: /api/backoffice/parameters
+        code:
+          type: string
+          description: Codigo estable de `BackofficeErrorCode`.
+          example: VALIDATION_ERROR
+        params:
+          type: object
+          additionalProperties: true
+        errors:
+          type: array
+          description: Un elemento por campo invalido.
+          items:
+            type: object
+            additionalProperties: true
+        timestamp:
+          type: string
+          example: '2026-09-19T10:15:30.123'
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: size must be between 1 and 100
   responses:
+    InvalidPaging:
+      description: |
+        `page` o `size` fuera de rango o no numericos (`page` 0..1000000, `size` 1..100). Responde
+        `application/problem+json` (RFC 9457); no se devuelve ninguna pagina.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: size must be between 1 and 100
+            timestamp: '2026-09-19T10:15:30.123'
     Forbidden:
       description: El rol del solicitante no tiene permiso para esta operacion. No se modifica nada.
       content:

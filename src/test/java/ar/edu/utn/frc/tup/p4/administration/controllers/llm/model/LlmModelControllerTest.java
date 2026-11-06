@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelStatus;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -78,16 +80,61 @@ class LlmModelControllerTest {
     }
 
     @Test
-    @DisplayName("GET /models returns 200 with the model list")
-    void listModels_serviceReturnsModels_returns200WithList() throws Exception {
+    @DisplayName("GET /models returns 200 with the page envelope")
+    void listModels_serviceReturnsModels_returns200WithEnvelope() throws Exception {
         // GIVEN
-        when(modelService.getModels()).thenReturn(List.of(sampleModel(LlmModelStatus.APPROVED)));
+        when(modelService.getModels(any(PageQueryDto.class))).thenReturn(
+                PageDto.of(List.of(sampleModel(LlmModelStatus.APPROVED)), 0, 10));
 
         // WHEN / THEN
         mockMvc.perform(get(MODELS_URL))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(MODEL_ID.toString()))
-                .andExpect(jsonPath("$[0].status").value("APPROVED"));
+                .andExpect(jsonPath("$.content[0].id").value(MODEL_ID.toString()))
+                .andExpect(jsonPath("$.content[0].status").value("APPROVED"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1));
+    }
+
+    @Test
+    @DisplayName("GET /models binds page and size into the query passed to the service")
+    void listModels_pageAndSizeParams_bindsQuery() throws Exception {
+        // GIVEN
+        when(modelService.getModels(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 1, 5));
+        ArgumentCaptor<PageQueryDto> captor = ArgumentCaptor.forClass(PageQueryDto.class);
+
+        // WHEN
+        mockMvc.perform(get(MODELS_URL).param("page", "1").param("size", "5"))
+                .andExpect(status().isOk());
+
+        // THEN
+        verify(modelService).getModels(captor.capture());
+        assertEquals(1, captor.getValue().resolvedPage());
+        assertEquals(5, captor.getValue().resolvedSize(10));
+    }
+
+    @Test
+    @DisplayName("GET /models accepts the boundary sizes 1 and 100")
+    void listModels_boundarySizes_return200() throws Exception {
+        // GIVEN
+        when(modelService.getModels(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 10));
+
+        // WHEN / THEN
+        mockMvc.perform(get(MODELS_URL).param("size", "1")).andExpect(status().isOk());
+        mockMvc.perform(get(MODELS_URL).param("size", "100")).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest(name = "{0}={1} -> 400")
+    @CsvSource({"size,101", "size,0", "size,-1", "size,abc", "page,-1", "page,abc", "page,1000001"})
+    @DisplayName("GET /models rejects invalid paging with 400 problem+json and never calls the service")
+    void listModels_invalidPaging_returns400ProblemJson(String name, String value) throws Exception {
+        // GIVEN
+        // WHEN / THEN
+        mockMvc.perform(get(MODELS_URL).param(name, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(modelService);
     }
 
     @Test

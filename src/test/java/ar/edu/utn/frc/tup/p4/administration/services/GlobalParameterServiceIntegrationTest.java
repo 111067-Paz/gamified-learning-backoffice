@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -142,13 +144,17 @@ class GlobalParameterServiceIntegrationTest {
         // GIVEN the Flyway seed ran on the PostgreSQL container
 
         // WHEN
-        List<ParameterResponseDto> catalog = parameterService.findAll();
+        PageDto<ParameterResponseDto> page = parameterService.findAll(new PageQueryDto());
+        List<ParameterResponseDto> catalog = page.getContent();
 
         // THEN
         assertThat(catalog).hasSize(24);
+        assertThat(page.getTotalElements()).isEqualTo(24);
+        assertThat(page.getTotalPages()).isEqualTo(1);
         assertThat(catalog).extracting(ParameterResponseDto::getKey)
                 .contains("PAR-01", "PAR-13", "PAR-03", "PAR-06", "PAR-07", "PAR-12", "PAR-24", "PAR-27")
-                .doesNotContain("PAR-26");
+                .doesNotContain("PAR-26")
+                .isSorted();
     }
 
     /**

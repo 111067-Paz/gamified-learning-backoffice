@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredential
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,18 +17,21 @@ import java.util.UUID;
 public interface LlmProviderService {
 
     /**
-     * Retrieves all available LLM providers.
+     * Retrieves one page of the available LLM providers, ordered by provider key.
      *
-     * @return list of provider summaries
+     * @param query page and size requested, the default size is 10
+     * @return page envelope of provider summaries
      */
-    List<ProviderSummaryDto> getProviders();
+    PageDto<ProviderSummaryDto> getProviders(PageQueryDto query);
 
     /**
-     * Retrieves all configured credentials without secret values.
+     * Retrieves one page of the configured credentials without secret values,
+     * ordered by credential id.
      *
-     * @return list of credential summaries
+     * @param query page and size requested, the default size is 10
+     * @return page envelope of credential summaries
      */
-    List<ProviderCredentialSummaryDto> getCredentials();
+    PageDto<ProviderCredentialSummaryDto> getCredentials(PageQueryDto query);
 
     /**
      * Registers a new provider credential.

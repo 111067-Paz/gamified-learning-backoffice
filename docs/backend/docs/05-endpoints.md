@@ -67,12 +67,12 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
-| GET | `/parameters` | `PARAMETER_READERS` | — | `List<ParameterResponseDto>` | 200 |
+| GET | `/parameters` | `PARAMETER_READERS` | `page`, `size` (default 100) | `PageDto<ParameterResponseDto>` | 200 / 400 |
 | GET | `/parameters/{key}` | `PARAMETER_READERS` | `key` (ej. `PAR-13`) | `ParameterResponseDto` | 200 / 404 |
 | GET | `/parameters/{key}/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `ParameterResponseDto` efectivo | 200 / 403 / 404 |
 | PUT | `/parameters/{key}` | `ADMIN` | `UpdateParameterRequestDto` + `Idempotency-Key` | `ParameterResponseDto` | 200 / 400 / 404 / 409 / 422 |
 | DELETE | `/parameters/{key}` | `ADMIN` | — | `ParameterResponseDto` (override eliminado o definición tenant dada de baja) | 200 / 403 / 404 / 409 |
-| GET | `/parameters/{key}/history` | `ADMIN` | — | `List<ParameterHistoryResponseDto>` | 200 |
+| GET | `/parameters/{key}/history` | `ADMIN` | `page`, `size` (default 10) | `PageDto<ParameterHistoryResponseDto>` | 200 / 400 |
 | POST | `/parameters` | `ADMIN` | `ParameterDefinitionRequestDto` | `ParameterDefinitionResponseDto` | 201 / 400 / 403 / 409 |
 | GET | `/parameters/definitions` | `PARAMETER_READERS` | — | `List<ParameterDefinitionResponseDto>` | 200 |
 | GET | `/parameters/definitions/{key}` | `PARAMETER_READERS` | — | `ParameterDefinitionResponseDto` | 200 / 404 |
@@ -97,6 +97,33 @@ pantalla se arma en el navegador y no pasa por este endpoint. El literal `/expor
 
 `GET /parameters` omite PAR-26 (se administra desde SYS-06). La lectura/escritura por clave,
 el historial y las definiciones se conservan. El owner canónico de T08 es `T08_ACCOUNTING`.
+
+**Listados paginados.** `GET /llm/models`, `GET /llm/providers` y `GET /llm/provider-credentials`
+responden siempre `{content, page, size, total_elements, total_pages}` (`PageDto`).
+`GET /parameters` y `GET /parameters/{key}/history` lo responden **solo si llega `page` o
+`size`**; sin ninguno de los dos devuelven el arreglo completo de siempre (compatible con los
+consumidores actuales, review de la PR #360). Son dos mappings del mismo path:
+`params = {"!page", "!size"}` para el arreglo y el general para el sobre. **El arreglo es
+transitorio (deprecado):** cuando el frontend y los ocho consumidores envíen `page`/`size`, se
+borran los dos métodos sin paginar (`findAll()` y `findHistoryByKey(key)` del controller y del
+servicio) y el sobre queda como única respuesta, tal como piden #346 y #347.
+
+| Endpoint | `size` por defecto | Orden fijo |
+|---|---|---|
+| `GET /parameters` | 100 (el catálogo entero en una página) | `key` ascendente |
+| `GET /parameters/{key}/history` | 10 | `version` descendente (la más reciente primero) |
+| `GET /llm/models` | 10 | orden de slot de T07 Evaluación LLM |
+| `GET /llm/providers` | 10 | `provider_key` ascendente |
+| `GET /llm/provider-credentials` | 10 | `credential_id` ascendente |
+
+- Query: `page` (base cero, 0 a 1000000, por defecto 0) y `size` (1 a 100). Fuera de rango o no
+  numérico responde `400` `application/problem+json`.
+- Una página más allá de la última devuelve `content` vacío con los totales reales.
+- En el historial, `previous_value` de la última fila de la página sale de la versión anterior,
+  aunque caiga en la página siguiente.
+- Consumidores (T01 Usuarios, T02 Cursos, T03 Desafíos, T05 Prácticos, T07 Evaluación LLM,
+  T08 Accounting, T09 Mercado, T10 Roadmap): siguen leyendo el arreglo; quien migre al sobre
+  lee `content` y, si `total_pages > 1`, recorre las páginas.
 
 Los GET `/parameters/definitions`, `/parameters/capabilities`, `/parameters/course-defaults` y
 `/parameters/course-defaults/{key}` son lecturas globales de catálogo/default de plataforma y
@@ -190,8 +217,8 @@ Base: `/api/backoffice/llm`, todo `ADMIN`.
 
 | Método | Path | Request | Response | Éxito |
 |---|---|---|---|---|
-| GET | `/llm/providers` | — | `List<ProviderSummaryDto>` | 200 |
-| GET | `/llm/provider-credentials` | — | `List<ProviderCredentialSummaryDto>` | 200 |
+| GET | `/llm/providers` | `page`, `size` (default 10) | `PageDto<ProviderSummaryDto>` | 200 / 400 |
+| GET | `/llm/provider-credentials` | `page`, `size` (default 10) | `PageDto<ProviderCredentialSummaryDto>` | 200 / 400 |
 | POST | `/llm/provider-credentials` | `CreateProviderCredentialRequestDto` (`provider_key`, `display_name`, `configuration`, `secrets`) | `ProviderCredentialSummaryDto` + `Location` | 201 |
 | DELETE | `/llm/provider-credentials/{credentialId}` | — | — | 204 |
 | POST | `/llm/provider-credentials/{credentialId}/discover-models` | — | `List<DiscoveredModelDto>` | 200 |
@@ -201,7 +228,7 @@ Base: `/api/backoffice/llm`, todo `ADMIN`.
 
 | Método | Path | Request | Response | Éxito |
 |---|---|---|---|---|
-| GET | `/llm/models` | — | `List<LlmModelDto>` | 200 |
+| GET | `/llm/models` | `page`, `size` (default 10) | `PageDto<LlmModelDto>` | 200 / 400 |
 | GET | `/llm/models/active` | — | `LlmModelDto` | 200 / 204 |
 | POST | `/llm/models` | `DeployModelRequestDto` (`credential_id`, `model_name`, `model_version`, `function`, `temperature`, `max_tokens`) | `LlmModelDto` | 201 |
 | POST | `/llm/models/{id}/activate` | — | `LlmModelDto` | 200 |

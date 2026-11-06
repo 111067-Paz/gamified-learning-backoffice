@@ -6,21 +6,22 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -54,15 +55,20 @@ public class LlmModelController {
     private final LlmModelService modelService;
 
     /**
-     * Lists the deployed evaluator models.
+     * Lists the deployed evaluator models, one page at a time.
      *
-     * @return the model list.
+     * @param query page and size, the default size is 10.
+     * @return the page envelope of models, in the order T07 returns them.
      */
     @Operation(summary = "List evaluator models",
-            description = "Lists all deployed evaluator models on the upstream LLM service. Role: ADMIN only.")
+            description = "Lists the deployed evaluator models on the upstream LLM service as a page "
+                    + "(default size 10, in the order T07 returns them). Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "List of deployed evaluator models",
-                    content = @Content(array = @ArraySchema(schema = @Schema(implementation = LlmModelDto.class)))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK,
+                    description = "Page of deployed evaluator models"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = "Bad request: invalid page or size",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
                     description = OpenApiResponses.UNAUTHORIZED_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
@@ -82,8 +88,8 @@ public class LlmModelController {
     @GetMapping("/models")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
-    public ResponseEntity<List<LlmModelDto>> listModels() {
-        return ResponseEntity.ok(modelService.getModels());
+    public ResponseEntity<PageDto<LlmModelDto>> listModels(@Valid @ParameterObject PageQueryDto query) {
+        return ResponseEntity.ok(modelService.getModels(query));
     }
 
     /**

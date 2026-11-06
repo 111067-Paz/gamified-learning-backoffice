@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -105,14 +106,15 @@ public class ActivityQueryStrategy {
     // the scope, before the risk filter of the plan is applied.
     private Stream<AttemptFact> matchedFacts(Stream<AttemptEventRow> rows, List<StudentSnapshot> population) {
         Set<List<String>> enrolments = population.stream()
-                .map(student -> List.of(student.courseId(), student.studentId()))
+                .map(student -> Arrays.asList(student.courseId(), student.studentId()))
                 .collect(Collectors.toSet());
         AtomicLong matched = new AtomicLong();
         return rows
                 .map(row -> parser.parse(row.getEventId(), row.getEventType(), row.getOccurredAt().toInstant(),
                         row.getPayload()))
                 .flatMap(Optional::stream)
-                .filter(fact -> enrolments.contains(List.of(fact.courseId(), fact.studentId())))
+                // Arrays.asList, not List.of: a course or a student can be null
+                .filter(fact -> enrolments.contains(Arrays.asList(fact.courseId(), fact.studentId())))
                 .peek(fact -> checkCap(matched.incrementAndGet()));
     }
 
