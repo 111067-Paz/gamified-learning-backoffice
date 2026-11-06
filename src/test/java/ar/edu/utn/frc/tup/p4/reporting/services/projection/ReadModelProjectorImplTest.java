@@ -35,6 +35,7 @@ import org.springframework.data.domain.PageRequest;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -1279,7 +1280,7 @@ class ReadModelProjectorImplTest {
         List<Object> log = new ArrayList<>();
         doAnswer(invocation -> log.add(invocation.getArgument(0))).when(tenantContext).apply(any());
         when(studentChallengeOutcomeRepository.saveAll(any())).thenAnswer(invocation -> {
-            log.add("outcomes:" + ((List<?>) invocation.getArgument(0)).size());
+            log.add("outcomes:" + ((Collection<?>) invocation.getArgument(0)).size());
             return List.of();
         });
         when(studentActivitySummaryRepository.saveAll(any())).thenAnswer(invocation -> {
