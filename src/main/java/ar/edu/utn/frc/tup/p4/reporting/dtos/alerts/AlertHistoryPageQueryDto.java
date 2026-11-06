@@ -18,7 +18,8 @@ public class AlertHistoryPageQueryDto extends AlertPageQueryDto {
             + "triggered_at or notified_at, optionally followed by ,asc or ,desc")
     @Schema(description = "Order of the rows: indicator, status, current_value, triggered_at or notified_at, "
             + "optionally followed by ,asc or ,desc. indicator and status order by the stored code. "
-            + "Never notified rows go last ascending, first descending. Status, then newest first, by default", example = "triggered_at,desc")
+            + "Never notified rows go last ascending, first descending. Status, then newest first, by default",
+            example = "triggered_at,desc")
     public String getSort() {
         return super.getSort();
     }
