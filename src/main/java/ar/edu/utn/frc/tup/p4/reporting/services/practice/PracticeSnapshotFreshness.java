@@ -47,15 +47,15 @@ public class PracticeSnapshotFreshness {
     /**
      * Creates the provider.
      *
-     * @param summaryRepository stored counts of the courses
-     * @param clock source of the current instant
-     * @param thresholdMinutes minutes after which the counts count as stale
+     * @param repository stored counts of the courses
+     * @param currentClock source of the current instant
+     * @param staleAfterMinutes minutes after which the counts count as stale
      */
-    public PracticeSnapshotFreshness(PracticeCourseSummaryRepository summaryRepository, Clock clock,
-            @Value("${reporting.practice.freshness-threshold-minutes:90}") int thresholdMinutes) {
-        this.summaryRepository = summaryRepository;
-        this.clock = clock;
-        this.thresholdMinutes = thresholdMinutes;
+    public PracticeSnapshotFreshness(PracticeCourseSummaryRepository repository, Clock currentClock,
+            @Value("${reporting.practice.freshness-threshold-minutes:90}") int staleAfterMinutes) {
+        this.summaryRepository = repository;
+        this.clock = currentClock;
+        this.thresholdMinutes = staleAfterMinutes;
     }
 
     // Row level security narrows the platform view to the organization of the
@@ -80,8 +80,8 @@ public class PracticeSnapshotFreshness {
     /**
      * Puts the freshness of the counts next to the one of the rest of a report.
      *
-     * @param others freshness of the metrics that are not counts, or null when the report has none
-     * @param oldestSync oldest refresh of the courses it read, or null when none was refreshed
+     * @param others freshness of the other metrics, or null without them
+     * @param oldestSync oldest refresh read, or null when none was refreshed
      * @return the freshness of the whole report
      */
     public DataFreshnessDto freshnessOf(DataFreshnessDto others, OffsetDateTime oldestSync) {

@@ -24,8 +24,9 @@ public class PracticeSummarySyncJob {
 
     // A run asks for one course at a time, so its length grows with the number
     // of courses and with how slow Practicals is. If it outlives the lock, a
-    // second replica starts over the same courses: reporting.practice.sync-lock-at-most-for
-    // has to stay above the duration the log of the service reports.
+    // second replica starts over the same courses: the lock property
+    // reporting.practice.sync-lock-at-most-for has to stay above the
+    // duration the log of the service reports.
     /**
      * Refreshes the counts of every known course. A failure is logged and the
      * next run tries again: the stored counts stay as they were.

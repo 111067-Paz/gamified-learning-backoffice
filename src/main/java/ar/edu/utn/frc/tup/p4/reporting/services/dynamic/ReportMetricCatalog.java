@@ -55,9 +55,10 @@ public final class ReportMetricCatalog {
         define(ReportMetric.APPROVAL_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.FAILURE_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.AVG_RESOLUTION_TIME, CHALLENGES_TEAM, Rule.CONTRACT, null);
-        // The attempt summary of Practicals (T05) also carries the tutor usage as an interaction count (the same
-        // endpoint LATE_SUBMISSIONS reads). When the PO defines what this percentage is and its denominator, that is
-        // the source to read, not the T03 events below.
+        // The attempt summary of Practicals (T05) also carries the tutor
+        // usage as an interaction count (the endpoint LATE_SUBMISSIONS
+        // reads). When the PO defines this percentage and its denominator,
+        // that is the source to read, not the T03 events below.
         define(ReportMetric.AI_TUTOR_USAGE, CHALLENGES_TEAM, Rule.NOT_PROVIDED,
                 "The T03 contract (challenge-engine-kafka-events v1) does not carry usoTutorIa "
                         + "or cantidadConsultasIa.");
