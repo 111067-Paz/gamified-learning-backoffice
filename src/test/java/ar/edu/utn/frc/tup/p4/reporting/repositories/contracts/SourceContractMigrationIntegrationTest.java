@@ -56,7 +56,7 @@ class SourceContractMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V14 seeds the seven source themes, with the status updated by V170 (T02), V171 (T04) and V174 (T05)")
+    @DisplayName("V14 seeds the seven source themes, with the status updated by V170 (T02) and V171 (T04)")
     void migrate_v14_seedsSevenThemesWithTheirStatus() throws SQLException {
         // GIVEN
         String sql = "SELECT source_team || ':' || mechanism || ':' || contract_status "
@@ -77,7 +77,7 @@ class SourceContractMigrationIntegrationTest {
                 "T02:KAFKA:AGREED",
                 "T03:KAFKA:AGREED",
                 "T04:REST:AGREED",
-                "T05:KAFKA_REST:AGREED",
+                "T05:KAFKA:PENDING",
                 "T07:KAFKA:IN_PROGRESS",
                 "T08:KAFKA_REST:AGREED",
                 "T10:KAFKA:IN_PROGRESS"), rows);

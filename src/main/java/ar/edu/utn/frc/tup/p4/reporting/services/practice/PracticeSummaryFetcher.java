@@ -27,6 +27,12 @@ import java.util.UUID;
 @ConditionalOnProperty(name = PracticeClientConfig.ENABLED_PROPERTY, havingValue = "true")
 public class PracticeSummaryFetcher {
 
+    /** Status of an answer that carries the counters of the course. */
+    private static final String STATUS_AVAILABLE = "AVAILABLE";
+
+    /** Status of the answer for a course Practicals has no attempts for. */
+    private static final String STATUS_NO_DATA = "NO_DATA";
+
     /** Client of practical-challenge-service and the token provider. */
     private final PracticeClient client;
 
@@ -68,13 +74,21 @@ public class PracticeSummaryFetcher {
         }
     }
 
+    // NO_DATA is only what Practicals says it is. An empty body, a missing
+    // status or counter, or a status this client does not know is an answer it
+    // cannot trust: the course is skipped and its last stored counts stay.
     private static PracticeSummaryFetch interpret(String courseId, PracticeSummaryResponse body) {
-        if (body == null || "NO_DATA".equals(body.getStatus()) || body.getAttempts() == null) {
+        String status = body == null ? null : body.getStatus();
+        if (STATUS_NO_DATA.equals(status)) {
             return PracticeSummaryFetch.noData();
         }
+        if (!STATUS_AVAILABLE.equals(status)) {
+            log.warn("Practicals sent an empty or unknown attempt summary for course {}: skipped", courseId);
+            return PracticeSummaryFetch.skip();
+        }
         PracticeSummaryResponse.Attempts attempts = body.getAttempts();
-        if (!isCoherent(attempts)) {
-            log.warn("Practicals sent incoherent attempt counters for course {}: skipped", courseId);
+        if (attempts == null || !isCoherent(attempts)) {
+            log.warn("Practicals sent incomplete or incoherent attempt counters for course {}: skipped", courseId);
             return PracticeSummaryFetch.skip();
         }
         return PracticeSummaryFetch.found(attempts);

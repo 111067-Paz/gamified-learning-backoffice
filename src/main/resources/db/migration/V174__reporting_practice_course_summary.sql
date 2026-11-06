@@ -45,12 +45,10 @@ CREATE POLICY practice_course_summary_by_organization_course ON reporting.practi
                 AND (current_setting('app.current_course', true) = 'ALL'
                      OR current_setting('app.current_course', true) = course_id)));
 
--- Practicals now answers by REST besides the events the data monitor reads. The catalog of the
--- dynamic report builder offers a metric of a CONTRACT rule only when its theme is AGREED: this turns
--- on "late submissions". It still needs the refresh (REPORTING_PRACTICE_SYNC_ENABLED) and a service
--- token Practicals accepts to have data; without them the cells stay empty.
-UPDATE reporting.source_contract
-SET mechanism = 'KAFKA_REST',
-    contract_status = 'AGREED',
-    contract_version = 'v1'
-WHERE source_team = 'T05';
+-- The T05 row of reporting.source_contract is NOT touched here on purpose. The catalog of the dynamic
+-- report builder offers "late submissions" only when that theme is AGREED, and it cannot be agreed yet:
+-- Practicals' summary endpoint asks for a person (@RequirePerson, X-User-Id) and no service scope
+-- exists for it (platform-org/platform-service#529). Announcing the metric now would give every
+-- administrator a checkbox that always answers empty cells. A later migration moves T05 to
+-- KAFKA_REST / AGREED once Practicals confirms the service access; until then the metric stays
+-- AWAITING_CONTRACT in every environment, whatever REPORTING_PRACTICE_SYNC_ENABLED says.

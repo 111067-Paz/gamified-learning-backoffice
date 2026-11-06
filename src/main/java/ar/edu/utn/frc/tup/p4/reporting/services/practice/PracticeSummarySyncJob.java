@@ -22,12 +22,17 @@ public class PracticeSummarySyncJob {
     /** The refresh. */
     private final PracticeSummarySyncService syncService;
 
+    // A run asks for one course at a time, so its length grows with the number
+    // of courses and with how slow Practicals is. If it outlives the lock, a
+    // second replica starts over the same courses: reporting.practice.sync-lock-at-most-for
+    // has to stay above the duration the log of the service reports.
     /**
      * Refreshes the counts of every known course. A failure is logged and the
      * next run tries again: the stored counts stay as they were.
      */
     @Scheduled(cron = "${reporting.practice.sync-cron:0 */30 * * * *}")
-    @SchedulerLock(name = "practiceSummarySync", lockAtMostFor = "PT20M", lockAtLeastFor = "PT1M")
+    @SchedulerLock(name = "practiceSummarySync",
+            lockAtMostFor = "${reporting.practice.sync-lock-at-most-for:PT20M}", lockAtLeastFor = "PT1M")
     public void run() {
         try {
             syncService.refreshAll();

@@ -102,26 +102,47 @@ class PracticeSummaryFetcherTest {
     }
 
     @Test
-    @DisplayName("fetch - an answer without counters is read as no attempts")
-    void fetch_answerWithoutCounters_isNoData() {
+    @DisplayName("fetch - an AVAILABLE answer without counters is skipped, never read as no attempts")
+    void fetch_availableAnswerWithoutCounters_isSkipped() {
         // GIVEN
         tokenIsIssued();
         server.expect(requestTo(SUMMARY_URL))
                 .andRespond(withSuccess("{\"status\":\"AVAILABLE\"}", MediaType.APPLICATION_JSON));
 
-        // WHEN / THEN
-        assertEquals(PracticeSummaryFetch.Kind.NO_DATA, fetcher.fetch(COURSE, ORGANIZATION).kind());
+        // WHEN
+        PracticeSummaryFetch fetch = fetcher.fetch(COURSE, ORGANIZATION);
+
+        // THEN
+        assertEquals(PracticeSummaryFetch.Kind.SKIP, fetch.kind());
+        assertNull(fetch.attempts());
     }
 
     @Test
-    @DisplayName("fetch - an empty body is read as no attempts")
-    void fetch_emptyBody_isNoData() {
+    @DisplayName("fetch - an empty body is skipped, never read as no attempts")
+    void fetch_emptyBody_isSkipped() {
         // GIVEN
         tokenIsIssued();
         server.expect(requestTo(SUMMARY_URL)).andRespond(withSuccess());
 
         // WHEN / THEN
-        assertEquals(PracticeSummaryFetch.Kind.NO_DATA, fetcher.fetch(COURSE, ORGANIZATION).kind());
+        assertEquals(PracticeSummaryFetch.Kind.SKIP, fetcher.fetch(COURSE, ORGANIZATION).kind());
+    }
+
+    @Test
+    @DisplayName("fetch - a missing or unknown status is skipped even when counters come with it")
+    void fetch_missingOrUnknownStatus_isSkipped() {
+        // GIVEN
+        tokenIsIssued();
+        server.expect(requestTo(SUMMARY_URL))
+                .andRespond(withSuccess("{\"attempts\":{\"total\":10,\"submitted\":8,\"late\":3}}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(SUMMARY_URL))
+                .andRespond(withSuccess("{\"status\":\"PENDING\",\"attempts\":{\"total\":10,\"submitted\":8,"
+                        + "\"late\":3}}", MediaType.APPLICATION_JSON));
+
+        // WHEN / THEN
+        assertEquals(PracticeSummaryFetch.Kind.SKIP, fetcher.fetch(COURSE, ORGANIZATION).kind());
+        assertEquals(PracticeSummaryFetch.Kind.SKIP, fetcher.fetch(COURSE, ORGANIZATION).kind());
     }
 
     @Test

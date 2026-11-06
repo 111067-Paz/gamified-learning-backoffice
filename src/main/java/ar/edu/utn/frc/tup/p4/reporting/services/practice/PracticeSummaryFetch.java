@@ -16,7 +16,7 @@ public record PracticeSummaryFetch(Kind kind, PracticeSummaryResponse.Attempts a
         /** Practicals answered counters that are coherent. */
         FOUND,
 
-        /** The course has no attempts: Practicals answered NO_DATA. */
+        /** The course has no attempts: Practicals explicitly answered NO_DATA. */
         NO_DATA,
 
         /** This course cannot be read; the next ones may be. */

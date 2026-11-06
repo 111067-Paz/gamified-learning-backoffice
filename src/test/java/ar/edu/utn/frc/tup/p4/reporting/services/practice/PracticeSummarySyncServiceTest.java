@@ -84,6 +84,22 @@ class PracticeSummarySyncServiceTest {
     }
 
     @Test
+    @DisplayName("refreshAll - a course that cannot be read keeps its last stored counts")
+    void refreshAll_skippedCourse_keepsItsStoredSnapshot() {
+        // GIVEN: Practicals answered something it cannot trust (an empty body, a missing counter)
+        when(store.coursesToRefresh()).thenReturn(List.of(course("C-1")));
+        when(fetcher.fetch("C-1", ORGANIZATION)).thenReturn(PracticeSummaryFetch.skip());
+
+        // WHEN
+        PracticeSummarySyncService.SyncReport report = service.refreshAll();
+
+        // THEN: neither replaced nor deleted
+        assertEquals(new PracticeSummarySyncService.SyncReport(1, 0, 0, 1, false), report);
+        verify(store, never()).remove(any());
+        verify(store, never()).save(any(), any(), any(), any());
+    }
+
+    @Test
     @DisplayName("refreshAll - a peer that fails every course ends the run at once")
     void refreshAll_peerRejectsTheService_stopsAskingTheNextCourses() {
         // GIVEN

@@ -8,6 +8,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -40,6 +42,7 @@ public class PracticeSummarySyncService {
      * @return what the run did
      */
     public SyncReport refreshAll() {
+        Instant startedAt = clock.instant();
         List<CourseOrganization> courses = store.coursesToRefresh();
         int stored = 0;
         int withoutData = 0;
@@ -65,9 +68,11 @@ public class PracticeSummarySyncService {
             }
         }
         SyncReport report = new SyncReport(courses.size(), stored, withoutData, skipped, stopped);
-        log.info("Attempt summaries of Practicals: {} courses, {} stored, {} without attempts, {} skipped{}",
+        log.info("Attempt summaries of Practicals: {} courses, {} stored, {} without attempts, {} skipped{}, "
+                        + "took {} s (the lock must outlast it)",
                 report.courses(), report.stored(), report.withoutData(), report.skipped(),
-                report.stopped() ? ", stopped by the peer" : "");
+                report.stopped() ? ", stopped by the peer" : "",
+                Duration.between(startedAt, clock.instant()).toSeconds());
         return report;
     }
 
