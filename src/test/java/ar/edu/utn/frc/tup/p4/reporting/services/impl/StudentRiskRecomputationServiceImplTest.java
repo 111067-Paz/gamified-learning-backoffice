@@ -92,7 +92,7 @@ class StudentRiskRecomputationServiceImplTest {
 
         RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
                 .riskLevel(RiskLevel.RED)
-                .riskFactors(List.of("INACTIVITY_GT_10_DAYS", "FAILURE_RATE_GT_60"))
+                .riskFactors(List.of("INACTIVITY_CRITICAL", "FAILURE_RATE_CRITICAL"))
                 .build();
 
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
@@ -131,7 +131,7 @@ class StudentRiskRecomputationServiceImplTest {
         assertEquals(0.8, payload.getRiskScore());
         assertEquals(14L, payload.getInactivityDays());
         assertEquals(0.8, payload.getFailedAttemptsRate());
-        assertEquals(List.of("INACTIVITY_GT_10_DAYS", "FAILURE_RATE_GT_60"), payload.getRiskFactors());
+        assertEquals(List.of("INACTIVITY_CRITICAL", "FAILURE_RATE_CRITICAL"), payload.getRiskFactors());
         assertEquals("Intervencion docente recomendada", payload.getRecommendedAction());
         assertEquals(FIXED_NOW, payload.getOccurredAt());
     }
@@ -141,7 +141,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_transitionYellowToRed_emitsOutboxEvent() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW.minusDays(12), 5, 2, 3, 2, 3, 0, RiskLevel.YELLOW, "INACTIVITY_5_TO_10_DAYS", FIXED_NOW.minusDays(2), RiskLevel.GREEN);
+                COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW.minusDays(12), 5, 2, 3, 2, 3, 0, RiskLevel.YELLOW, "INACTIVITY_WARNING", FIXED_NOW.minusDays(2), RiskLevel.GREEN);
 
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(existing));
@@ -150,7 +150,7 @@ class StudentRiskRecomputationServiceImplTest {
 
         RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
                 .riskLevel(RiskLevel.RED)
-                .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                .riskFactors(List.of("INACTIVITY_CRITICAL"))
                 .build();
 
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
@@ -182,7 +182,7 @@ class StudentRiskRecomputationServiceImplTest {
 
         RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
                 .riskLevel(RiskLevel.RED)
-                .riskFactors(List.of("FAILURE_RATE_GT_60"))
+                .riskFactors(List.of("FAILURE_RATE_CRITICAL"))
                 .build();
 
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
@@ -206,7 +206,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_alreadyRed_doesNotEmitOutboxEvent() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW.minusDays(15), 10, 2, 8, 2, 8, 0, RiskLevel.RED, "INACTIVITY_GT_10_DAYS", FIXED_NOW.minusDays(1), RiskLevel.YELLOW);
+                COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW.minusDays(15), 10, 2, 8, 2, 8, 0, RiskLevel.RED, "INACTIVITY_CRITICAL", FIXED_NOW.minusDays(1), RiskLevel.YELLOW);
 
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(existing));
@@ -215,7 +215,7 @@ class StudentRiskRecomputationServiceImplTest {
 
         RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
                 .riskLevel(RiskLevel.RED)
-                .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                .riskFactors(List.of("INACTIVITY_CRITICAL"))
                 .build();
 
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
@@ -247,7 +247,7 @@ class StudentRiskRecomputationServiceImplTest {
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
                 .thenReturn(RiskEvaluationResult.builder()
                         .riskLevel(RiskLevel.RED)
-                        .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                        .riskFactors(List.of("INACTIVITY_CRITICAL"))
                         .build());
         when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -274,7 +274,7 @@ class StudentRiskRecomputationServiceImplTest {
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
                 .thenReturn(RiskEvaluationResult.builder()
                         .riskLevel(RiskLevel.RED)
-                        .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                        .riskFactors(List.of("INACTIVITY_CRITICAL"))
                         .build());
         when(academicRiskClassifier.calculateInactivity(any(), eq(FIXED_NOW))).thenReturn(Duration.ofDays(20));
         when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
@@ -301,7 +301,7 @@ class StudentRiskRecomputationServiceImplTest {
 
         RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
                 .riskLevel(RiskLevel.YELLOW)
-                .riskFactors(List.of("INACTIVITY_5_TO_10_DAYS"))
+                .riskFactors(List.of("INACTIVITY_WARNING"))
                 .build();
 
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
@@ -416,14 +416,14 @@ class StudentRiskRecomputationServiceImplTest {
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
                 .thenReturn(RiskEvaluationResult.builder()
                         .riskLevel(RiskLevel.RED)
-                        .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                        .riskFactors(List.of("INACTIVITY_CRITICAL"))
                         .build());
         when(academicRiskClassifier.calculateInactivity(any(), eq(FIXED_NOW)))
                 .thenReturn(Duration.ofDays(20));
 
         StudentActivitySummary savedSummary = new StudentActivitySummary(
                 COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW.minusDays(20), null, 0, null, 0, null, 0,
-                RiskLevel.RED, "INACTIVITY_GT_10_DAYS", FIXED_NOW, RiskLevel.GREEN);
+                RiskLevel.RED, "INACTIVITY_CRITICAL", FIXED_NOW, RiskLevel.GREEN);
         when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
                 .thenReturn(savedSummary);
 
@@ -504,7 +504,7 @@ class StudentRiskRecomputationServiceImplTest {
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
                 .thenReturn(RiskEvaluationResult.builder()
                         .riskLevel(RiskLevel.RED)
-                        .riskFactors(List.of("FAILURE_RATE_GT_60"))
+                        .riskFactors(List.of("FAILURE_RATE_CRITICAL"))
                         .build());
         when(academicRiskClassifier.calculateInactivity(any(), eq(FIXED_NOW)))
                 .thenReturn(Duration.ofDays(3));

@@ -17,20 +17,20 @@ import java.util.List;
 @NoArgsConstructor
 public final class AcademicRiskClassifier {
 
-    /** Factor descriptor for inactivity exceeding 10 days. */
-    public static final String FACTOR_INACTIVITY_RED = "INACTIVITY_GT_10_DAYS";
+    /** Factor descriptor for critical inactivity level. */
+    public static final String FACTOR_INACTIVITY_RED = "INACTIVITY_CRITICAL";
 
-    /** Factor descriptor for inactivity between 5 and 10 days. */
-    public static final String FACTOR_INACTIVITY_YELLOW = "INACTIVITY_5_TO_10_DAYS";
+    /** Factor descriptor for warning inactivity level. */
+    public static final String FACTOR_INACTIVITY_YELLOW = "INACTIVITY_WARNING";
 
-    /** Factor descriptor for failure rate strictly greater than 60%. */
-    public static final String FACTOR_FAILURE_RATE_RED = "FAILURE_RATE_GT_60";
+    /** Factor descriptor for critical failure rate. */
+    public static final String FACTOR_FAILURE_RATE_RED = "FAILURE_RATE_CRITICAL";
 
-    /** Factor descriptor for failure rate between 40% and 60%. */
-    public static final String FACTOR_FAILURE_RATE_YELLOW = "FAILURE_RATE_40_TO_60";
+    /** Factor descriptor for warning failure rate. */
+    public static final String FACTOR_FAILURE_RATE_YELLOW = "FAILURE_RATE_WARNING";
 
-    /** Factor descriptor for approval rate >= 70%. */
-    public static final String FACTOR_APPROVAL_RATE_GREEN = "APPROVAL_RATE_GE_70";
+    /** Factor descriptor for satisfactory approval rate. */
+    public static final String FACTOR_APPROVAL_RATE_GREEN = "APPROVAL_RATE_SATISFACTORY";
 
     /** Factor descriptor for insufficient sample. */
     public static final String FACTOR_INSUFFICIENT_SAMPLE = "INSUFFICIENT_SAMPLE";
