@@ -31,6 +31,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import com.jayway.jsonpath.JsonPath;
+
+import java.util.List;
 import java.util.UUID;
 import java.math.BigDecimal;
 
@@ -151,6 +154,213 @@ class AlertHistoryIntegrationTest {
         mvc.perform(admin("/manual/page?page=99&size=10"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(0)))
                 .andExpect(jsonPath("$.total_elements").value(13));
+    }
+
+    /** Gives every alert a distinct current value: 1 for the oldest, 13 for the newest. */
+    private void numberAlertsFromOldestToNewest() {
+        jdbc.update("UPDATE reporting.alert a SET current_value = r.n FROM ("
+                + "SELECT id, row_number() OVER (ORDER BY triggered_at) AS n FROM reporting.alert) r "
+                + "WHERE a.id = r.id");
+    }
+
+    private List<Integer> pageValues(final String path, final String field) throws Exception {
+        final String body = mvc.perform(admin(path)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        final List<Object> raw = JsonPath.read(body, "$.content[*]." + field);
+        return raw.stream().map(value -> value instanceof Number number ? number.intValue()
+                : Integer.valueOf(value.toString())).toList();
+    }
+
+    private List<String> pageTexts(final String path, final String field) throws Exception {
+        final String body = mvc.perform(admin(path)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        final List<Object> raw = JsonPath.read(body, "$.content[*]." + field);
+        return raw.stream().map(Object::toString).toList();
+    }
+
+    @Test
+    void alerts_noSort_keepsStatusThenNewestFirst() throws Exception {
+        // GIVEN
+        numberAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<Integer> first = pageValues("/page?page=0&size=10", "current_value");
+
+        // THEN the 8 ACTIVE rows (newest first) precede the RESOLVED ones, as before the sort existed
+        assertEquals(List.of(13, 12, 11, 10, 9, 8, 7, 6, 5, 4), first);
+    }
+
+    @Test
+    void alerts_sortByCurrentValueDesc_ordersTheWholeHistoryAcrossPages() throws Exception {
+        // GIVEN
+        numberAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<Integer> first = pageValues("/page?page=0&size=6&sort=current_value,desc", "current_value");
+        final List<Integer> second = pageValues("/page?page=1&size=6&sort=current_value,desc", "current_value");
+        final List<Integer> third = pageValues("/page?page=2&size=6&sort=CURRENT_VALUE,DESC", "current_value");
+
+        // THEN the order is global, not per page
+        assertEquals(List.of(13, 12, 11, 10, 9, 8), first);
+        assertEquals(List.of(7, 6, 5, 4, 3, 2), second);
+        assertEquals(List.of(1), third);
+    }
+
+    @Test
+    void alerts_sortByCurrentValueAsc_ordersTheWholeHistoryAcrossPages() throws Exception {
+        // GIVEN
+        numberAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<Integer> first = pageValues("/page?page=0&size=7&sort=current_value", "current_value");
+        final List<Integer> second = pageValues("/page?page=1&size=7&sort=current_value,asc", "current_value");
+
+        // THEN
+        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7), first);
+        assertEquals(List.of(8, 9, 10, 11, 12, 13), second);
+    }
+
+    @Test
+    void alerts_sortByStatusDesc_putsResolvedFirstThenNewestFirst() throws Exception {
+        // GIVEN
+        numberAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<String> statuses = pageTexts("/page?page=0&size=7&sort=status,desc", "status");
+        final List<Integer> values = pageValues("/page?page=0&size=7&sort=status,desc", "current_value");
+
+        // THEN 5 RESOLVED rows (the oldest) first, newest first inside each status
+        assertEquals(List.of("RESOLVED", "RESOLVED", "RESOLVED", "RESOLVED", "RESOLVED", "ACTIVE", "ACTIVE"),
+                statuses);
+        assertEquals(List.of(5, 4, 3, 2, 1, 13, 12), values);
+    }
+
+    @Test
+    void alerts_sortByNotifiedAt_nullsLastAscendingAndFirstDescending() throws Exception {
+        // GIVEN rows 1, 2 and 3 were notified, in that order; the other ten never were
+        numberAlertsFromOldestToNewest();
+        jdbc.update("UPDATE reporting.alert SET notified_at = triggered_at + interval '1 second', "
+                + "notified_by = 'admin' WHERE current_value IN (1, 2, 3)");
+
+        // WHEN
+        final List<Integer> ascFirst = pageValues("/page?page=0&size=5&sort=notified_at,asc", "current_value");
+        final List<Integer> ascSecond = pageValues("/page?page=1&size=5&sort=notified_at,asc", "current_value");
+        final List<Integer> descFirst = pageValues("/page?page=0&size=5&sort=notified_at,desc", "current_value");
+        final List<Integer> descSecond = pageValues("/page?page=1&size=5&sort=notified_at,desc", "current_value");
+
+        // THEN ascending the null rows go last and descending first, as PostgreSQL does by default;
+        // newest alert first among the null rows (the tie-break)
+        assertEquals(List.of(1, 2, 3, 13, 12), ascFirst);
+        assertEquals(List.of(11, 10, 9, 8, 7), ascSecond);
+        assertEquals(List.of(13, 12, 11, 10, 9), descFirst);
+        assertEquals(List.of(8, 7, 6, 5, 4), descSecond);
+    }
+
+    @Test
+    void alerts_sortByIndicator_isAcceptedAndKeepsTheTotal() throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(admin("/page?page=1&size=6&sort=indicator,desc"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(6)))
+                .andExpect(jsonPath("$.total_elements").value(13));
+    }
+
+    @Test
+    void alerts_sortByTriggeredAtAsc_ordersOldestFirst() throws Exception {
+        // GIVEN
+        numberAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<Integer> first = pageValues("/page?page=0&size=4&sort=triggered_at,asc", "current_value");
+
+        // THEN
+        assertEquals(List.of(1, 2, 3, 4), first);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"title", "unknown", "status,up"})
+    void alerts_invalidSort_returnsBadRequest(final String sort) throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(admin("/page?sort=" + sort)).andExpect(status().isBadRequest());
+    }
+
+    /** Titles T01 (oldest) to T13 (newest) and 1 to 13 notices, so each order is checkable. */
+    private void labelManualAlertsFromOldestToNewest() {
+        jdbc.update("UPDATE reporting.manual_alert m SET title = 'T' || lpad(r.n::text, 2, '0'), "
+                + "notices_count = r.n FROM ("
+                + "SELECT id, row_number() OVER (ORDER BY created_at) AS n FROM reporting.manual_alert) r "
+                + "WHERE m.id = r.id");
+    }
+
+    @Test
+    void manual_noSort_keepsNewestFirst() throws Exception {
+        // GIVEN
+        labelManualAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<String> titles = pageTexts("/manual/page?page=0&size=4", "title");
+
+        // THEN
+        assertEquals(List.of("T13", "T12", "T11", "T10"), titles);
+    }
+
+    @Test
+    void manual_sortByTitleAsc_ordersTheWholeHistoryAcrossPages() throws Exception {
+        // GIVEN
+        labelManualAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<String> first = pageTexts("/manual/page?page=0&size=10&sort=title", "title");
+        final List<String> second = pageTexts("/manual/page?page=1&size=10&sort=TITLE,ASC", "title");
+
+        // THEN
+        assertEquals(List.of("T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08", "T09", "T10"), first);
+        assertEquals(List.of("T11", "T12", "T13"), second);
+    }
+
+    @Test
+    void manual_sortByNoticesCountDesc_ordersTheWholeHistoryAcrossPages() throws Exception {
+        // GIVEN
+        labelManualAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<Integer> first = pageValues("/manual/page?page=0&size=10&sort=notices_count,desc",
+                "notices_count");
+        final List<Integer> second = pageValues("/manual/page?page=1&size=10&sort=notices_count,desc",
+                "notices_count");
+
+        // THEN
+        assertEquals(List.of(13, 12, 11, 10, 9, 8, 7, 6, 5, 4), first);
+        assertEquals(List.of(3, 2, 1), second);
+    }
+
+    @Test
+    void manual_equalSortValues_fallBackToNewestFirst() throws Exception {
+        // GIVEN all thirteen share the title Reminder
+        // WHEN
+        final List<String> ids = pageTexts("/manual/page?page=0&size=3&sort=title,asc", "id");
+        final List<String> newest = pageTexts("/manual/page?page=0&size=3", "id");
+
+        // THEN the tie-break is created_at desc, the same as the default order
+        assertEquals(newest, ids);
+    }
+
+    @Test
+    void manual_sortByCreatedAtAsc_ordersOldestFirst() throws Exception {
+        // GIVEN
+        labelManualAlertsFromOldestToNewest();
+
+        // WHEN
+        final List<String> titles = pageTexts("/manual/page?page=0&size=3&sort=created_at,asc", "title");
+
+        // THEN
+        assertEquals(List.of("T01", "T02", "T03"), titles);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"indicator", "notified_at", "title,sideways"})
+    void manual_invalidSort_returnsBadRequest(final String sort) throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(admin("/manual/page?sort=" + sort)).andExpect(status().isBadRequest());
     }
 
     @Test
