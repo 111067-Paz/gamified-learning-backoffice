@@ -56,4 +56,9 @@ public class AlertPageQueryDto {
     /** Whether the translated global label matches the search. */
     @JsonProperty("global_match")
     private boolean globalMatch;
+    /**
+     * Requested order: wire field and optional direction. Each history declares
+     * the fields it allows in its own subclass; blank keeps the current order.
+     */
+    private String sort;
 }
