@@ -72,6 +72,16 @@ public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
      * {@inheritDoc}
      */
     @Override
+    public RunsPage findRunsPage(int limit, long offset) {
+        log.warn("findRunsPage rejected: no LLM service client configured");
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE,
+                BackofficeErrorCode.BACKOFFICE_LLM_NOT_CONFIGURED, DEPENDENCY_PARAMS, RUNS_NOT_CONFIGURED_MESSAGE);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public Map<String, Object> startRun(String idempotencyKey) {
         log.warn("startRun rejected: no LLM service client configured");
         throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE,

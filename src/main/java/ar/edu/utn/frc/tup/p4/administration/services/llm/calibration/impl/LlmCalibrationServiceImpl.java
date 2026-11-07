@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient.RunsPage;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
@@ -39,8 +40,10 @@ public class LlmCalibrationServiceImpl implements LlmCalibrationService {
      */
     @Override
     public PageDto<Map<String, Object>> getRuns(PageQueryDto query) {
-        // shortcut: T07 answers every run and the page is cut here; ask T07 for the page if its list grows large
-        return PageDto.of(client.findRuns(), query.resolvedPage(), query.resolvedSize(DEFAULT_PAGE_SIZE));
+        int page = query.resolvedPage();
+        int size = query.resolvedSize(DEFAULT_PAGE_SIZE);
+        RunsPage runs = client.findRunsPage(size, (long) page * size);
+        return PageDto.of(runs.items(), page, size, runs.total());
     }
 
     /**

@@ -255,8 +255,10 @@ Los cuerpos se retransmiten tal como los devuelve T07: sus claves **no** se norm
 `snake_case` porque no hay DTO local.
 
 `GET /llm/golden-set/runs` responde siempre el sobre paginado (como las listas de `/llm/providers`,
-`/llm/provider-credentials` y `/llm/models`, #360): el Backoffice pide **todas** las corridas a T07 y corta
-la página aquí, en el orden de T07, sin reordenar. Un `page` o `size` fuera de rango responde 400
+`/llm/provider-credentials` y `/llm/models`, #360): el Backoffice traduce `page`/`size` a `limit`/`offset` y le pide a T07 solo esa
+página (`GET /admin/institutional-calibration/runs?limit=&offset=`, respuesta `{items, total, limit, offset}`),
+en el orden de T07, sin reordenar. Si T07 ignora los parámetros y responde la lista completa (arreglo plano o
+`items` sin `total`), el Backoffice corta la página localmente. Un `page` o `size` fuera de rango responde 400
 `application/problem+json`. Es un cambio de contrato respecto del arreglo plano anterior (#383).
 
 ## Contratos, frescura e ingesta

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.calibration.LlmCalibrationException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient.RunsPage;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -84,16 +86,16 @@ class LlmCalibrationServiceImplTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
     }
 
-    /** The runs "r-0", "r-1"... in the order a client would send them. */
-    private static List<Map<String, Object>> runs(int count) {
-        return IntStream.range(0, count).<Map<String, Object>>mapToObj(i -> Map.of("run_id", "r-" + i)).toList();
+    /** The runs "r-from"... up to "r-(to-1)", as T07 would send one page. */
+    private static List<Map<String, Object>> runs(int from, int to) {
+        return IntStream.range(from, to).<Map<String, Object>>mapToObj(i -> Map.of("run_id", "r-" + i)).toList();
     }
 
     @Test
-    @DisplayName("Without page or size the first ten runs come back in the order T07 sent them, with the real totals")
-    void getRuns_noPageNorSize_returnsTheFirstTenInT07Order() {
+    @DisplayName("Without page or size T07 is asked for the first ten runs and the page keeps its real totals")
+    void getRuns_noPageNorSize_asksT07ForTheFirstTen() {
         // GIVEN
-        when(client.findRuns()).thenReturn(runs(12));
+        when(client.findRunsPage(10, 0)).thenReturn(new RunsPage(runs(0, 10), 12));
 
         // WHEN
         PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().build());
@@ -109,10 +111,10 @@ class LlmCalibrationServiceImplTest {
     }
 
     @Test
-    @DisplayName("The requested page and size cut the list of T07, keeping its order")
-    void getRuns_pageAndSize_returnsThatSlice() {
+    @DisplayName("The requested page and size become the limit and offset asked to T07, keeping its order")
+    void getRuns_pageAndSize_asksT07ForThatSlice() {
         // GIVEN
-        when(client.findRuns()).thenReturn(runs(12));
+        when(client.findRunsPage(5, 5)).thenReturn(new RunsPage(runs(5, 10), 12));
 
         // WHEN
         PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().page(1).size(5).build());
@@ -124,19 +126,21 @@ class LlmCalibrationServiceImplTest {
         assertEquals(5, found.getSize());
         assertEquals(12, found.getTotalElements());
         assertEquals(3, found.getTotalPages());
+        verify(client).findRunsPage(5, 5);
     }
 
     @Test
     @DisplayName("A page past the end has no content but keeps the real totals")
     void getRuns_pagePastTheEnd_returnsEmptyContentWithTotals() {
         // GIVEN
-        when(client.findRuns()).thenReturn(runs(12));
+        when(client.findRunsPage(10, 50)).thenReturn(new RunsPage(List.of(), 12));
 
         // WHEN
         PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().page(5).build());
 
         // THEN
         assertTrue(found.getContent().isEmpty());
+        assertEquals(5, found.getPage());
         assertEquals(12, found.getTotalElements());
         assertEquals(2, found.getTotalPages());
     }
@@ -145,7 +149,7 @@ class LlmCalibrationServiceImplTest {
     @DisplayName("Without runs in T07 the page is empty with no pages")
     void getRuns_noRuns_returnsEmptyPage() {
         // GIVEN
-        when(client.findRuns()).thenReturn(List.of());
+        when(client.findRunsPage(10, 0)).thenReturn(new RunsPage(List.of(), 0));
 
         // WHEN
         PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().build());
