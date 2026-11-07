@@ -174,7 +174,7 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 |---|---|---|
 | `REPORTING_RLS_ENABLED` | `true` | Aplica RLS por curso en cada transacción de reportes |
 | `REPORTING_RLS_ROLE` | `backoffice_rls` | Rol usado por la RLS |
-| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Pertenencia docente contra T02 (exige secreto de servicio). Apagada, todo PROFESSOR y GESTOR recibe 403 en los reportes y solo lee ADMIN: el arranque lo avisa con un WARN y `/actuator/info` muestra `teacher_membership` (`enabled`, `source`). Si el Panel docente está ofrecido a profesores, hay que prenderla (#385) |
+| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Pertenencia docente contra T02 (exige secreto de servicio). Apagada, no se confirma ninguna membresía docente y se deniegan las lecturas de reportes que la requieren (quien tenga el permiso `backoffice.org-reports.read` no la necesita): el arranque lo avisa con un WARN y `/actuator/info` muestra `teacher_membership` (`enabled`, `source`). Si el Panel docente está ofrecido a profesores, hay que prenderla (#385) |
 | `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra REST de vidas; independiente de `INGESTION_T08_ENABLED` |
 | `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Máximo de alumnos consultados a T08 por ejecución |
 | `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Reconsulta de siembras o alumnos rechazados |

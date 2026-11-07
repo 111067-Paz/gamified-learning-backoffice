@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestConstructor;
@@ -18,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Whoever reads {@code /actuator/info} without identity (the platform, an operator) sees whether the T02 teacher
  * membership is on (#385). The test resources replace the main properties, so the exposure is declared here.
  */
+@Tag("integration")
 @SpringBootTest
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @TestPropertySource(properties = "management.endpoints.web.exposure.include=health,info,prometheus")

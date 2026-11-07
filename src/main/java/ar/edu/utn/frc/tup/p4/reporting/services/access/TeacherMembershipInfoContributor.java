@@ -9,8 +9,9 @@ import java.util.Map;
 
 /**
  * Publishes in {@code /actuator/info} whether the T02 teacher membership is
- * on. While it is off every PROFESSOR and GESTOR gets 403 on the reports
- * (#385), so that state is seen before a person opens the panel.
+ * on. While it is off no teacher membership is confirmed and the report
+ * reads that require it are denied (#385), so that state is seen before a
+ * person opens the panel.
  */
 @Component
 @RequiredArgsConstructor

@@ -19,13 +19,13 @@ import org.springframework.stereotype.Component;
 public class FailClosedTeacherMembershipAdapter implements TeacherMembershipPort {
 
     /**
-     * Warns at startup: with the integration off, no professor reads a
-     * report (#385).
+     * Warns at startup: with the integration off, no teacher membership is
+     * confirmed, so the reads that need it are denied (#385).
      */
     @PostConstruct
     void warnFailClosed() {
-        log.warn("reporting.access.t02-membership-enabled=false: every PROFESSOR and GESTOR gets 403 on the "
-                + "reports and only ADMIN reads; set REPORTING_T02_MEMBERSHIP_ENABLED=true to ask T02");
+        log.warn("reporting.access.t02-membership-enabled=false: no teacher membership is confirmed, so the "
+                + "report reads that require it are denied; set REPORTING_T02_MEMBERSHIP_ENABLED=true to ask T02");
     }
 
     /**
