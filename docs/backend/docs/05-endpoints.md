@@ -515,17 +515,26 @@ la consulta docente usaba `/page`, debe migrar a `/paged`; las listas sin pagina
 consumidor lee entera repite el problema que la paginación resuelve, así que el cambio de contrato se hace
 con el consumidor, no contra él (mismo criterio que el arreglo transitorio de `GET /parameters`).
 
-- `GET /reports/alerts` (alertas de umbral) está **deprecado**: las genera el sistema en cada evaluación y el
-  historial crece sin límite. Se conserva sin cambios hasta que el frontend deje de leerlo (hoy lo usa el
-  banner del panel de administración, con `?status=ACTIVE`); después se borra, como los arreglos transitorios
-  de «Listados paginados». El reemplazo es `/reports/alerts/paged` (`ADMIN_OR_PROFESSOR`, mismo permiso
-  `backoffice.alerts.read`, orden `triggered_at desc`) o `/reports/alerts/page` (`ADMIN`, con `sort`, por
-  ejemplo `triggered_at,asc` para recibir primero las más viejas).
-- `GET /reports/alerts/manual` (alertas manuales) **no se deprecó**: las escriben personas, así que la
-  lista crece despacio, y es la única consulta con rol `ADMIN_OR_PROFESSOR`. El historial administrativo ya
-  está paginado en `/reports/alerts/manual/page`. No existe `/manual/paged` para docentes porque ningún
-  consumidor lo necesita hoy (el panel docente solo crea avisos con `POST`); si aparece uno, se agrega con
-  el mismo patrón que `/paged`.
+- `GET /reports/alerts` (alertas de umbral) está **deprecado**: no tiene paginación y el historial solo crece
+  (una alerta resuelta se conserva y, si el umbral se vuelve a superar, se crea otra; mientras sigue superado
+  se actualiza la misma). Se conserva sin cambios hasta que su consumidor conocido deje de leerlo: el banner
+  del panel de administración del frontend, con `?status=ACTIVE`. Después se borra, como los arreglos
+  transitorios de «Listados paginados». Los reemplazos no son equivalentes entre sí:
+
+  | Ruta | Rol | Permiso | `size` | Orden |
+  |---|---|---|---|---|
+  | `/reports/alerts/paged` | `ADMIN_OR_PROFESSOR` | `backoffice.alerts.read` (el mismo del GET plano) | 1–100, por defecto 20 | `triggered_at desc` |
+  | `/reports/alerts/page` | `ADMIN` | `backoffice.alert-history.read` (distinto) | 1–100, por defecto 10 | sin `sort`: estado y luego lo más nuevo primero; con `sort=triggered_at,asc`, lo más viejo primero |
+  | `/reports/alerts/summary` | `ADMIN` | `backoffice.alert-history.read` | no pagina | solo el conteo `active_alerts`, sin ítems |
+
+  `/paged` es el reemplazo para docentes y para quien ya tiene `backoffice.alerts.read`: migrar a `/page`
+  sin `backoffice.alert-history.read`, o como docente, responde 403. Quien solo necesite un contador de activas puede leer
+  `active_alerts` de `/summary`; quien necesite los ítems (como el banner) usa `/paged` o `/page`.
+- `GET /reports/alerts/manual` (alertas manuales) **no se deprecó**: es la única lista de avisos manuales que
+  pueden leer los docentes y no tiene versión paginada para ellos. El historial administrativo (`ADMIN`,
+  `backoffice.alert-history.read`) ya está paginado en `/reports/alerts/manual/page`. No existe
+  `/manual/paged` porque ningún consumidor conocido lo necesita hoy (el panel docente solo crea avisos con
+  `POST`); si aparece uno, se agrega con el mismo patrón que `/paged`.
 
 **Monitoring alert deletion:** `DELETE /api/backoffice/reports/alerts/{id}` also accepts
 the legacy `/api/reports/alerts/{id}` prefix. It atomically sets `reporting.alert.deleted_at`,
