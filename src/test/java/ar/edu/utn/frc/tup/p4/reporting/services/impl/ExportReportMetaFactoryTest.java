@@ -256,7 +256,7 @@ class ExportReportMetaFactoryTest {
     void findOrganization_nameAndLogo_returnsBoth() {
         // GIVEN
         when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID))
-                .thenReturn(Optional.of("data:image/png;base64,AAAA"));
+                .thenReturn(Optional.of("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
         when(organizationNamePort.displayName(ORGANIZATION_ID))
                 .thenReturn(Optional.of("Tecnológica Universitaria Provincial"));
 
@@ -266,7 +266,7 @@ class ExportReportMetaFactoryTest {
 
         // THEN
         assertEquals("Tecnológica Universitaria Provincial", organization.name());
-        assertEquals("data:image/png;base64,AAAA", organization.logoDataUrl());
+        assertEquals("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", organization.logoDataUrl());
     }
 
     @Test
@@ -306,7 +306,7 @@ class ExportReportMetaFactoryTest {
     void findOrganization_nameFails_keepsTheLogo() {
         // GIVEN
         when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID))
-                .thenReturn(Optional.of("data:image/png;base64,AAAA"));
+                .thenReturn(Optional.of("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
         when(organizationNamePort.displayName(ORGANIZATION_ID)).thenThrow(new IllegalStateException("down"));
 
         // WHEN
@@ -315,7 +315,7 @@ class ExportReportMetaFactoryTest {
 
         // THEN
         assertNull(organization.name());
-        assertEquals("data:image/png;base64,AAAA", organization.logoDataUrl());
+        assertEquals("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", organization.logoDataUrl());
     }
 
     @Test

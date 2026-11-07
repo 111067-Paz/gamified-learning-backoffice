@@ -11,6 +11,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.UUID;
@@ -27,6 +29,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReportLogoPngTest {
 
     private static final UUID ORGANIZATION_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
+
+    private static final int VP8L_SIZE_OFFSET = 21;
+
+    private static final int VP8L_WIDTH_MASK = 0x3FFF;
 
     private static final String PNG_PREFIX = "data:image/png;base64,";
 
@@ -48,6 +54,20 @@ class ReportLogoPngTest {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY), "png", out);
         return out.toByteArray();
+    }
+
+    // The WebP above with its width changed in the header (VP8L: 14 bits, minus one).
+    private static byte[] webpDeclaringWidth(final int width) {
+        final byte[] bytes = Base64.getDecoder().decode(WEBP_8X4);
+        final ByteBuffer header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        final int size = header.getInt(VP8L_SIZE_OFFSET);
+        header.putInt(VP8L_SIZE_OFFSET, (size & ~VP8L_WIDTH_MASK) | (width - 1));
+        return bytes;
+    }
+
+    private static String svgWithImage(final String href) {
+        return "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' "
+                + "width='20' height='20'><image xlink:href='" + href + "' width='20' height='20'/></svg>";
     }
 
     private static BufferedImage decode(final String pngDataUrl) throws IOException {
@@ -116,6 +136,52 @@ class ReportLogoPngTest {
             assertNull(result);
             assertThrows(SocketTimeoutException.class, server::accept);
         }
+    }
+
+    @Test
+    @DisplayName("An SVG that embeds a PNG over the size limit is refused, not decoded")
+    void toPngDataUrl_svgWithOversizedEmbeddedPng_returnsNull() throws IOException {
+        // GIVEN: a 3000 x 3000 PNG (9 megapixels, a few KB) inside a 20 x 20 SVG
+        final String svg = svgWithImage(dataUrl("png", png(3000, 3000)));
+        // WHEN / THEN
+        assertNull(ReportLogoPng.toPngDataUrl(svgUrl(svg), ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("An SVG that embeds a PNG over the pixel budget with sides in range is refused")
+    void toPngDataUrl_svgWithEmbeddedPngOverPixelBudget_returnsNull() throws IOException {
+        // GIVEN: 2048 x 2048 is 4.19 megapixels
+        final String svg = svgWithImage(dataUrl("png", png(2048, 2048)));
+        // WHEN / THEN
+        assertNull(ReportLogoPng.toPngDataUrl(svgUrl(svg), ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("An SVG that embeds an image that cannot be checked, or another SVG, is refused")
+    void toPngDataUrl_svgWithUncheckableEmbeddedImage_returnsNull() {
+        // GIVEN / WHEN / THEN
+        assertNull(ReportLogoPng.toPngDataUrl(
+                svgUrl(svgWithImage(dataUrl("png", new byte[] {1, 2, 3, 4}))), ORGANIZATION_ID));
+        assertNull(ReportLogoPng.toPngDataUrl(
+                svgUrl(svgWithImage(svgUrl(SVG))), ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("A PNG over the size limit is not passed to the report")
+    void toPngDataUrl_oversizedPng_returnsNull() throws IOException {
+        // GIVEN / WHEN / THEN
+        assertNull(ReportLogoPng.toPngDataUrl(dataUrl("png", png(3000, 3000)), ORGANIZATION_ID));
+        assertNull(ReportLogoPng.toPngDataUrl(dataUrl("png", new byte[] {1, 2, 3}), ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("A WebP over 2048 pixels is refused before it is decoded")
+    void toPngDataUrl_oversizedWebp_returnsNull() {
+        // GIVEN: the same 8 x 4 file, saying it is 4096 wide
+        final String webp = dataUrl("webp", webpDeclaringWidth(4096));
+        // WHEN / THEN
+        assertNull(ReportLogoPng.toPngDataUrl(webp, ORGANIZATION_ID));
+        assertNotNull(ReportLogoPng.toPngDataUrl("data:image/webp;base64," + WEBP_8X4, ORGANIZATION_ID));
     }
 
     @Test
