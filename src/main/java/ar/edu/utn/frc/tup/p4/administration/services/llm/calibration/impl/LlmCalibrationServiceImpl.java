@@ -21,7 +21,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class LlmCalibrationServiceImpl implements LlmCalibrationService {
 
-    /** Runs per page when the caller sends no size, the same default as the other LLM lists. */
+    /** Runs per page when the caller sends no size. */
     private static final int DEFAULT_PAGE_SIZE = 10;
 
     /** Outbound client to the institutional calibration endpoints of T07. */

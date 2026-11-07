@@ -22,13 +22,10 @@ public interface LlmCalibrationService {
     Optional<Map<String, Object>> getInstitutionalProfile();
 
     /**
-     * Returns one page of the institutional calibration runs, in the order T07
-     * reports them, without sorting or filtering. T07 answers the whole list;
-     * the page is cut here.
+     * Returns one page of the institutional runs, in the order T07 sent them.
      *
      * @param query page and size; the default size is 10.
-     * @return the page envelope; empty content when T07 has no runs or the page
-     *         is past the end.
+     * @return the page envelope; empty content without runs or past the end.
      */
     PageDto<Map<String, Object>> getRuns(PageQueryDto query);
 

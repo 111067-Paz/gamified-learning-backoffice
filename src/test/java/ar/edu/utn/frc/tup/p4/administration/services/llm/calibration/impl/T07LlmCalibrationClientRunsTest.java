@@ -361,7 +361,7 @@ class T07LlmCalibrationClientRunsTest {
     }
 
     @ParameterizedTest(name = "body {0}")
-    @ValueSource(strings = {"{\"total\": 0}", "{\"items\": {}}", "[1, 2]", "\"runs\"})
+    @ValueSource(strings = {"{\"total\": 0}", "{\"items\": {}}", "[1, 2]", "\"runs\""})
     @DisplayName("A page that is neither an array of objects nor an items wrapper maps to a 502")
     void findRunsPage_unexpectedShape_throws502(String body) {
         // GIVEN

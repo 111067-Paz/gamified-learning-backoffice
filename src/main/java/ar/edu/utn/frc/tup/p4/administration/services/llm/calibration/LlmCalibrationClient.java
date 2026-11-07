@@ -32,13 +32,10 @@ public interface LlmCalibrationClient {
     List<Map<String, Object>> findRuns();
 
     /**
-     * Returns one page of the institutional calibration runs, asking T07 for
-     * just that page. Against a T07 that ignores the paging it cuts the whole
-     * list locally, so the page and the total are right either way.
-     *
+     * Returns one page of runs, asking T07 for just that page.
      * @param limit  runs per page, 1 to 100.
      * @param offset runs to skip, 0 or more.
-     * @return the runs of the page in T07 order and the total across pages.
+     * @return the page runs in T07 order and the total across pages.
      */
     RunsPage findRunsPage(int limit, long offset);
 
