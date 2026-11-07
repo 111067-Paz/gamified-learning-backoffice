@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,29 +31,44 @@ public interface ManualAlertRepository extends JpaRepository<ManualAlert, UUID>,
     Optional<ManualAlert> findByCreatedByAndIdempotencyKey(String createdBy, String idempotencyKey);
 
     /**
-     * Lists the alerts of one course of an organization, newest first.
+     * Lists the not removed alerts of one course of an organization, newest first.
      *
      * @param organizationId organization that owns the alerts
      * @param courseId course identifier
      * @return the alerts of the course, never null
      */
-    List<ManualAlert> findByOrganizationIdAndCourseIdOrderByCreatedAtDesc(UUID organizationId, String courseId);
+    List<ManualAlert> findByOrganizationIdAndCourseIdAndDeletedAtIsNullOrderByCreatedAtDesc(
+            UUID organizationId, String courseId);
 
     /**
-     * Lists every alert of an organization the scope allows, newest first.
+     * Lists every not removed alert of an organization, newest first.
      *
      * @param organizationId organization that owns the alerts
      * @return the visible alerts, never null
      */
-    List<ManualAlert> findAllByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
+    List<ManualAlert> findAllByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(UUID organizationId);
 
     /**
-     * Counts the alerts of an organization.
+     * Counts the listed (not removed) alerts of an organization.
      *
      * @param organizationId organization that owns the alerts
-     * @return number of manual alerts of the organization
+     * @return number of manual alerts of the organization still listed
      */
-    long countByOrganizationId(UUID organizationId);
+    long countByOrganizationIdAndDeletedAtIsNull(UUID organizationId);
+
+    /**
+     * Takes an alert out of the lists in one statement, keeping its record.
+     *
+     * @param id alert identifier
+     * @param organizationId organization the caller administers
+     * @param now removal instant
+     * @return 1 when removed; 0 when missing, foreign or already removed
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE ManualAlert m SET m.deletedAt = :now "
+            + "WHERE m.id = :id AND m.organizationId = :organizationId AND m.deletedAt IS NULL")
+    int markDeleted(@Param("id") UUID id, @Param("organizationId") UUID organizationId,
+                    @Param("now") OffsetDateTime now);
 
     /**
      * Inserts the alert unless its author already stored the same idempotency key.
