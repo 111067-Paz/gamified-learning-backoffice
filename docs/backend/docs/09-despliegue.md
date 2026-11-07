@@ -240,7 +240,7 @@ Es la forma "real" de correr el micro dentro de la red de la plataforma:
 | Red | `tpi-backoffice` (externa, la de la plataforma) + `internal` para su base |
 | Puertos | `expose`, **nunca** `ports`: solo el Gateway le habla |
 | Healthcheck | `wget --spider http://127.0.0.1:$MGMT_PORT/actuator/health/readiness` |
-| Scrape | labels `prometheus.scrape=true`, `prometheus.path=/actuator/prometheus` |
+| Scrape | labels `prometheus.scrape=true`, `prometheus.path=/actuator/prometheus`. El endpoint es anónimo (`SecurityConfig`): el scraper no manda headers del Gateway, así que sin esa regla la cadena de seguridad lo rechazaría con 401, que es la causa probable del target `down` (#386; falta confirmarla en el ambiente). Está pensado para alcanzarse por el puerto de management (`management.server.port`), que no sale por el Gateway; verificar en el despliegue que scrape y aplicación usan puertos distintos |
 | Eureka | `EUREKA_INSTANCE_PREFER_IP_ADDRESS=false` para registrarse por hostname |
 | Base | `<segmento>-db` en la red interna; `DB_PASSWORD` por entorno |
 | Secretos | `/run/secrets/app.env` (Vault Agent, `--vault` solo en modo `mesh`) |
