@@ -310,4 +310,35 @@ class CohortSummaryQueryImplTest {
 
         verify(cohortRosterRepository, never()).existsByCourseIdAndStudentId(any(), any());
     }
+
+    @Test
+    @DisplayName("hasCohortSummary asks the database for one row of the course")
+    void hasCohortSummary_allStudents_asksForOneRow() {
+        // GIVEN
+        when(studentActivitySummaryRepository.existsByCourseId(COURSE_ID)).thenReturn(true);
+
+        // WHEN / THEN
+        assertTrue(cohortSummaryQuery.hasCohortSummary(" " + COURSE_ID + " ", false));
+        verify(studentActivitySummaryRepository, never()).findByCourseId(any());
+    }
+
+    @Test
+    @DisplayName("hasCohortSummary counts only yellow and red students when asked for those at risk")
+    void hasCohortSummary_onlyAtRisk_asksForYellowAndRed() {
+        // GIVEN
+        when(studentActivitySummaryRepository.existsByCourseIdAndRiskLevelIn(COURSE_ID,
+                List.of(RiskLevel.RED, RiskLevel.YELLOW))).thenReturn(false);
+
+        // WHEN / THEN
+        assertFalse(cohortSummaryQuery.hasCohortSummary(COURSE_ID, true));
+        verify(studentActivitySummaryRepository, never()).existsByCourseId(any());
+    }
+
+    @Test
+    @DisplayName("hasCohortSummary rejects a blank course")
+    void hasCohortSummary_blankCourse_throws() {
+        // GIVEN / WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> cohortSummaryQuery.hasCohortSummary(" ", false));
+        assertThrows(IllegalArgumentException.class, () -> cohortSummaryQuery.hasCohortSummary(null, true));
+    }
 }

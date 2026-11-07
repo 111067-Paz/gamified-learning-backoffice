@@ -25,6 +25,9 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class CohortSummaryQueryImpl implements CohortSummaryQuery {
 
+    /** Why a call without course is refused. */
+    private static final String COURSE_REQUIRED = "Course ID must not be null or blank";
+
     /** Repository for accessing cohort roster records. */
     private final CohortRosterRepository cohortRosterRepository;
 
@@ -40,11 +43,25 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
     @Override
     public List<StudentActivitySummaryDto> getCohortSummary(String courseId) {
         if (courseId == null || courseId.isBlank()) {
-            throw new IllegalArgumentException("Course ID must not be null or blank");
+            throw new IllegalArgumentException(COURSE_REQUIRED);
         }
         return studentActivitySummaryRepository.findByCourseId(courseId.trim()).stream()
                 .map(entity -> modelMapper.map(entity, StudentActivitySummaryDto.class))
                 .toList();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean hasCohortSummary(String courseId, boolean onlyAtRisk) {
+        if (courseId == null || courseId.isBlank()) {
+            throw new IllegalArgumentException(COURSE_REQUIRED);
+        }
+        return onlyAtRisk
+                ? studentActivitySummaryRepository.existsByCourseIdAndRiskLevelIn(courseId.trim(),
+                        List.of(RiskLevel.RED, RiskLevel.YELLOW))
+                : studentActivitySummaryRepository.existsByCourseId(courseId.trim());
     }
 
     /**
@@ -79,7 +96,7 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
     @Override
     public List<StudentActivitySummaryDto> getCohortSummaryByRiskLevel(String courseId, RiskLevel riskLevel) {
         if (courseId == null || courseId.isBlank()) {
-            throw new IllegalArgumentException("Course ID must not be null or blank");
+            throw new IllegalArgumentException(COURSE_REQUIRED);
         }
         if (riskLevel == null) {
             throw new IllegalArgumentException("Risk level must not be null");
@@ -95,7 +112,7 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
     @Override
     public List<CohortRosterDto> getCohortRoster(String courseId) {
         if (courseId == null || courseId.isBlank()) {
-            throw new IllegalArgumentException("Course ID must not be null or blank");
+            throw new IllegalArgumentException(COURSE_REQUIRED);
         }
         return cohortRosterRepository.findByCourseId(courseId.trim()).stream()
                 .map(entity -> modelMapper.map(entity, CohortRosterDto.class))
