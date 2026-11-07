@@ -58,7 +58,7 @@ Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
 | Exportaciones | `/reports/exports` | 3 | `ADMIN_OR_PROFESSOR` |
 | Panel, KPIs y resumen global | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform`, `/reports/platform/overview`, `/reports/platform/teacher` | 5 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Exportación de KPIs | `/reports/courses/{courseId}/kpis/export`, `/reports/platform/kpis/export` | 2 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
-| Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 16 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 17 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Ping | `/ping` | 1 | Público |
 
 ## Parámetros
@@ -487,6 +487,7 @@ datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos
 | DELETE | `/reports/alerts/{id}` | `ADMIN` | UUID `id`; no body | Sin cuerpo; `ProblemDetail` en errores | 204 / 400 / 401 / 403 / 404 |
 | POST | `/reports/alerts/manual` | `ADMIN_OR_PROFESSOR` | `ManualAlertRequestDto` + `Idempotency-Key` | `ManualAlertResponseDto` | 201 (200 si replay) |
 | GET | `/reports/alerts/manual` | `ADMIN_OR_PROFESSOR` | `courseId` | `List<ManualAlertResponseDto>` | 200 |
+| DELETE | `/reports/alerts/manual/{id}` | `ADMIN` | UUID `id`; no body | Sin cuerpo; `ProblemDetail` en errores | 204 / 400 / 401 / 403 / 404 |
 | POST | `/reports/alert-thresholds` | `ADMIN` | `AlertThresholdRequestDto` | `AlertThresholdResponseDto` | 201 |
 | GET | `/reports/alert-thresholds` | `ADMIN` | `courseId` | `List<AlertThresholdResponseDto>` | 200 |
 | GET | `/reports/alert-thresholds/{id}` | `ADMIN` | — | `AlertThresholdResponseDto` | 200 / 404 |
@@ -549,6 +550,17 @@ Dynamic updates protect the deletion marker from a stale evaluator write. Deploy
 and migration before the frontend action. The index rebuild takes a lock according to history
 size; rolling back to code without the entity restriction makes stored removed rows visible again.
 The command is isolated in `AlertDeletionController` / `AlertDeletionService`.
+
+**Manual alert deletion (V175):** `DELETE /api/backoffice/reports/alerts/manual/{id}` (also under
+`/api/reports/alerts/manual/{id}`, `ADMIN`, `backoffice.alert-management.write`) sets
+`reporting.manual_alert.deleted_at` in one statement scoped to the caller's organization. The row stays:
+the notices already sent are not retracted, and a retry with the same `Idempotency-Key` still replays the
+stored alert (200, `replayed: true`) instead of sending the notices again. That is why the marker is
+filtered per query and not with an entity restriction: `GET /manual`, `/manual/page` and the
+`manual_alerts` counter of `/summary` skip removed alerts, while the idempotency lookup still finds them.
+Missing, foreign or already removed alerts return 404 with `BACKOFFICE_ALERT_NOT_FOUND` and
+`manual_alert_id`; invalid UUIDs return 400; a `PROFESSOR` (even the author) gets 403. Deploy this
+backend and V175 before the frontend action.
 
 **`AlertThresholdRequestDto`**: `indicator`, `course_id` (null = global), `min_value`, `max_value`,
 `enabled`, `duration_minutes`.

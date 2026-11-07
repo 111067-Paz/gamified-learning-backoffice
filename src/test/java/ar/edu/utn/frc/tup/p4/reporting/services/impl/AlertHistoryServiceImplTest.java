@@ -66,6 +66,15 @@ class AlertHistoryServiceImplTest {
     @Mock
     private Predicate organizationPredicate;
 
+    @Mock
+    private Path<Object> deletedAtPath;
+
+    @Mock
+    private Predicate listedPredicate;
+
+    @Mock
+    private Predicate scopePredicate;
+
     private AlertHistoryServiceImpl service;
 
     @BeforeEach
@@ -76,22 +85,25 @@ class AlertHistoryServiceImplTest {
     }
 
     @Test
-    @DisplayName("manual without a course filters by the organization of the scope and nothing else")
+    @DisplayName("manual without a course lists the alerts of the organization of the scope that were not removed")
     @SuppressWarnings("unchecked")
     void manual_withoutCourse_filtersByTheOrganizationOfTheScope() {
         // GIVEN
         final Page<ManualAlert> empty = new PageImpl<>(List.of());
         when(manualAlertRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(empty);
         when(root.get("organizationId")).thenReturn(organizationPath);
+        when(root.get("deletedAt")).thenReturn(deletedAtPath);
         when(builder.equal(organizationPath, ORGANIZATION)).thenReturn(organizationPredicate);
+        when(builder.isNull(deletedAtPath)).thenReturn(listedPredicate);
+        when(builder.and(organizationPredicate, listedPredicate)).thenReturn(scopePredicate);
 
         // WHEN
         service.manual(new AlertPageQueryDto());
 
-        // THEN the specification handed to the repository is the organization predicate
+        // THEN the specification handed to the repository is the organization and not-removed predicate
         final ArgumentCaptor<Specification<ManualAlert>> captured = ArgumentCaptor.forClass(Specification.class);
         verify(manualAlertRepository).findAll(captured.capture(), any(Pageable.class));
-        assertEquals(organizationPredicate, captured.getValue().toPredicate(root, null, builder));
+        assertEquals(scopePredicate, captured.getValue().toPredicate(root, null, builder));
     }
 
     @Test
@@ -170,13 +182,13 @@ class AlertHistoryServiceImplTest {
     @DisplayName("summary counts the manual alerts of the organization of the scope only")
     void summary_countsOnlyTheManualAlertsOfTheOrganization() {
         // GIVEN
-        when(manualAlertRepository.countByOrganizationId(ORGANIZATION)).thenReturn(4L);
+        when(manualAlertRepository.countByOrganizationIdAndDeletedAtIsNull(ORGANIZATION)).thenReturn(4L);
 
         // WHEN
         final AlertSummaryDto summary = service.summary();
 
         // THEN
         assertEquals(4L, summary.getManualAlerts());
-        verify(manualAlertRepository).countByOrganizationId(ORGANIZATION);
+        verify(manualAlertRepository).countByOrganizationIdAndDeletedAtIsNull(ORGANIZATION);
     }
 }

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeRequestDto;
@@ -19,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -110,9 +113,28 @@ public class ManualAlertServiceImpl implements ManualAlertService {
         final String course = courseId == null || courseId.isBlank() ? null : courseId.trim();
         final UUID organizationId = reportScopeResolver.resolve(course).getOrganizationId();
         final List<ManualAlert> alerts = course == null
-                ? manualAlertRepository.findAllByOrganizationIdOrderByCreatedAtDesc(organizationId)
-                : manualAlertRepository.findByOrganizationIdAndCourseIdOrderByCreatedAtDesc(organizationId, course);
+                ? manualAlertRepository.findAllByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(organizationId)
+                : manualAlertRepository.findByOrganizationIdAndCourseIdAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        organizationId, course);
         return alerts.stream().map(alert -> toResponse(alert, false)).toList();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public void delete(final UUID alertId) {
+        if (alertId == null) {
+            throw new IllegalArgumentException("Manual alert ID must not be null");
+        }
+        // Organization-wide scope: only an ADMIN of the organization removes.
+        final UUID organizationId = reportScopeResolver.resolve(null).getOrganizationId();
+        if (manualAlertRepository.markDeleted(alertId, organizationId, OffsetDateTime.now(ZoneOffset.UTC)) == 0) {
+            throw new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND,
+                    Map.of("manual_alert_id", String.valueOf(alertId)),
+                    "Manual alert not found with ID: " + alertId);
+        }
     }
 
     private String requireIdempotencyKey(final String idempotencyKey) {

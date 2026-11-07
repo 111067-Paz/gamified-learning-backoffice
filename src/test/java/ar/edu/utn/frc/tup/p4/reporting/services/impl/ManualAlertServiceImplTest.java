@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
@@ -27,6 +29,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -522,7 +525,7 @@ class ManualAlertServiceImplTest {
     void list_withCourse_listsTheCourse() {
         // GIVEN
         final ManualAlert stored = storedBy(request(ManualAlertRecipients.ALL_COURSE, null));
-        when(manualAlertRepository.findByOrganizationIdAndCourseIdOrderByCreatedAtDesc(ORGANIZATION, COURSE)).thenReturn(List.of(stored));
+        when(manualAlertRepository.findByOrganizationIdAndCourseIdAndDeletedAtIsNullOrderByCreatedAtDesc(ORGANIZATION, COURSE)).thenReturn(List.of(stored));
 
         // WHEN
         final List<ManualAlertResponseDto> alerts = service.list(" " + COURSE + " ");
@@ -531,14 +534,14 @@ class ManualAlertServiceImplTest {
         assertEquals(1, alerts.size());
         assertFalse(alerts.get(0).isReplayed());
         verify(reportScopeResolver).resolve(COURSE);
-        verify(manualAlertRepository, never()).findAllByOrganizationIdOrderByCreatedAtDesc(ORGANIZATION);
+        verify(manualAlertRepository, never()).findAllByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(ORGANIZATION);
     }
 
     @Test
     @DisplayName("list without a course resolves the platform scope (ADMIN) and lists every course")
     void list_blankCourse_listsThePlatform() {
         // GIVEN
-        when(manualAlertRepository.findAllByOrganizationIdOrderByCreatedAtDesc(ORGANIZATION)).thenReturn(List.of());
+        when(manualAlertRepository.findAllByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(ORGANIZATION)).thenReturn(List.of());
 
         // WHEN
         final List<ManualAlertResponseDto> blank = service.list("  ");
@@ -569,14 +572,14 @@ class ManualAlertServiceImplTest {
     @DisplayName("list without a course never reads the alerts of another organization")
     void list_blankCourse_readsOnlyTheOrganizationOfTheScope() {
         // GIVEN
-        when(manualAlertRepository.findAllByOrganizationIdOrderByCreatedAtDesc(ORGANIZATION)).thenReturn(List.of());
+        when(manualAlertRepository.findAllByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(ORGANIZATION)).thenReturn(List.of());
 
         // WHEN
         service.list(null);
 
         // THEN
-        verify(manualAlertRepository).findAllByOrganizationIdOrderByCreatedAtDesc(ORGANIZATION);
-        verify(manualAlertRepository, never()).findByOrganizationIdAndCourseIdOrderByCreatedAtDesc(any(), any());
+        verify(manualAlertRepository).findAllByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(ORGANIZATION);
+        verify(manualAlertRepository, never()).findByOrganizationIdAndCourseIdAndDeletedAtIsNullOrderByCreatedAtDesc(any(), any());
     }
 
     private void givenANewAlertForOneStudent(final String author) {
@@ -643,5 +646,58 @@ class ManualAlertServiceImplTest {
         // THEN
         assertEquals(KEY_REUSED, exception.getReason());
         verifyNoInteractions(manualNoticeService);
+    }
+
+    @Test
+    @DisplayName("delete without an id rejects the input and writes nothing")
+    void delete_nullId_rejectsInputAndWritesNothing() {
+        // GIVEN / WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> service.delete(null));
+        verify(manualAlertRepository, never()).markDeleted(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("delete marks the alert of the organization as removed, never deletes the row and sends nothing")
+    void delete_existingAlert_marksItRemovedWithoutPhysicalDeletion() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        when(manualAlertRepository.markDeleted(eq(id), eq(ORGANIZATION), any(OffsetDateTime.class))).thenReturn(1);
+
+        // WHEN
+        service.delete(id);
+
+        // THEN: the organization-wide scope is asked, the row stays and no notice is retracted or sent
+        verify(reportScopeResolver).resolve(null);
+        verify(manualAlertRepository).markDeleted(eq(id), eq(ORGANIZATION), any(OffsetDateTime.class));
+        verify(manualAlertRepository, never()).deleteById(any());
+        verifyNoInteractions(manualNoticeService);
+    }
+
+    @Test
+    @DisplayName("delete of a missing, foreign or already removed alert is a 404 with the manual alert id")
+    void delete_missingAlert_reportsNotFound() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        when(manualAlertRepository.markDeleted(eq(id), eq(ORGANIZATION), any(OffsetDateTime.class))).thenReturn(0);
+
+        // WHEN
+        final ResourceNotFoundException error =
+                assertThrows(ResourceNotFoundException.class, () -> service.delete(id));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND, error.getErrorCode());
+        assertEquals(String.valueOf(id), error.getParams().get("manual_alert_id"));
+    }
+
+    @Test
+    @DisplayName("delete without the organization-wide scope is denied before any write")
+    void delete_deniedScope_neverWrites() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        when(reportScopeResolver.resolve(null)).thenThrow(new AccessDeniedException("Administrator scope required"));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.delete(id));
+        verify(manualAlertRepository, never()).markDeleted(any(), any(), any());
     }
 }

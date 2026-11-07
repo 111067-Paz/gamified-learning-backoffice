@@ -62,7 +62,10 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
     public AlertPageDto<ManualAlertResponseDto> manual(final AlertPageQueryDto query) {
         final UUID organizationId = scope.resolve(null).getOrganizationId();
         final Specification<ManualAlert> filter = (root, criteria, builder) -> {
-            final Predicate ownedByOrganization = builder.equal(root.get(ORGANIZATION_ID), organizationId);
+            // A removed alert leaves the history; its record and its notices stay.
+            final Predicate ownedByOrganization = builder.and(
+                    builder.equal(root.get(ORGANIZATION_ID), organizationId),
+                    builder.isNull(root.get("deletedAt")));
             return query.getCourseId() == null
                     ? ownedByOrganization
                     : builder.and(ownedByOrganization, builder.equal(root.get(COURSE_ID), query.getCourseId()));
@@ -79,7 +82,7 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
     public AlertSummaryDto summary() {
         final UUID organizationId = scope.resolve(null).getOrganizationId();
         final Specification<Alert> active = (root, query, builder) -> builder.equal(root.get("status"), AlertStatus.ACTIVE);
-        return new AlertSummaryDto(alertRepository.count(active), manualAlerts.countByOrganizationId(organizationId));
+        return new AlertSummaryDto(alertRepository.count(active), manualAlerts.countByOrganizationIdAndDeletedAtIsNull(organizationId));
     }
 
     /**

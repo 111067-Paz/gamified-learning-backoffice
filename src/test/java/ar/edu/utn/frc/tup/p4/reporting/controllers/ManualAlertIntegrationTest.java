@@ -59,6 +59,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -609,6 +610,116 @@ class ManualAlertIntegrationTest {
 
         // THEN only the alert of that organization is visible
         assertEquals(List.of("key-rls-org-a"), visible);
+    }
+
+    @Test
+    @DisplayName("ADMIN deletes a manual alert: 204, the record and its notices stay, and it leaves every list")
+    void deleteManualAlert_admin_keepsRecordAndNoticesAndHidesItFromLists() throws Exception {
+        // GIVEN
+        final String body = body(COURSE, "ALL_COURSE", List.of());
+        final MvcResult created = mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID)
+                        .header("Idempotency-Key", "key-delete").content(body))
+                .andExpect(status().isCreated())
+                .andReturn();
+        final String alertId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+
+        // WHEN
+        mockMvc.perform(asUser(delete(URL + "/" + alertId), "ADMIN", ADMIN_ID))
+                .andExpect(status().isNoContent());
+
+        // THEN the row is only marked, the notices already sent are not retracted
+        assertNotNull(jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM reporting.manual_alert WHERE id = ?::uuid", Object.class, alertId));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.notice_dispatch", Integer.class));
+        assertEquals(2, countNoticeEvents());
+
+        // AND the alert leaves the list, the paged history and the summary counter
+        mockMvc.perform(asUser(get(URL), "ADMIN", ADMIN_ID).param("courseId", COURSE))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(asUser(get(URL + "/page"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
+        mockMvc.perform(asUser(get("/api/backoffice/reports/alerts/summary"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.manual_alerts").value(0));
+
+        // AND deleting it again is a 404
+        mockMvc.perform(asUser(delete("/api/reports/alerts/manual/" + alertId), "ADMIN", ADMIN_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_ALERT_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("A retry with the key of a deleted alert replays it and never sends the notices again")
+    void createManualAlert_keyOfDeletedAlert_replaysWithoutNewNotices() throws Exception {
+        // GIVEN
+        final String body = body(COURSE, "ALL_COURSE", List.of());
+        final MvcResult created = mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID)
+                        .header("Idempotency-Key", "key-deleted-replay").content(body))
+                .andExpect(status().isCreated())
+                .andReturn();
+        final String alertId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        mockMvc.perform(asUser(delete(URL + "/" + alertId), "ADMIN", ADMIN_ID))
+                .andExpect(status().isNoContent());
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID)
+                .header("Idempotency-Key", "key-deleted-replay").content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(alertId))
+                .andExpect(jsonPath("$.replayed").value(true));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.notice_dispatch", Integer.class));
+        assertEquals(2, countNoticeEvents());
+    }
+
+    @Test
+    @DisplayName("ADMIN of another organization: 404 and the alert stays listed")
+    void deleteManualAlert_otherOrganization_returns404AndKeepsIt() throws Exception {
+        // GIVEN
+        insertAlertOf(TestOrganizations.OTHER_ORGANIZATION_ID, OTHER_COURSE, "key-foreign-delete");
+        final UUID foreign = jdbcTemplate.queryForObject(
+                "SELECT id FROM reporting.manual_alert WHERE idempotency_key = 'key-foreign-delete'", UUID.class);
+
+        // WHEN / THEN
+        mockMvc.perform(asUser(delete(URL + "/" + foreign), "ADMIN", ADMIN_ID))
+                .andExpect(status().isNotFound());
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.manual_alert WHERE deleted_at IS NOT NULL", Integer.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PROFESSOR", "GESTOR", "STUDENT"})
+    @DisplayName("Only an ADMIN deletes: any other role gets 403 and the alert stays listed")
+    void deleteManualAlert_nonAdmin_returns403(final String role) throws Exception {
+        // GIVEN
+        insertAlertOf(TestOrganizations.ORGANIZATION_ID, COURSE, "key-forbidden-delete");
+        final UUID alert = jdbcTemplate.queryForObject(
+                "SELECT id FROM reporting.manual_alert WHERE idempotency_key = 'key-forbidden-delete'", UUID.class);
+
+        // WHEN / THEN
+        mockMvc.perform(asUser(delete(URL + "/" + alert), role, PROFESSOR_ID))
+                .andExpect(status().isForbidden());
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.manual_alert WHERE deleted_at IS NOT NULL", Integer.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {URL, "/api/reports/alerts/manual"})
+    @DisplayName("A malformed id is a 400 on both prefixes")
+    void deleteManualAlert_invalidUuid_returns400(final String prefix) throws Exception {
+        // GIVEN / WHEN / THEN
+        mockMvc.perform(asUser(delete(prefix + "/not-a-uuid"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    @DisplayName("Without identity the delete is a 401")
+    void deleteManualAlert_withoutIdentity_returns401() throws Exception {
+        // GIVEN / WHEN / THEN
+        mockMvc.perform(delete(URL + "/" + UUID.randomUUID())).andExpect(status().isUnauthorized());
     }
 
     private void insertAlertOf(final UUID organizationId, final String courseId, final String key) {

@@ -19,15 +19,19 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Manual alerts (#11865, HU23): a teacher or ADMIN writes a message for the
@@ -126,5 +130,30 @@ public class ManualAlertController {
     public List<ManualAlertResponseDto> getManualAlerts(
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return manualAlertService.list(courseId);
+    }
+
+    /**
+     * Takes a manual alert out of the lists, keeping its record and its notices.
+     *
+     * @param id manual alert identifier
+     */
+    @Operation(summary = "Logically delete manual alert",
+            description = "Takes the alert out of the lists and counters. The record, the notices "
+                    + "already sent and the idempotency key stay. ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "204", description = "Manual alert logically deleted"),
+            @ApiResponse(responseCode = STATUS_BAD_REQUEST, description = "Invalid manual alert UUID",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = "404", description = "Manual alert missing or already removed",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = "Caller lacks the ADMIN role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    public void deleteManualAlert(@PathVariable final UUID id) {
+        manualAlertService.delete(id);
     }
 }
