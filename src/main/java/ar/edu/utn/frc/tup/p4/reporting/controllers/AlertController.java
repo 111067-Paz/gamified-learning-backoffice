@@ -70,10 +70,16 @@ public class AlertController {
      * @param status optional status filter (ACTIVE, RESOLVED)
      * @param courseId optional course filter
      * @return list of alerts
+     * @deprecated unpaginated; use {@link #getAlertsPage(AlertQueryDto)} (GET /paged), which keeps the
+     *             same permission and the same ADMIN or PROFESSOR access
      */
-    @Operation(summary = "List alerts",
-            description = "Retrieves alerts for the active organization. ADMIN may list all its alerts; "
-                    + "PROFESSOR must request alerts for a course they teach.")
+    @Operation(summary = "List alerts", deprecated = true,
+            description = "Deprecated, unpaginated. GET /reports/alerts/paged is the replacement: same "
+                    + "permission (backoffice.alerts.read) and same ADMIN or PROFESSOR access, so it is "
+                    + "the one for teachers. GET /reports/alerts/page is the administrative history and "
+                    + "needs backoffice.alert-history.read (ADMIN). Retrieves alerts for the active "
+                    + "organization. ADMIN may list all its alerts; PROFESSOR must request alerts for a "
+                    + "course they teach.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "List of internal alerts",
                     content = @Content(array = @ArraySchema(

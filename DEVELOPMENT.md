@@ -430,7 +430,7 @@ El sistema de alertas internas permite a los administradores supervisar métrica
 - Se ejecuta mediante `@Scheduled` gobernado por la propiedad `app.reports.alert-evaluator-cron` (`ALERT_EVALUATOR_CRON`, por defecto `0 */15 * * * *`, cada 15 minutos).
 - Evalúa los read models (`student_activity_summary`, `cohort_roster`, etc.) en transacciones independientes (`PROPAGATION_REQUIRES_NEW`), actualizando alertas existentes o creando nuevas si se exceden los límites, y resolviendo automáticamente alertas activas cuando los valores regresan al rango tolerable.
 
-### 🌐 Endpoints REST (Exclusivos ADMIN)
+### 🌐 Endpoints REST (ADMIN, salvo donde se indica)
 | Método | Endpoint | Descripción |
 |---|---|---|
 | `POST` | `/api/reports/alert-thresholds` | Crea un nuevo umbral configurable |
@@ -438,7 +438,9 @@ El sistema de alertas internas permite a los administradores supervisar métrica
 | `GET` | `/api/reports/alert-thresholds/{id}` | Obtiene detalle de un umbral específico |
 | `PUT` | `/api/reports/alert-thresholds/{id}` | Modifica límites o estado (habilitado/deshabilitado) de un umbral |
 | `DELETE` | `/api/reports/alert-thresholds/{id}` | Baja lógica: asigna `deleted_at` y resuelve alertas activas asociadas |
-| `GET` | `/api/reports/alerts` | Consulta historial de alertas (filtros `status`, `courseId`) |
+| `GET` | `/api/reports/alerts` | Consulta historial de alertas (filtros `status`, `courseId`). Rol `ADMIN` o `PROFESSOR`. **Deprecado**: sin paginar; usar `/api/reports/alerts/paged` |
+| `GET` | `/api/reports/alerts/paged` | Reemplazo del anterior, paginado (`page`, `size` 1–100, filtros `status`, `courseId`). Rol `ADMIN` o `PROFESSOR`, mismo permiso `backoffice.alerts.read` |
+| `GET` | `/api/reports/alerts/manual` | Lista las alertas manuales (filtro `courseId`). Rol `ADMIN` o `PROFESSOR`. Sin paginar a propósito: su historial administrativo está paginado en `/api/reports/alerts/manual/page` y ningún consumidor conocido necesita una versión paginada para docentes (ver `docs/backend/docs/05-endpoints.md`, «Listas sin paginar») |
 | `POST` | `/api/reports/alerts/{id}/resolve` | Resuelve manualmente una alerta activa |
 | `POST` | `/api/reports/alerts/evaluate` | Dispara evaluación síncrona manual de todos los umbrales |
 
