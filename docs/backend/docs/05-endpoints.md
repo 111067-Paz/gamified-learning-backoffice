@@ -247,12 +247,19 @@ Base: `/api/backoffice/llm`, todo `ADMIN`.
 | Método | Path | Request | Response | Éxito |
 |---|---|---|---|---|
 | GET | `/llm/golden-set/profile` | — | objeto de T07 | 200 / 204 |
-| GET | `/llm/golden-set/runs` | — | `List<objeto>` de T07 | 200 |
+| GET | `/llm/golden-set/runs` | `page`, `size` (1–100, default 10) | `PageDto<objeto>` (`content`, `page`, `size`, `total_elements`, `total_pages`) | 200 / 400 |
 | POST | `/llm/golden-set/runs` | `Idempotency-Key` opcional | objeto de T07 | 202 |
 | GET | `/llm/golden-set/runs/{runId}` | `runId` UUID | objeto de T07 | 200 / 404 |
 
 Los cuerpos se retransmiten tal como los devuelve T07: sus claves **no** se normalizan a
 `snake_case` porque no hay DTO local.
+
+`GET /llm/golden-set/runs` responde siempre el sobre paginado (como las listas de `/llm/providers`,
+`/llm/provider-credentials` y `/llm/models`, #360): el Backoffice traduce `page`/`size` a `limit`/`offset` y le pide a T07 solo esa
+página (`GET /admin/institutional-calibration/runs?limit=&offset=`, respuesta `{items, total, limit, offset}`),
+en el orden de T07, sin reordenar. Si T07 ignora los parámetros y responde la lista completa (arreglo plano o
+`items` sin `total`), el Backoffice corta la página localmente. Un `page` o `size` fuera de rango responde 400
+`application/problem+json`. Es un cambio de contrato respecto del arreglo plano anterior (#383).
 
 ## Contratos, frescura e ingesta
 

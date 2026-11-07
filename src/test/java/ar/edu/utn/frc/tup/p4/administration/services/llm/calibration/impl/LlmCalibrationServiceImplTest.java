@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.calibration.LlmCalibrationException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient.RunsPage;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -16,11 +19,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -81,18 +86,78 @@ class LlmCalibrationServiceImplTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
     }
 
+    /** The runs "r-from"... up to "r-(to-1)", as T07 would send one page. */
+    private static List<Map<String, Object>> runs(int from, int to) {
+        return IntStream.range(from, to).<Map<String, Object>>mapToObj(i -> Map.of("run_id", "r-" + i)).toList();
+    }
+
     @Test
-    @DisplayName("The runs of T07 are returned untouched, in the order T07 sent them")
-    void getRuns_clientAnswers_returnsTheSameList() {
+    @DisplayName("Without page or size T07 is asked for the first ten runs and the page keeps its real totals")
+    void getRuns_noPageNorSize_asksT07ForTheFirstTen() {
         // GIVEN
-        List<Map<String, Object>> runs = List.of(Map.of("run_id", "r-2"), Map.of("run_id", "r-1"));
-        when(client.findRuns()).thenReturn(runs);
+        when(client.findRunsPage(10, 0)).thenReturn(new RunsPage(runs(0, 10), 12));
 
         // WHEN
-        List<Map<String, Object>> found = service.getRuns();
+        PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().build());
 
         // THEN
-        assertSame(runs, found);
+        assertEquals(10, found.getContent().size());
+        assertEquals("r-0", found.getContent().get(0).get("run_id"));
+        assertEquals("r-9", found.getContent().get(9).get("run_id"));
+        assertEquals(0, found.getPage());
+        assertEquals(10, found.getSize());
+        assertEquals(12, found.getTotalElements());
+        assertEquals(2, found.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("The requested page and size become the limit and offset asked to T07, keeping its order")
+    void getRuns_pageAndSize_asksT07ForThatSlice() {
+        // GIVEN
+        when(client.findRunsPage(5, 5)).thenReturn(new RunsPage(runs(5, 10), 12));
+
+        // WHEN
+        PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().page(1).size(5).build());
+
+        // THEN
+        assertEquals(List.of("r-5", "r-6", "r-7", "r-8", "r-9"),
+                found.getContent().stream().map(run -> run.get("run_id")).toList());
+        assertEquals(1, found.getPage());
+        assertEquals(5, found.getSize());
+        assertEquals(12, found.getTotalElements());
+        assertEquals(3, found.getTotalPages());
+        verify(client).findRunsPage(5, 5);
+    }
+
+    @Test
+    @DisplayName("A page past the end has no content but keeps the real totals")
+    void getRuns_pagePastTheEnd_returnsEmptyContentWithTotals() {
+        // GIVEN
+        when(client.findRunsPage(10, 50)).thenReturn(new RunsPage(List.of(), 12));
+
+        // WHEN
+        PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().page(5).build());
+
+        // THEN
+        assertTrue(found.getContent().isEmpty());
+        assertEquals(5, found.getPage());
+        assertEquals(12, found.getTotalElements());
+        assertEquals(2, found.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("Without runs in T07 the page is empty with no pages")
+    void getRuns_noRuns_returnsEmptyPage() {
+        // GIVEN
+        when(client.findRunsPage(10, 0)).thenReturn(new RunsPage(List.of(), 0));
+
+        // WHEN
+        PageDto<Map<String, Object>> found = service.getRuns(PageQueryDto.builder().build());
+
+        // THEN
+        assertTrue(found.getContent().isEmpty());
+        assertEquals(0, found.getTotalElements());
+        assertEquals(0, found.getTotalPages());
     }
 
     @Test

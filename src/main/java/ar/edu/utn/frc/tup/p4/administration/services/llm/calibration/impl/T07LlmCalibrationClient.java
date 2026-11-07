@@ -65,6 +65,15 @@ public class T07LlmCalibrationClient implements LlmCalibrationClient {
     /** Property that holds the runs when T07 wraps the list in a page object. */
     private static final String ITEMS_FIELD = "items";
 
+    /** Property that holds the runs across every page when T07 paginates. */
+    private static final String TOTAL_FIELD = "total";
+
+    /** Query parameter of T07 with the runs per page. */
+    private static final String LIMIT_PARAM = "limit";
+
+    /** Query parameter of T07 with the runs to skip. */
+    private static final String OFFSET_PARAM = "offset";
+
     /** RestClient to the T07 endpoints, behind the Gateway. */
     private final RestClient t07RestClient;
 
@@ -117,6 +126,27 @@ public class T07LlmCalibrationClient implements LlmCalibrationClient {
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
                 .body(Object.class), UNREADABLE_RUNS_MESSAGE);
         return toRuns(answer);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public RunsPage findRunsPage(int limit, long offset) {
+        Object answer = execute(() -> t07RestClient.get()
+                .uri(uriBuilder -> uriBuilder.path(RUNS_PATH)
+                        .queryParam(LIMIT_PARAM, limit).queryParam(OFFSET_PARAM, offset).build())
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
+                .body(Object.class), UNREADABLE_RUNS_MESSAGE);
+        List<Map<String, Object>> runs = toRuns(answer);
+        if (answer instanceof Map<?, ?> page && page.get(TOTAL_FIELD) instanceof Number total) {
+            return new RunsPage(runs, total.longValue());
+        }
+        // An older T07 ignores limit and offset and answers every run: cut the page here.
+        int from = (int) Math.min(offset, runs.size());
+        int to = (int) Math.min((long) from + limit, runs.size());
+        return new RunsPage(List.copyOf(runs.subList(from, to)), runs.size());
     }
 
     /**

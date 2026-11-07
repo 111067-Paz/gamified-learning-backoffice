@@ -56,22 +56,43 @@ class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTes
     }
 
     @Test
-    @DisplayName("The ADMIN gets the runs of the T07 items page, unwrapped and with every snake_case field")
+    @DisplayName("The ADMIN gets the runs of the T07 page in the page envelope, with every snake_case field")
     void listRuns_t07AnswersItemsPage_returnsTheRunsUnchanged() throws Exception {
         // GIVEN
-        GATEWAY.stubFor(get(urlEqualTo(T07_RUNS_URL)).willReturn(okJson("{\"items\":[" + T07_RUN + "]}")));
+        GATEWAY.stubFor(get(urlEqualTo(T07_RUNS_URL + "?limit=10&offset=0")).willReturn(okJson(
+                "{\"items\":[" + T07_RUN + "],\"total\":1,\"limit\":10,\"offset\":0}")));
 
         // WHEN / THEN
         mockMvc.perform(listAsAdmin())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value(RUN_ID))
-                .andExpect(jsonPath("$[0].stage").value("PLATFORM"))
-                .andExpect(jsonPath("$[0].state").value("EXPIRED"))
-                .andExpect(jsonPath("$[0].model_deployment_id").value("d-1"))
-                .andExpect(jsonPath("$[0].mae_final").value(4.5))
-                .andExpect(jsonPath("$[0].max_individual_error").value(9))
-                .andExpect(jsonPath("$[0].expiration_reason").value("TIME_LIMIT_EXCEEDED"));
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(RUN_ID))
+                .andExpect(jsonPath("$.content[0].stage").value("PLATFORM"))
+                .andExpect(jsonPath("$.content[0].state").value("EXPIRED"))
+                .andExpect(jsonPath("$.content[0].model_deployment_id").value("d-1"))
+                .andExpect(jsonPath("$.content[0].mae_final").value(4.5))
+                .andExpect(jsonPath("$.content[0].max_individual_error").value(9))
+                .andExpect(jsonPath("$.content[0].expiration_reason").value("TIME_LIMIT_EXCEEDED"))
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1));
+    }
+
+    @Test
+    @DisplayName("T07 is asked for just the requested page through limit and offset, and its total is passed on")
+    void listRuns_pageAndSize_asksT07ForThatPage() throws Exception {
+        // GIVEN T07 answers the second page of two runs out of three
+        GATEWAY.stubFor(get(urlEqualTo(T07_RUNS_URL + "?limit=2&offset=2")).willReturn(okJson(
+                "{\"items\":[" + T07_RUN + "],\"total\":3,\"limit\":2,\"offset\":2}")));
+
+        // WHEN / THEN
+        mockMvc.perform(asAdmin(MockMvcRequestBuilders.get(FACADE_RUNS_PATH).param("page", "1").param("size", "2")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.total_elements").value(3))
+                .andExpect(jsonPath("$.total_pages").value(2));
+        GATEWAY.verify(1, getRequestedFor(urlEqualTo(T07_RUNS_URL + "?limit=2&offset=2")));
     }
 
     @Test
@@ -79,7 +100,8 @@ class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTes
     @DisplayName("The call to T07 carries the service token issued for llm-service with the institutional scope")
     void listRuns_anyCall_requestsAndSendsTheServiceToken() throws Exception {
         // GIVEN
-        GATEWAY.stubFor(get(urlEqualTo(T07_RUNS_URL)).willReturn(okJson("{\"items\":[]}")));
+        GATEWAY.stubFor(get(urlEqualTo(T07_RUNS_URL + "?limit=10&offset=0"))
+                .willReturn(okJson("{\"items\":[],\"total\":0,\"limit\":10,\"offset\":0}")));
 
         // WHEN
         mockMvc.perform(listAsAdmin()).andExpect(status().isOk());
@@ -90,7 +112,7 @@ class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTes
                 .withRequestBody(matchingJsonPath("$.grant_type", equalTo("client_credentials")))
                 .withRequestBody(matchingJsonPath("$.client_id", equalTo("backoffice-service")))
                 .withRequestBody(matchingJsonPath("$.scope", equalTo(INSTITUTIONAL_SCOPE))));
-        GATEWAY.verify(getRequestedFor(urlEqualTo(T07_RUNS_URL))
+        GATEWAY.verify(getRequestedFor(urlEqualTo(T07_RUNS_URL + "?limit=10&offset=0"))
                 .withHeader("Authorization", equalTo("Bearer " + SERVICE_TOKEN)));
     }
 
