@@ -50,7 +50,8 @@ public class SecurityConfig {
                             .requestMatchers("/ping", publicPath + "/**").permitAll()
                             .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                             .requestMatchers("/actuator/info").permitAll()
-                            // The scraper sends no Gateway headers; /actuator/** never leaves by the public port.
+                            // The scraper sends no Gateway headers.
+                            // /actuator/** never leaves by the public port.
                             .requestMatchers("/actuator/prometheus").permitAll()
                             .requestMatchers("/v3/api-docs", "/v3/api-docs/**").permitAll()
                             .requestMatchers("/swagger-ui.html", "/swagger-ui/**").permitAll()
