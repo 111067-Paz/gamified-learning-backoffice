@@ -22,6 +22,16 @@ public interface CohortSummaryQuery {
     List<StudentActivitySummaryDto> getCohortSummary(String courseId);
 
     /**
+     * Whether a course has any student summary, or any at risk (yellow or
+     * red) when only those count. It asks the database for one row.
+     *
+     * @param courseId course identifier
+     * @param onlyAtRisk true to count only yellow and red students
+     * @return true when there is at least one
+     */
+    boolean hasCohortSummary(String courseId, boolean onlyAtRisk);
+
+    /**
      * Summaries of every course of one organization, one per enrollment,
      * by course and student. The caller applies the organization scope first.
      * @param organizationId organization whose courses are read

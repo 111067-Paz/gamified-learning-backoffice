@@ -20,12 +20,15 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("PARAMETERS_AUDIT export rows are scoped to the organization of the job")
@@ -81,5 +84,40 @@ class ParameterAuditRowsOrganizationScopeTest {
         return OrganizationParameterHistory.builder().id(UUID.randomUUID()).organizationId(ORG_B).paramKey(key)
                 .value(value).version(2).reason("own").updatedBy("SYSTEM_ALIGN")
                 .updatedAt(LocalDateTime.of(2026, 2, 1, 0, 0)).build();
+    }
+
+    @Test
+    @DisplayName("hasRows asks one existence query for the history of the organization")
+    void hasRows_withChanges_asksExists() {
+        when(organizationHistory.exists(any(Specification.class))).thenReturn(true);
+
+        assertTrue(rows.hasRows(AuditHistoryFilter.NONE, ORG_B));
+        assertTrue(rows.hasRows(null, ORG_B));
+        verify(organizationHistory, never()).findAll(any(Specification.class), any(Sort.class));
+    }
+
+    @Test
+    @DisplayName("hasRows is false when the history has nothing for the filter")
+    void hasRows_nothingMatches_isFalse() {
+        when(organizationHistory.exists(any(Specification.class))).thenReturn(false);
+
+        assertFalse(rows.hasRows(AuditHistoryFilter.NONE, ORG_B));
+    }
+
+    @Test
+    @DisplayName("hasRows reads nothing for a filter that asks only for creations")
+    void hasRows_creationsOnly_readsNothing() {
+        AuditHistoryFilter creations = AuditHistoryFilter.of(null, null,
+                List.of("PARAMETER_DEFINITION_CREATED"), null, null);
+
+        assertFalse(rows.hasRows(creations, ORG_B));
+        verify(organizationHistory, never()).exists(any(Specification.class));
+    }
+
+    @Test
+    @DisplayName("hasRows rejects a job without organization")
+    void hasRows_withoutOrganization_isRejected() {
+        assertThrows(NullPointerException.class, () -> rows.hasRows(AuditHistoryFilter.NONE, null));
+        verifyNoInteractions(organizationHistory);
     }
 }

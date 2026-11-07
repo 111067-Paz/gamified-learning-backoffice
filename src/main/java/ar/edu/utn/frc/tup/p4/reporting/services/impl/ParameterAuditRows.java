@@ -93,6 +93,21 @@ public class ParameterAuditRows {
         return rows;
     }
 
+    /**
+     * Whether {@link #build} would give any row, asked with one existence
+     * query instead of reading the history.
+     * @param filter filters of the export; null or none counts the whole history
+     * @param organizationId organization of the job
+     * @return true when at least one change matches
+     */
+    public boolean hasRows(final AuditHistoryFilter filter, final UUID organizationId) {
+        Objects.requireNonNull(organizationId, "A parameter audit export needs the organization of the job");
+        final AuditHistoryFilter effective = filter == null ? AuditHistoryFilter.NONE : filter;
+        return effective.canMatch() && effective.asksForChanges()
+                && organizationHistoryRepository.exists(
+                        AuditHistorySpecifications.ofOrganization(effective, organizationId));
+    }
+
     private static GlobalParameterHistory asHistory(final OrganizationParameterHistory row) {
         return GlobalParameterHistory.builder()
                 .id(row.getId())

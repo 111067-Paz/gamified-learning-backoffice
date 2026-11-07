@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
+import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -31,6 +32,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
@@ -50,6 +52,12 @@ class ExportDataPrecheckTest {
 
     @Mock
     private MinimumSampleProvider minimumSampleProvider;
+
+    @Mock
+    private CohortSummaryQuery cohortSummaryQuery;
+
+    @Mock
+    private ParameterAuditRows parameterAuditRows;
 
     private ExportDataPrecheck precheck;
 
@@ -73,28 +81,28 @@ class ExportDataPrecheckTest {
             protected void doRollback(DefaultTransactionStatus status) {
             }
         };
-        precheck = new ExportDataPrecheck(datasetFormatter, tenantContext, transactionManager, minimumSampleProvider);
+        precheck = new ExportDataPrecheck(datasetFormatter, tenantContext, transactionManager, minimumSampleProvider,
+                cohortSummaryQuery, parameterAuditRows);
     }
 
     @Test
     @DisplayName("requireData lets a report with rows go on")
     void requireData_courseReportWithRows_doesNotThrow() {
         // GIVEN
-        when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), any(), any(), eq(ORGANIZATION_ID)))
-                .thenReturn(List.of(List.of("Ana", "Riesgo bajo")));
+        when(cohortSummaryQuery.hasCohortSummary(COURSE_ID, false)).thenReturn(true);
 
         // WHEN / THEN
         assertDoesNotThrow(() -> precheck.requireData(ExportType.COHORT_SUMMARY, COURSE_ID, ORGANIZATION_ID, null,
                 null));
         verify(tenantContext).apply(ReportScope.forCourse(COURSE_ID, ORGANIZATION_ID));
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
     }
 
     @Test
     @DisplayName("requireData refuses a report with no rows with BACKOFFICE_EXPORT_NO_DATA (422)")
     void requireData_courseReportWithoutRows_throwsNoData() {
         // GIVEN
-        when(datasetFormatter.getRows(eq(ExportType.STUDENTS_AT_RISK), eq(COURSE_ID), any(), any(),
-                eq(ORGANIZATION_ID))).thenReturn(List.of());
+        when(cohortSummaryQuery.hasCohortSummary(COURSE_ID, true)).thenReturn(false);
 
         // WHEN
         BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
@@ -109,8 +117,7 @@ class ExportDataPrecheckTest {
     @DisplayName("requireData reads a platform report under the organization scope")
     void requireData_reportWithoutCourse_readsUnderTheOrganizationScope() {
         // GIVEN
-        when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), isNull(), any(), any(), eq(ORGANIZATION_ID)))
-                .thenReturn(List.of(List.of("PAR-01")));
+        when(parameterAuditRows.hasRows(any(), eq(ORGANIZATION_ID))).thenReturn(true);
 
         // WHEN
         precheck.requireData(ExportType.PARAMETERS_AUDIT, null, ORGANIZATION_ID, null, null);
@@ -149,5 +156,41 @@ class ExportDataPrecheckTest {
         // WHEN / THEN
         assertDoesNotThrow(() -> precheck.requireData(ExportType.DYNAMIC_METRICS, COURSE_ID, ORGANIZATION_ID, null,
                 definition));
+    }
+
+    @Test
+    @DisplayName("requireData refuses a cohort report without course, with no query")
+    void requireData_cohortReportWithoutCourse_throwsNoData() {
+        // GIVEN / WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> precheck.requireData(ExportType.COHORT_SUMMARY, null, ORGANIZATION_ID, null, null));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, thrown.getErrorCode());
+        verifyNoInteractions(cohortSummaryQuery);
+    }
+
+    @Test
+    @DisplayName("requireData refuses an audit with no change, asking the history for one")
+    void requireData_auditWithoutChanges_throwsNoData() {
+        // GIVEN
+        when(parameterAuditRows.hasRows(any(), eq(ORGANIZATION_ID))).thenReturn(false);
+
+        // WHEN / THEN
+        assertThrows(BusinessRuleViolationException.class,
+                () -> precheck.requireData(ExportType.PARAMETERS_AUDIT, null, ORGANIZATION_ID, null, null));
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("requireData lets the AI report fail as its job would, instead of calling it empty")
+    void requireData_aiReport_propagatesTheFailure() {
+        // GIVEN
+        when(datasetFormatter.getRows(eq(ExportType.AI_CONSUMPTION_METRICS), any(), any(), any(), any()))
+                .thenThrow(new UnsupportedOperationException("not available"));
+
+        // WHEN / THEN
+        assertThrows(UnsupportedOperationException.class, () -> precheck.requireData(
+                ExportType.AI_CONSUMPTION_METRICS, null, ORGANIZATION_ID, null, null));
     }
 }

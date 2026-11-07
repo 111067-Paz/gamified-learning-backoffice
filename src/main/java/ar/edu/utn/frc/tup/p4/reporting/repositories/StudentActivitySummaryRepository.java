@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,6 +54,24 @@ public interface StudentActivitySummaryRepository extends JpaRepository<StudentA
      * @return list of activity summaries matching the risk level
      */
     List<StudentActivitySummary> findByCourseIdAndRiskLevel(String courseId, RiskLevel riskLevel);
+
+    /**
+     * Whether a course has at least one activity summary: one row is read,
+     * not the whole cohort.
+     *
+     * @param courseId course identifier
+     * @return true when the course has a summary
+     */
+    boolean existsByCourseId(String courseId);
+
+    /**
+     * Whether a course has at least one summary with one of the risk levels.
+     *
+     * @param courseId course identifier
+     * @param riskLevels risk levels that count
+     * @return true when some student of the course has one of them
+     */
+    boolean existsByCourseIdAndRiskLevelIn(String courseId, Collection<RiskLevel> riskLevels);
 
     /**
      * Counts students in a course matching a specific risk level.

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
+import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -23,8 +24,8 @@ import java.util.UUID;
  * Tells, before an export job exists, whether the report has any row.
  * A report with none is refused with 422 BACKOFFICE_EXPORT_NO_DATA, so the
  * person reads why at once instead of downloading an empty file. It reads
- * with the query and scope the job will use, in its own read-only
- * transaction.
+ * with the scope the job will use, in its own read-only transaction, and
+ * asks for one row, not the whole report, where the type allows it.
  */
 @Component
 @RequiredArgsConstructor
@@ -45,6 +46,12 @@ public class ExportDataPrecheck {
 
     /** Minimum sample (PAR-18) of the dynamic reports. */
     private final MinimumSampleProvider minimumSampleProvider;
+
+    /** Tells whether a course has student summaries. */
+    private final CohortSummaryQuery cohortSummaryQuery;
+
+    /** Tells whether the parameter history has changes. */
+    private final ParameterAuditRows parameterAuditRows;
 
     /**
      * Refuses a report that has no rows.
@@ -77,14 +84,33 @@ public class ExportDataPrecheck {
                         .getDynamicTable(definition, scope, minimumSample)
                         .rows().isEmpty();
             }
-            return datasetFormatter.getRows(type, courseId,
-                    OffsetDateTime.now(ZoneOffset.UTC), auditFilter,
-                    organizationId).isEmpty();
+            return !hasRows(type, courseId, auditFilter, organizationId);
         });
         if (Boolean.TRUE.equals(empty)) {
             throw new BusinessRuleViolationException(
                     BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, Map.of(),
                     NO_DATA_MESSAGE);
         }
+    }
+
+    // The student reports and the audit ask the database for one row.
+    // Any other type reads its rows, as the job will (AI reports fail).
+    private boolean hasRows(final ExportType type, final String courseId,
+                            final AuditHistoryFilter auditFilter,
+                            final UUID organizationId) {
+        if (type == null) {
+            return false;
+        }
+        return switch (type) {
+            case COHORT_SUMMARY, TEACHER_PANEL -> courseId != null
+                    && cohortSummaryQuery.hasCohortSummary(courseId, false);
+            case STUDENTS_AT_RISK -> courseId != null
+                    && cohortSummaryQuery.hasCohortSummary(courseId, true);
+            case PARAMETERS_AUDIT ->
+                    parameterAuditRows.hasRows(auditFilter, organizationId);
+            default -> !datasetFormatter.getRows(type, courseId,
+                    OffsetDateTime.now(ZoneOffset.UTC), auditFilter,
+                    organizationId).isEmpty();
+        };
     }
 }
