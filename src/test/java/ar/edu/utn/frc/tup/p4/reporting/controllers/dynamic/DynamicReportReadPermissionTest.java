@@ -60,8 +60,8 @@ class DynamicReportReadPermissionTest {
     }
 
     @Test
-    @DisplayName("Only read routes gain the GESTOR fallback; mutation fallbacks remain unchanged")
-    void requirePermission_readRoutes_includeGestorOnlyForRead() {
+    @DisplayName("Read routes and template management admit the GESTOR fallback; the rest keep ADMIN and PROFESSOR")
+    void requirePermission_readAndTemplateRoutes_includeGestorFallback() {
         // GIVEN / WHEN
         List<RequirePermission> rules = readRules();
 
@@ -71,7 +71,7 @@ class DynamicReportReadPermissionTest {
             assertEquals(Set.of("ADMIN", "PROFESSOR", "GESTOR"), Set.of(rule.legacyRoles()));
         }
         for (String method : List.of("create", "update", "delete", "updateFavorite")) {
-            assertEquals(Set.of("ADMIN", "PROFESSOR"),
+            assertEquals(Set.of("ADMIN", "PROFESSOR", "GESTOR"),
                     Set.of(ruleOf(ReportTemplateController.class, method).legacyRoles()));
         }
     }

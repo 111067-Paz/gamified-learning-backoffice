@@ -641,7 +641,7 @@ class ReportTemplateServiceImplTest {
     @DisplayName("Listing authorizes each distinct course once, including denied courses")
     void list_repeatedAllowedAndDeniedCourses_authorizesEachDistinctCourseOnce() {
         // GIVEN
-        doThrow(new AccessDeniedException("denied")).when(courseGuard).authorizeUnapplied("C-9");
+        lenient().doThrow(new AccessDeniedException("denied")).when(courseGuard).authorizeUnapplied("C-9");
         when(reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER))
                 .thenReturn(List.of(stored(1L, OWNER, "C-1"), stored(2L, OWNER, "C-1"),
                         stored(3L, OWNER, "C-2"), stored(4L, OWNER, "C-9"), stored(5L, OWNER, "C-9")));
