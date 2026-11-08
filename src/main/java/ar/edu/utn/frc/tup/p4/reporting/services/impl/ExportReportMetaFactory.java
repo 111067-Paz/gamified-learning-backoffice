@@ -123,6 +123,9 @@ public class ExportReportMetaFactory {
             case PARAMETERS_AUDIT, AI_CONSUMPTION_METRICS -> List.of(
                     new ExportReportMeta.Item(
                             texts.get("label.records"), count));
+            case ORGANIZATION_SUMMARY -> List.of(
+                    new ExportReportMeta.Item(
+                            texts.get("label.courses"), count));
         };
     }
 
@@ -148,6 +151,7 @@ public class ExportReportMetaFactory {
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL, STUDENTS_AT_RISK ->
                     texts.get("note.risk");
+            case ORGANIZATION_SUMMARY -> texts.get("note.organization_summary");
             case PARAMETERS_AUDIT, DYNAMIC_METRICS,
                  AI_CONSUMPTION_METRICS -> "";
         };

@@ -13,6 +13,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.UUID;
+
 /**
  * Request payload to trigger an asynchronous report export.
  */
@@ -49,4 +51,16 @@ public class ExportRequestDto {
     /** Inline definition (DYNAMIC_METRICS only); excludes template_id. */
     @Valid
     private ReportConfigDto config;
+
+    /**
+     * Organization the export is about (ORGANIZATION_SUMMARY only, platform administrators).
+     * It is never taken from the session tenant for that type.
+     */
+    @JsonProperty("organization_id")
+    private UUID organizationId;
+
+    /** Period and courses of an ORGANIZATION_SUMMARY export; refused for any other type. */
+    @JsonProperty("organization_summary")
+    @Valid
+    private OrganizationSummaryFiltersDto organizationSummary;
 }

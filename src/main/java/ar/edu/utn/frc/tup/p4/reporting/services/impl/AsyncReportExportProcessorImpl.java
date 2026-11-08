@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
@@ -32,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -211,6 +213,14 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         // T01: ask for both outside of that transaction as well.
         final ExportReportMeta.Organization organization =
                 reportMetaFactory.findOrganization(job);
+        if (job.getExportType() == ExportType.ORGANIZATION_SUMMARY) {
+            // Built from the job's own filters: the courses were checked when the job was requested,
+            // so the worker reads nothing from the reporting schema for this type.
+            final OrganizationSummaryFiltersDto summary = OrganizationSummaryRows.fromColumn(job.getFilters());
+            final List<List<String>> rows = OrganizationSummaryRows.toRows(OrganizationSummaryRows.select(summary));
+            return ExportTable.of(OrganizationSummaryRows.HEADERS, rows)
+                    .withMeta(reportMetaFactory.build(job, generatedAt, rows.size(), organization));
+        }
         return readTx.execute(status -> {
             tenantContext.apply(scope);
             final ExportTable table = job.getExportType() == ExportType.DYNAMIC_METRICS

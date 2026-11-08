@@ -94,6 +94,11 @@ public class ReportExportServiceImpl implements ReportExportService {
             throw new IllegalArgumentException("Export request and export_type must not be null");
         }
         final ExportType type = request.getExportType();
+        if (type == ExportType.ORGANIZATION_SUMMARY) {
+            // Its own flow: the organization is named in the request, never taken from the session.
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "ORGANIZATION_SUMMARY is requested through the platform organization summary flow");
+        }
         if (type == ExportType.AI_CONSUMPTION_METRICS) {
             throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, ReportDatasetFormatter.AI_NOT_AVAILABLE);
         }

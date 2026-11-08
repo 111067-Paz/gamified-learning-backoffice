@@ -37,6 +37,18 @@ public class OrganizationStatusRepository {
     }
 
     /**
+     * Returns whether Users has reported the organization at all, in any state.
+     * @param organizationId organization to check
+     * @return true when the lifecycle read model knows the organization
+     */
+    public boolean exists(UUID organizationId) {
+        Boolean known = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM reporting.organization_status WHERE organization_id = ?)",
+                Boolean.class, organizationId);
+        return Boolean.TRUE.equals(known);
+    }
+
+    /**
      * Applies a newer lifecycle fact while ignoring delayed replay.
      * @param organizationId organization reported by Users
      * @param status active or suspended state
