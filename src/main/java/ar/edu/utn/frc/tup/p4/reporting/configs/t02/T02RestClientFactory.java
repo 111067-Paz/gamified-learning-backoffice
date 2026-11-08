@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.configs.t02;
 
 import ar.edu.utn.frc.tup.p4.common.integration.IdempotentRetryInterceptor;
+import ar.edu.utn.frc.tup.p4.common.integration.OrganizationServiceTokenInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.RequestIdPropagationInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -33,7 +35,10 @@ public final class T02RestClientFactory {
      */
     public static RestClient create(RestClient.Builder builder, String gatewayBaseUrl,
             T02ClientProperties properties, ServiceTokenProvider tokenProvider) {
-        return build(builder, gatewayBaseUrl, properties, tokenProvider, properties.getMembershipScope());
+        // Membership calls are tenant routes at the Gateway: the token must assert the organization.
+        return build(builder, gatewayBaseUrl, properties,
+                new OrganizationServiceTokenInterceptor(tokenProvider, properties.getAudience(),
+                        properties.getMembershipScope()));
     }
 
     /**
@@ -46,13 +51,14 @@ public final class T02RestClientFactory {
      */
     public static RestClient createForCourseConfig(RestClient.Builder builder, String gatewayBaseUrl,
             T02ClientProperties properties, ServiceTokenProvider tokenProvider) {
-        return build(builder, gatewayBaseUrl, properties, tokenProvider, properties.getCourseConfigScope());
+        return build(builder, gatewayBaseUrl, properties,
+                new ServiceTokenInterceptor(tokenProvider, properties.getAudience(),
+                        properties.getCourseConfigScope()));
     }
 
-    // Builds the client with the service token of one scope: a token is
-    // requested and cached per audience and scope.
+    // Builds the client with the given token interceptor; each token is requested and cached per audience and scope.
     private static RestClient build(RestClient.Builder builder, String gatewayBaseUrl,
-            T02ClientProperties properties, ServiceTokenProvider tokenProvider, String scope) {
+            T02ClientProperties properties, ClientHttpRequestInterceptor tokenInterceptor) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofMillis(properties.getConnectTimeoutMs()));
         requestFactory.setReadTimeout(Duration.ofMillis(properties.getReadTimeoutMs()));
@@ -60,7 +66,7 @@ public final class T02RestClientFactory {
                 .baseUrl(stripTrailingSlash(gatewayBaseUrl) + stripTrailingSlash(properties.getBasePath()))
                 .requestFactory(requestFactory)
                 .requestInterceptor(new RequestIdPropagationInterceptor())
-                .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, properties.getAudience(), scope))
+                .requestInterceptor(tokenInterceptor)
                 .requestInterceptor(new IdempotentRetryInterceptor(
                         properties.getMaxReadAttempts(), Duration.ofMillis(properties.getRetryBackoffMs())))
                 .build();
