@@ -199,8 +199,8 @@ class ReportRunServiceImplTest {
 
         // THEN
         InOrder order = inOrder(minimumSampleProvider, scopeGuard, runner);
-        order.verify(minimumSampleProvider).getMinimumSample();
         order.verify(scopeGuard).resolve(COURSE);
+        order.verify(minimumSampleProvider).getMinimumSample();
         order.verify(runner).run(any(), eq(COURSE_SCOPE), eq(8));
         order.verify(runner).practiceSnapshotSyncOf(COURSE_SCOPE);
         verify(scopeGuard, times(1)).resolve(COURSE);
@@ -580,14 +580,14 @@ class ReportRunServiceImplTest {
     }
 
     @Test
-    @DisplayName("run - scope denied: the 403 goes out and the freshness is never asked")
-    void run_scopeDenied_propagatesWithoutFreshness() {
+    @DisplayName("A scope denial precedes the minimum sample read, runner and freshness reads")
+    void run_scopeDenied_propagatesWithoutMinimumSampleOrFreshness() {
         // GIVEN
         when(scopeGuard.resolve(COURSE)).thenThrow(new AccessDeniedException("denied"));
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> service.run(inline(config(ACTIVE_STUDENTS))));
-        verifyNoInteractions(runner, readModelFreshnessProvider, ingestionFreshnessProvider);
+        assertThrows(AccessDeniedException.class, () -> service.run(inline(config(CSAT_SATISFIED_PCT))));
+        verifyNoInteractions(minimumSampleProvider, runner, readModelFreshnessProvider, ingestionFreshnessProvider);
     }
 
     @Test

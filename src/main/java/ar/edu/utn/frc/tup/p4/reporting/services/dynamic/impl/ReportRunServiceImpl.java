@@ -99,8 +99,8 @@ public class ReportRunServiceImpl implements ReportRunService {
         ReportPlan plan = new ReportPlan(executable, config.getGroupBy(), config.getRiskLevels(),
                 definition.period());
         // Always called, even with nothing to execute: the 403 comes first.
-        int minimumSample = minimumSampleOf(executable);
         ReportScope scope = scopeGuard.resolve(config.getCourseId());
+        int minimumSample = minimumSampleOf(executable);
         List<ReportRowDto> rows = runner.run(plan, scope, minimumSample);
         DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics(), scope);
         return ReportRunResponseDto.builder()

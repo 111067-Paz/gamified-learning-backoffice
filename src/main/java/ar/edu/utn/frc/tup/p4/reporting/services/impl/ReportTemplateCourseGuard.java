@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Checks whether the caller may use a template course. */
@@ -27,6 +28,16 @@ public class ReportTemplateCourseGuard {
      */
     public void authorize(String courseId) {
         reportScopeResolver.resolve(courseId);
+    }
+
+    /**
+     * Checks a list candidate without opening a transaction or applying database scope.
+     *
+     * @param courseId course, or null for all organization courses
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void authorizeUnapplied(String courseId) {
+        reportScopeResolver.resolveUnapplied(courseId);
     }
 
     /**

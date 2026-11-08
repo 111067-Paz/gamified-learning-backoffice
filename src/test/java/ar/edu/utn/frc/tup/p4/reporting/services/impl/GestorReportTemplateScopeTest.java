@@ -26,6 +26,8 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -34,7 +36,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -48,6 +52,8 @@ class GestorReportTemplateScopeTest {
     private static final UUID ORGANIZATION = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final UUID FOREIGN_ORGANIZATION = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
     @Mock
     private ReportTemplateRepository templates;
     @Mock
@@ -86,7 +92,9 @@ class GestorReportTemplateScopeTest {
         ReportScopeResolverImpl resolver = new ReportScopeResolverImpl(memberships, tenantContext, courses,
                 registrar, permissions, new AuthzProperties());
         ReportTemplateCourseGuard guard = new ReportTemplateCourseGuard(resolver, tenantContext);
-        ReportTemplateServiceImpl service = new ReportTemplateServiceImpl(templates, guard, mapper, periodResolverProvider);
+        ReportTemplateServiceImpl service = new ReportTemplateServiceImpl(templates, guard, mapper,
+                periodResolverProvider, transactionManager);
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         ReportTemplate own = template(1L, "managed");
         ReportTemplate other = template(2L, "not-managed");
         ReportTemplate global = template(3L, null);
@@ -105,7 +113,7 @@ class GestorReportTemplateScopeTest {
 
         // THEN
         assertEquals(List.of(expected), result);
-        verify(templates).findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER);
+        verify(templates, times(2)).findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER);
         verify(mapper, never()).toDto(other);
         verify(mapper, never()).toDto(global);
         verify(mapper, never()).toDto(foreign);

@@ -18,6 +18,10 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.impl.ReportScopeResolverImpl;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResolver;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -35,6 +39,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -42,6 +47,13 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
@@ -59,11 +71,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -93,6 +106,8 @@ class ReportTemplateServiceImplTest {
     @Mock
     private ObjectProvider<ReportPeriodResolver> periodResolverProvider;
 
+    private PlatformTransactionManager transactionManager;
+
     private ReportTemplateMapper mapper;
 
     private ReportTemplateServiceImpl service;
@@ -106,7 +121,26 @@ class ReportTemplateServiceImplTest {
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
         mapper = new ReportTemplateMapper(objectMapper);
         lenient().when(periodResolverProvider.getIfAvailable()).thenReturn(periodResolver);
-        service = new ReportTemplateServiceImpl(reportTemplateRepository, courseGuard, mapper, periodResolverProvider);
+        transactionManager = new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+            }
+        };
+        service = new ReportTemplateServiceImpl(reportTemplateRepository, courseGuard, mapper,
+                periodResolverProvider, transactionManager);
     }
 
     @AfterEach
@@ -464,7 +498,7 @@ class ReportTemplateServiceImplTest {
         ReportScopeResolverImpl resolver = new ReportScopeResolverImpl(membership, tenantContext, courses,
                 mock(CourseOrganizationRegistrar.class), mock(PermissionEvaluator.class), properties);
         service = new ReportTemplateServiceImpl(reportTemplateRepository,
-                new ReportTemplateCourseGuard(resolver, tenantContext), mapper, periodResolverProvider);
+                new ReportTemplateCourseGuard(resolver, tenantContext), mapper, periodResolverProvider, transactionManager);
         return membership;
     }
 
@@ -582,9 +616,9 @@ class ReportTemplateServiceImplTest {
 
         // THEN
         assertEquals(List.of(1L, 2L), templates.stream().map(ReportTemplateDto::getId).toList());
-        verify(courseGuard).applyOrganizationScope();
-        verify(courseGuard).authorize("C-1");
-        verify(courseGuard).authorize(null);
+        verify(courseGuard, times(2)).applyOrganizationScope();
+        verify(courseGuard).authorizeUnapplied("C-1");
+        verify(courseGuard).authorizeUnapplied(null);
     }
 
     @Test
@@ -607,7 +641,7 @@ class ReportTemplateServiceImplTest {
     @DisplayName("Listing authorizes each distinct course once, including denied courses")
     void list_repeatedAllowedAndDeniedCourses_authorizesEachDistinctCourseOnce() {
         // GIVEN
-        doThrow(new AccessDeniedException("denied")).when(courseGuard).authorize("C-9");
+        doThrow(new AccessDeniedException("denied")).when(courseGuard).authorizeUnapplied("C-9");
         when(reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER))
                 .thenReturn(List.of(stored(1L, OWNER, "C-1"), stored(2L, OWNER, "C-1"),
                         stored(3L, OWNER, "C-2"), stored(4L, OWNER, "C-9"), stored(5L, OWNER, "C-9")));
@@ -617,9 +651,9 @@ class ReportTemplateServiceImplTest {
 
         // THEN
         assertEquals(List.of(1L, 2L, 3L), templates.stream().map(ReportTemplateDto::getId).toList());
-        verify(courseGuard).authorize("C-1");
-        verify(courseGuard).authorize("C-2");
-        verify(courseGuard).authorize("C-9");
+        verify(courseGuard).authorizeUnapplied("C-1");
+        verify(courseGuard).authorizeUnapplied("C-2");
+        verify(courseGuard).authorizeUnapplied("C-9");
     }
 
     @Test
@@ -635,8 +669,95 @@ class ReportTemplateServiceImplTest {
         service.list(OWNER);
 
         // THEN
-        verify(courseGuard, times(2)).authorize("C-1");
-        verify(courseGuard, times(4)).authorize(null);
+        verify(courseGuard, times(2)).authorizeUnapplied("C-1");
+        verify(courseGuard, times(4)).authorizeUnapplied(null);
+    }
+
+    @Test
+    @DisplayName("List authorizes outside read-only transactions and re-queries with only prior decisions")
+    void list_coursesChangeBetweenReads_excludesNewCoursesWithoutAuthorizingInTransaction()
+            throws NoSuchMethodException {
+        // GIVEN
+        ReportTemplate allowed = stored(1L, OWNER, "C-1");
+        when(reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER))
+                .thenAnswer(invocation -> {
+                    assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+                    assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                    return List.of(allowed, stored(2L, OWNER, "C-1"));
+                }).thenAnswer(invocation -> {
+                    assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+                    assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                    return List.of(allowed, stored(3L, OWNER, "C-9"), stored(4L, OWNER, null));
+                });
+        doAnswer(invocation -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        }).when(courseGuard).authorizeUnapplied("C-1");
+
+        // WHEN
+        List<ReportTemplateDto> result = service.list(OWNER);
+
+        // THEN
+        assertEquals(Propagation.NOT_SUPPORTED,
+                ReportTemplateServiceImpl.class.getMethod("list", String.class)
+                        .getAnnotation(Transactional.class).propagation());
+        assertEquals(List.of(1L), result.stream().map(ReportTemplateDto::getId).toList());
+        InOrder order = inOrder(reportTemplateRepository, courseGuard);
+        order.verify(courseGuard).applyOrganizationScope();
+        order.verify(reportTemplateRepository)
+                .findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER);
+        order.verify(courseGuard).authorizeUnapplied("C-1");
+        order.verify(courseGuard).applyOrganizationScope();
+        order.verify(reportTemplateRepository)
+                .findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER);
+        verify(courseGuard, never()).authorizeUnapplied("C-9");
+        verify(courseGuard, never()).authorizeUnapplied(null);
+    }
+
+    @Test
+    @DisplayName("Denied platform templates are omitted while authorized course templates remain readable")
+    void list_platformScopeDenied_returnsOnlyAuthorizedCourseTemplates() {
+        // GIVEN
+        when(reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER))
+                .thenReturn(List.of(stored(1L, OWNER, null), stored(2L, OWNER, "C-1")));
+        doThrow(new AccessDeniedException("denied")).when(courseGuard).authorizeUnapplied(null);
+
+        // WHEN
+        List<ReportTemplateDto> result = service.list(OWNER);
+
+        // THEN
+        assertEquals(List.of(2L), result.stream().map(ReportTemplateDto::getId).toList());
+        verify(courseGuard).authorizeUnapplied(null);
+        verify(courseGuard).authorizeUnapplied("C-1");
+    }
+
+    @Test
+    @DisplayName("An authorization state failure logs a warning with the course and template identifiers")
+    void list_authorizationStateFailure_warnsAndLeavesOutOnlyThatCourse() {
+        // GIVEN
+        when(reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(ORGANIZATION, OWNER))
+                .thenReturn(List.of(stored(1L, OWNER, "C-9"), stored(2L, OWNER, "C-9"),
+                        stored(3L, OWNER, "C-1")));
+        doThrow(new IllegalStateException("membership unavailable")).when(courseGuard).authorizeUnapplied("C-9");
+        Logger logger = (Logger) LoggerFactory.getLogger(ReportTemplateServiceImpl.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            // WHEN
+            List<ReportTemplateDto> result = service.list(OWNER);
+
+            // THEN
+            assertEquals(List.of(3L), result.stream().map(ReportTemplateDto::getId).toList());
+            assertEquals(1, appender.list.size());
+            assertEquals(Level.WARN, appender.list.getFirst().getLevel());
+            assertEquals("Template 1 for course C-9 is left out of the list: membership unavailable",
+                    appender.list.getFirst().getFormattedMessage());
+            verify(courseGuard).authorizeUnapplied("C-9");
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     // ------------------------------------------------------------- update
