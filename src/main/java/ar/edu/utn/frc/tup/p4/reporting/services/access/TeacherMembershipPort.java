@@ -14,4 +14,17 @@ public interface TeacherMembershipPort {
      * @return true only when T02 confirms the membership
      */
     boolean isMember(String courseId, String teacherId, String organizationId);
+
+    /**
+     * Returns whether the caller actively manages the course as GESTOR.
+     * Adapters without management support fail closed.
+     *
+     * @param courseId course identifier
+     * @param userId caller identifier
+     * @param organizationId trusted organization identifier
+     * @return true only when T02 confirms an active GESTOR assignment
+     */
+    default boolean isManager(String courseId, String userId, String organizationId) {
+        return false;
+    }
 }

@@ -51,6 +51,9 @@ public class ReportTemplateController {
     /** Legacy professor role used by the authorization advisor. */
     private static final String PROFESSOR_ROLE = "PROFESSOR";
 
+    /** Legacy manager role; course management is checked by the report scope resolver. */
+    private static final String GESTOR_ROLE = "GESTOR";
+
     /** Response code of a caller without the role or without access to the course. */
     private static final String FORBIDDEN = "403";
 
@@ -65,7 +68,8 @@ public class ReportTemplateController {
      */
     @Operation(
             summary = "Templates of the caller",
-            description = "Roles: `ADMIN`, `PROFESSOR`. Only the caller's own templates, favorites first: "
+            description = "Roles: `ADMIN`, `PROFESSOR`, `GESTOR`. GESTOR reads only managed-course templates. "
+                    + "Only the caller's own templates, favorites first: "
                     + "nobody sees the templates of someone else, the ADMIN included. A template whose stored "
                     + "definition names a metric that left the catalog is left out of the list.")
     @ApiResponses(value = {
@@ -81,7 +85,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/templates")
     @RequirePermission(value = BackofficePermissions.REPORTS_READ,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
     public ResponseEntity<List<ReportTemplateDto>> list(@Parameter(hidden = true) final Principal principal) {
         return ResponseEntity.ok(reportTemplateService.list(principal.getName()));
     }

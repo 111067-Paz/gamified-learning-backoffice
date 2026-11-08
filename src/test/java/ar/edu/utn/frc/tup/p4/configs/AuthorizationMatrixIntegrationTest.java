@@ -118,7 +118,7 @@ class AuthorizationMatrixIntegrationTest {
 
     // Rows of the matrix. Expected statuses follow the Principal order:
     // ADMIN, GESTOR, PROFESSOR, STUDENT, MS+scope, scope without MS,
-    // MS without scope, anonymous. GESTOR has no Backoffice permission yet.
+    // MS without scope, anonymous. GESTOR reaches dynamic report reads; services enforce course scope.
     // A service token carries no X-User-Id: the PUT still answers 403 because
     // ParameterController no longer requires that header before @PreAuthorize.
     enum Endpoint {
@@ -162,13 +162,13 @@ class AuthorizationMatrixIntegrationTest {
                 null, 200, 403, 200, 403, 403, 403, 403, 401),
         REPORTS_PLATFORM_KPIS_EXPORT(HttpMethod.GET, CsatKpiExportController.class, "/platform/kpis/export",
                 null, 200, 403, 403, 403, 403, 403, 403, 401),
-        // Metric catalog (US-15): both report roles read it, nobody else.
+        // Metric catalog (US-15): report readers see metadata, never course data.
         REPORTS_METRICS(HttpMethod.GET, ReportMetricController.class, "/metrics", null,
-                200, 403, 200, 403, 403, 403, 403, 401),
-        // Saved templates (US-15): both report roles manage their own; the
-        // service decides what is whose, so the door is the same for every verb.
+                200, 200, 200, 403, 403, 403, 403, 401),
+        // Saved templates (US-15): GESTOR reads owned templates from managed courses only.
+        // Mutation fallbacks remain ADMIN and PROFESSOR.
         REPORTS_TEMPLATES_LIST(HttpMethod.GET, ReportTemplateController.class, "/templates", null,
-                200, 403, 200, 403, 403, 403, 403, 401),
+                200, 200, 200, 403, 403, 403, 403, 401),
         REPORTS_TEMPLATE_CREATE(HttpMethod.POST, ReportTemplateController.class, "/templates", TEMPLATE,
                 201, 403, 201, 403, 403, 403, 403, 401),
         REPORTS_TEMPLATE_UPDATE(HttpMethod.PUT, ReportTemplateController.class, "/templates/1", TEMPLATE,

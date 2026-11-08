@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.controllers.AlertDeletionController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.AlertThresholdController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.ManualAlertController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.contracts.ReadContractController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic.ReportMetricController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiExportController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.panel.PlatformTeacherPanelController;
@@ -89,10 +90,10 @@ class PermissionSplitTest {
     }
 
     @Test
-    @DisplayName("reports.read serves ADMIN and PROFESSOR only, as develop does")
-    void reportsRead() {
-        assertEquals(Set.of("ADMIN", "PROFESSOR"), rolesOf(ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic
-                .ReportMetricController.class, "listMetrics", BackofficePermissions.REPORTS_READ));
+    @DisplayName("reports.read admits GESTOR while report data remains course scoped")
+    void reportsRead_readRoles_includeGestor() {
+        assertEquals(Set.of("ADMIN", "PROFESSOR", "GESTOR"),
+                rolesOf(ReportMetricController.class, "listMetrics", BackofficePermissions.REPORTS_READ));
     }
 
     @Test
