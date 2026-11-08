@@ -85,6 +85,7 @@ public class ReportDatasetFormatter {
             case STUDENTS_AT_RISK -> RISK_HEADERS;
             case PARAMETERS_AUDIT -> ParameterAuditRows.HEADERS;
             case AI_CONSUMPTION_METRICS, DYNAMIC_METRICS -> List.of();
+            case ORGANIZATION_SUMMARY -> OrganizationSummaryRows.HEADERS;
         };
     }
 
@@ -137,6 +138,8 @@ public class ReportDatasetFormatter {
             case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, organizationId);
             case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
             case DYNAMIC_METRICS -> throw new UnsupportedOperationException(DYNAMIC_NEEDS_DEFINITION);
+            case ORGANIZATION_SUMMARY -> throw new UnsupportedOperationException(
+                    "ORGANIZATION_SUMMARY rows come from the job filters, not from the reporting read model");
         };
     }
 

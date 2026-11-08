@@ -7,7 +7,9 @@ import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -43,6 +45,9 @@ public class ReportExportController {
 
     /** Service handling report exports and secure downloads. */
     private final ReportExportService reportExportService;
+
+    /** Service of the platform organization summary, which names its organization in the request. */
+    private final OrganizationSummaryExportService organizationSummaryExportService;
 
     /**
      * Triggers an asynchronous report export job.
@@ -110,7 +115,9 @@ public class ReportExportController {
             sensitive = true)
     public ResponseEntity<ExportJobResponseDto> requestExport(
             @Valid @RequestBody final ExportRequestDto request) {
-        final ExportJobResponseDto response = reportExportService.requestExport(request);
+        final ExportJobResponseDto response = request.getExportType() == ExportType.ORGANIZATION_SUMMARY
+                ? organizationSummaryExportService.requestExport(request)
+                : reportExportService.requestExport(request);
         final URI location = URI.create("/api/backoffice/reports/exports/" + response.getJobId());
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .location(location)
