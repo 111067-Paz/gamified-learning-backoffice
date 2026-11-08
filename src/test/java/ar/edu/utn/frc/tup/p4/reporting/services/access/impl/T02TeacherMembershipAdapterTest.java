@@ -26,6 +26,7 @@ import org.springframework.web.client.RestClient;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
@@ -74,7 +75,9 @@ class T02TeacherMembershipAdapterTest {
         gateway = new WireMockServer(options().dynamicPort());
         gateway.start();
         tokenProvider = mock(ServiceTokenProvider.class);
-        when(tokenProvider.tokenFor(AUDIENCE, SCOPE)).thenReturn("tok-1");
+        // The membership call asserts the organization of the request (the Gateway tenant route requires it).
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, UUID.fromString(ORGANIZATION)))
+                .thenReturn("tok-1");
         properties = new T02ClientProperties();
         properties.setRetryBackoffMs(0);
         adapterLogger = (Logger) LoggerFactory.getLogger(T02TeacherMembershipAdapter.class);
@@ -378,7 +381,7 @@ class T02TeacherMembershipAdapterTest {
 
         // THEN
         assertFalse(member, "a 401 after the renewal fails closed");
-        verify(tokenProvider).invalidate(AUDIENCE, SCOPE);
+        verify(tokenProvider).invalidateForOrganization(AUDIENCE, SCOPE, UUID.fromString(ORGANIZATION));
         gateway.verify(2, getRequestedFor(urlPathEqualTo(membershipUrl(COURSE_ID))));
     }
 
@@ -469,7 +472,7 @@ class T02TeacherMembershipAdapterTest {
     @DisplayName("A service token that cannot be obtained is not a member and T02 is never called")
     void isMember_serviceTokenFails_returnsFalseWithoutCallingT02() {
         // GIVEN
-        when(tokenProvider.tokenFor(AUDIENCE, SCOPE))
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, UUID.fromString(ORGANIZATION)))
                 .thenThrow(new ServiceTokenException(HttpStatus.BAD_GATEWAY, "identity refused the token", null));
 
         // WHEN
