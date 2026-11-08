@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -93,6 +94,31 @@ class OrganizationServiceTokenInterceptorTest {
         // THEN
         verify(tokenProvider, never()).tokenForOrganization(any(), any(), any());
         verify(tokenProvider).tokenFor(eq(AUDIENCE), eq(SCOPE));
+    }
+
+    @Test
+    @DisplayName("A 401 renews the organization token once and retries with the new one")
+    void intercept_unauthorizedThenOk_renewsOrganizationTokenOnceAndRetries() throws Exception {
+        // GIVEN
+        UUID organization = UUID.randomUUID();
+        OrganizationServiceTokenInterceptor interceptor =
+                new OrganizationServiceTokenInterceptor(tokenProvider, AUDIENCE, SCOPE);
+        MockClientHttpRequest request = requestTo("/course-cohorts/c/teaching-memberships/u?organization_id="
+                + organization);
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, organization))
+                .thenReturn("tok-old", "tok-new");
+        when(execution.execute(any(), any()))
+                .thenReturn(new MockClientHttpResponse(new byte[0], HttpStatus.UNAUTHORIZED), okResponse());
+
+        // WHEN
+        ClientHttpResponse response = interceptor.intercept(request, new byte[0], execution);
+
+        // THEN
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(request.getHeaders().getFirst("Authorization")).isEqualTo("Bearer tok-new");
+        verify(tokenProvider).invalidateForOrganization(AUDIENCE, SCOPE, organization);
+        verify(tokenProvider, times(2)).tokenForOrganization(AUDIENCE, SCOPE, organization);
+        verify(execution, times(2)).execute(any(), any());
     }
 
     private static MockClientHttpRequest requestTo(String pathAndQuery) {

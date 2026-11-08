@@ -67,7 +67,9 @@ public final class OrganizationServiceTokenInterceptor implements ClientHttpRequ
         return execution.execute(request, body);
     }
 
-    // The organization of the call, or null when the query carries none or an invalid one.
+    // The organization of the call, or null when the query carries none or an invalid one. A malformed value is not
+    // an organization assertion: the call goes with the plain token and the Gateway decides, as before this change.
+    // The membership adapter only sends canonical UUIDs, so this fallback is not reachable from it today.
     private static UUID organizationOf(HttpRequest request) {
         String raw = UriComponentsBuilder.fromUri(request.getURI()).build()
                 .getQueryParams().getFirst(ORGANIZATION_PARAMETER);
