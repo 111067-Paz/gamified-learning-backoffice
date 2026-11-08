@@ -25,7 +25,7 @@ public class ReportRunRequestDto {
     public static final int MIN_PAGE_SIZE = 1;
 
     /** Largest page size accepted. */
-    public static final int MAX_PAGE_SIZE = 100;
+    public static final int MAX_PAGE_SIZE = 1000;
 
     /** Page size used when the client sends none. */
     public static final int DEFAULT_PAGE_SIZE = 50;
@@ -46,7 +46,7 @@ public class ReportRunRequestDto {
     /** Rows per page. */
     @Min(MIN_PAGE_SIZE)
     @Max(MAX_PAGE_SIZE)
-    @Schema(description = "Rows per page", defaultValue = "50", minimum = "1", maximum = "100")
+    @Schema(description = "Rows per page", defaultValue = "50", minimum = "1", maximum = "1000")
     @Builder.Default
     private int size = DEFAULT_PAGE_SIZE;
 
