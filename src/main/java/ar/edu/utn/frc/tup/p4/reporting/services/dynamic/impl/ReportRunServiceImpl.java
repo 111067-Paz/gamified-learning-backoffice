@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReadModelFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportMetricAvailability;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportRunService;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
@@ -48,10 +49,10 @@ public class ReportRunServiceImpl implements ReportRunService {
     /** Fills and limits the period of the report (400 and 422). */
     private final ReportPeriodResolver periodResolver;
 
-    /** Gives the id of the caller, the owner of the templates it runs. */
+    /** Authorizes the report before its read transaction and identifies template owners. */
     private final ReportScopeGuard scopeGuard;
 
-    /** Resolves the scope (403) and reads inside one transaction. */
+    /** Applies the already authorized scope and reads inside one transaction. */
     private final ScopedReportRunner runner;
 
     /** Freshness of the read model the activity metrics read (HU10). */
@@ -98,8 +99,10 @@ public class ReportRunServiceImpl implements ReportRunService {
         ReportPlan plan = new ReportPlan(executable, config.getGroupBy(), config.getRiskLevels(),
                 definition.period());
         // Always called, even with nothing to execute: the 403 comes first.
-        List<ReportRowDto> rows = runner.run(plan, config.getCourseId(), minimumSampleOf(executable));
-        DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics(), config.getCourseId());
+        int minimumSample = minimumSampleOf(executable);
+        ReportScope scope = scopeGuard.resolve(config.getCourseId());
+        List<ReportRowDto> rows = runner.run(plan, scope, minimumSample);
+        DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics(), scope);
         return ReportRunResponseDto.builder()
                 .metrics(executable)
                 .groupBy(config.getGroupBy())
@@ -171,13 +174,13 @@ public class ReportRunServiceImpl implements ReportRunService {
     // instant of that refresh, in the scope of the course asked for, and it is
     // put next to the freshness of whatever else the report read.
     private DataFreshnessDto freshnessOf(List<ReportMetric> executable, List<ReportMetric> requested,
-                                         String courseId) {
+                                         ReportScope scope) {
         List<ReportMetric> others = executable.stream().filter(metric -> !readsPracticeSnapshot(metric)).toList();
         if (others.size() == executable.size()) {
             return eventsFreshnessOf(executable, requested);
         }
         DataFreshnessDto othersFreshness = others.isEmpty() ? null : eventsFreshnessOf(others, others);
-        return practiceFreshness.freshnessOf(othersFreshness, runner.practiceSnapshotSyncOf(courseId).orElse(null));
+        return practiceFreshness.freshnessOf(othersFreshness, runner.practiceSnapshotSyncOf(scope).orElse(null));
     }
 
     private DataFreshnessDto eventsFreshnessOf(List<ReportMetric> executable, List<ReportMetric> requested) {

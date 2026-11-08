@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReadModelFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportMetricAvailability;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.InvalidReportDefinitionException;
@@ -37,6 +38,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -59,6 +61,7 @@ import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.LATE_SUB
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.PROMOTION_RATE;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.RISK_DISTRIBUTION;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -125,6 +128,10 @@ class ReportRunServiceImplTest {
     /** What was ingested, whether it reached the read model or not. */
     private final DataFreshnessDto ingestionFreshness = DataFreshnessDto.builder().thresholdMinutes(15).build();
 
+    private static final ReportScope COURSE_SCOPE = ReportScope.ofCourse(COURSE);
+
+    private static final ReportScope PLATFORM_SCOPE = ReportScope.all();
+
     private ReportRunServiceImpl service;
 
     @BeforeEach
@@ -135,6 +142,8 @@ class ReportRunServiceImplTest {
         service = new ReportRunServiceImpl(new ReportDefinitionValidator(), periodResolver, scopeGuard, runner,
                 readModelFreshnessProvider, ingestionFreshnessProvider, templateLookup, availability,
                 minimumSampleProvider, practiceFreshness);
+        lenient().when(scopeGuard.resolve(COURSE)).thenReturn(COURSE_SCOPE);
+        lenient().when(scopeGuard.resolve(null)).thenReturn(PLATFORM_SCOPE);
         lenient().when(readModelFreshnessProvider.freshness()).thenReturn(readModelFreshness);
         lenient().when(ingestionFreshnessProvider.freshnessOf(any())).thenReturn(ingestionFreshness);
         lenient().when(availability.availableMetrics()).thenReturn(EnumSet.allOf(ReportMetric.class));
@@ -179,6 +188,28 @@ class ReportRunServiceImplTest {
     }
 
     @Test
+    @DisplayName("run resolves authorization once before the transactional runner and reuses it for freshness")
+    void run_practiceMetric_resolvesOnceBeforeTransactionAndReusesScope() throws NoSuchMethodException {
+        // GIVEN
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(8);
+        when(runner.run(any(), eq(COURSE_SCOPE), eq(8))).thenReturn(List.of());
+
+        // WHEN
+        service.run(inline(config(LATE_SUBMISSIONS, CSAT_SATISFIED_PCT)));
+
+        // THEN
+        InOrder order = inOrder(minimumSampleProvider, scopeGuard, runner);
+        order.verify(minimumSampleProvider).getMinimumSample();
+        order.verify(scopeGuard).resolve(COURSE);
+        order.verify(runner).run(any(), eq(COURSE_SCOPE), eq(8));
+        order.verify(runner).practiceSnapshotSyncOf(COURSE_SCOPE);
+        verify(scopeGuard, times(1)).resolve(COURSE);
+        assertNull(ReportRunServiceImpl.class.getAnnotation(Transactional.class));
+        assertNull(ReportRunServiceImpl.class.getMethod("run", ReportRunRequestDto.class)
+                .getAnnotation(Transactional.class));
+    }
+
+    @Test
     @DisplayName("run - inline config: runs the validated plan in the course and answers its rows and freshness")
     void run_inlineConfig_returnsRowsAndFreshness() {
         // GIVEN
@@ -187,7 +218,7 @@ class ReportRunServiceImplTest {
                 .groupBy(List.of(ReportDimension.WEEK)).riskLevels(List.of(RiskLevel.RED))
                 .from(LocalDate.of(2026, 9, 1)).to(LocalDate.of(2026, 9, 30)).build();
         List<ReportRowDto> rows = rows(2);
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows);
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows);
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config));
@@ -214,7 +245,7 @@ class ReportRunServiceImplTest {
     @DisplayName("run - activity metric: the freshness is the one of the read model, asked after the read")
     void run_activityMetric_answersTheReadModelFreshnessAfterTheRead() {
         // GIVEN: the ingestion is up to date, but the projector fell behind
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows(1));
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(ACTIVE_STUDENTS)));
@@ -224,7 +255,7 @@ class ReportRunServiceImplTest {
         assertNotSame(ingestionFreshness, response.getFreshness());
         assertTrue(response.getFreshness().isStale());
         InOrder order = inOrder(runner, readModelFreshnessProvider);
-        order.verify(runner).run(any(), eq(COURSE), anyInt());
+        order.verify(runner).run(any(), eq(COURSE_SCOPE), anyInt());
         order.verify(readModelFreshnessProvider).freshness();
         verifyNoInteractions(ingestionFreshnessProvider);
     }
@@ -235,8 +266,8 @@ class ReportRunServiceImplTest {
         // GIVEN: the events of T05 may be fresh or off, the figure is as old as its refresh
         OffsetDateTime syncedAt = OffsetDateTime.parse("2026-10-03T14:40:00Z");
         DataFreshnessDto snapshotFreshness = DataFreshnessDto.builder().thresholdMinutes(90).stale(true).build();
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
-        when(runner.practiceSnapshotSyncOf(COURSE)).thenReturn(Optional.of(syncedAt));
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows(1));
+        when(runner.practiceSnapshotSyncOf(COURSE_SCOPE)).thenReturn(Optional.of(syncedAt));
         when(practiceFreshness.freshnessOf(null, syncedAt)).thenReturn(snapshotFreshness);
 
         // WHEN
@@ -245,8 +276,8 @@ class ReportRunServiceImplTest {
         // THEN
         assertSame(snapshotFreshness, response.getFreshness());
         InOrder order = inOrder(runner, practiceFreshness);
-        order.verify(runner).run(any(), eq(COURSE), anyInt());
-        order.verify(runner).practiceSnapshotSyncOf(COURSE);
+        order.verify(runner).run(any(), eq(COURSE_SCOPE), anyInt());
+        order.verify(runner).practiceSnapshotSyncOf(COURSE_SCOPE);
         verifyNoInteractions(ingestionFreshnessProvider, readModelFreshnessProvider);
     }
 
@@ -255,8 +286,8 @@ class ReportRunServiceImplTest {
     void run_lateSubmissionsNeverRefreshed_answersTheFreshnessWithoutAnInstant() {
         // GIVEN
         DataFreshnessDto neverRefreshed = DataFreshnessDto.builder().thresholdMinutes(90).stale(true).build();
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
-        when(runner.practiceSnapshotSyncOf(COURSE)).thenReturn(Optional.empty());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
+        when(runner.practiceSnapshotSyncOf(COURSE_SCOPE)).thenReturn(Optional.empty());
         when(practiceFreshness.freshnessOf(null, null)).thenReturn(neverRefreshed);
 
         // WHEN
@@ -271,13 +302,13 @@ class ReportRunServiceImplTest {
     void run_lateSubmissionsOnThePlatform_datesTheRefreshWithoutCourse() {
         // GIVEN
         ReportConfigDto platform = ReportConfigDto.builder().metrics(List.of(LATE_SUBMISSIONS)).build();
-        when(runner.run(any(), eq(null), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(PLATFORM_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         service.run(inline(platform));
 
         // THEN
-        verify(runner).practiceSnapshotSyncOf(null);
+        verify(runner).practiceSnapshotSyncOf(PLATFORM_SCOPE);
     }
 
     @Test
@@ -286,8 +317,8 @@ class ReportRunServiceImplTest {
         // GIVEN
         OffsetDateTime syncedAt = OffsetDateTime.parse("2026-10-03T14:50:00Z");
         DataFreshnessDto joined = DataFreshnessDto.builder().thresholdMinutes(15).build();
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
-        when(runner.practiceSnapshotSyncOf(COURSE)).thenReturn(Optional.of(syncedAt));
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows(1));
+        when(runner.practiceSnapshotSyncOf(COURSE_SCOPE)).thenReturn(Optional.of(syncedAt));
         when(practiceFreshness.freshnessOf(readModelFreshness, syncedAt)).thenReturn(joined);
 
         // WHEN
@@ -305,8 +336,8 @@ class ReportRunServiceImplTest {
         // GIVEN
         OffsetDateTime syncedAt = OffsetDateTime.parse("2026-10-03T14:50:00Z");
         DataFreshnessDto joined = DataFreshnessDto.builder().thresholdMinutes(15).build();
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
-        when(runner.practiceSnapshotSyncOf(COURSE)).thenReturn(Optional.of(syncedAt));
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows(1));
+        when(runner.practiceSnapshotSyncOf(COURSE_SCOPE)).thenReturn(Optional.of(syncedAt));
         when(practiceFreshness.freshnessOf(ingestionFreshness, syncedAt)).thenReturn(joined);
 
         // WHEN
@@ -323,7 +354,7 @@ class ReportRunServiceImplTest {
     void run_lateSubmissionsNotOffered_keepsTheIngestionFreshness() {
         // GIVEN: the metric waits for its contract, so it does not run
         when(availability.availableMetrics()).thenReturn(EnumSet.of(ACTIVE_STUDENTS));
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS)));
@@ -339,7 +370,7 @@ class ReportRunServiceImplTest {
     @DisplayName("run - no dates: the plan covers the default 30 days up to today in Cordoba")
     void run_withoutDates_usesTheDefaultPeriod() {
         // GIVEN
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         service.run(inline(config(ACTIVE_STUDENTS)));
@@ -351,17 +382,17 @@ class ReportRunServiceImplTest {
     }
 
     @Test
-    @DisplayName("run - platform config: the runner receives a null course, so the scope decides")
+    @DisplayName("run - platform config: the runner receives the authorized platform scope")
     void run_platformConfig_runsWithoutCourse() {
         // GIVEN
         ReportConfigDto config = ReportConfigDto.builder().metrics(List.of(ACTIVE_STUDENTS)).build();
-        when(runner.run(any(), eq(null), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(PLATFORM_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config));
 
         // THEN
-        verify(runner).run(any(), eq(null), anyInt());
+        verify(runner).run(any(), eq(PLATFORM_SCOPE), anyInt());
         assertEquals(0L, response.getTotalElements());
     }
 
@@ -369,7 +400,7 @@ class ReportRunServiceImplTest {
     @DisplayName("run - metrics without contract: listed as unavailable and kept out of the plan")
     void run_unavailableMetrics_areReportedNotExecuted() {
         // GIVEN
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows(1));
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(AI_TUTOR_USAGE, ACTIVE_STUDENTS)));
@@ -386,7 +417,7 @@ class ReportRunServiceImplTest {
     @DisplayName("run - every metric unavailable: 200 without rows, ingestion freshness of the themes asked")
     void run_everyMetricUnavailable_returnsNoRowsWithFreshness() {
         // GIVEN
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(AI_TUTOR_USAGE)));
@@ -406,7 +437,7 @@ class ReportRunServiceImplTest {
     void run_catalogMarksMetricUnavailable_isNotExecuted() {
         // GIVEN
         when(availability.availableMetrics()).thenReturn(EnumSet.complementOf(EnumSet.of(APPROVAL_RATE)));
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(APPROVAL_RATE, ACTIVE_STUDENTS)));
@@ -420,7 +451,7 @@ class ReportRunServiceImplTest {
     @DisplayName("run - several metrics: the catalog is asked once for the whole run")
     void run_severalMetrics_asksTheCatalogOnce() {
         // GIVEN
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         service.run(inline(config(APPROVAL_RATE, ACTIVE_STUDENTS, CSAT_SATISFIED_PCT, PROMOTION_RATE)));
@@ -434,7 +465,7 @@ class ReportRunServiceImplTest {
     void run_catalogOffersNothing_executesNothing() {
         // GIVEN
         when(availability.availableMetrics()).thenReturn(EnumSet.noneOf(ReportMetric.class));
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(ACTIVE_STUDENTS)));
@@ -450,7 +481,7 @@ class ReportRunServiceImplTest {
     @DisplayName("run - catalog says a metric is available but the engine has no strategy: still unavailable")
     void run_catalogMarksUnsupportedMetricAvailable_staysUnavailable() {
         // GIVEN
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(AI_TUTOR_USAGE)));
@@ -465,7 +496,7 @@ class ReportRunServiceImplTest {
     void run_surveyMetric_readsTheMinimumSampleAndAsksTheCoursesFreshness() {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(8);
-        when(runner.run(any(), eq(COURSE), eq(8))).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), eq(8))).thenReturn(List.of());
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(CSAT_SATISFIED_PCT)));
@@ -484,7 +515,7 @@ class ReportRunServiceImplTest {
     void run_academicOutcomeMetric_readsTheMinimumSampleAndAsksTheCoursesFreshness() {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(8);
-        when(runner.run(any(), eq(COURSE), eq(8))).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), eq(8))).thenReturn(List.of());
 
         // WHEN
         ReportRunResponseDto response = service.run(inline(config(PROMOTION_RATE, DROPOUT_RATE)));
@@ -501,7 +532,7 @@ class ReportRunServiceImplTest {
     @DisplayName("run - activity metrics only: PAR-18 is never read")
     void run_activityMetricsOnly_doesNotReadTheMinimumSample() {
         // GIVEN
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(List.of());
 
         // WHEN
         service.run(inline(config(ACTIVE_STUDENTS)));
@@ -515,7 +546,7 @@ class ReportRunServiceImplTest {
     void run_secondPage_returnsThatSlice() {
         // GIVEN
         List<ReportRowDto> rows = rows(5);
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows);
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows);
         ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
                 .page(1).size(2).build();
 
@@ -534,7 +565,7 @@ class ReportRunServiceImplTest {
     void run_pagesAtAndPastTheEnd_returnShortThenEmpty() {
         // GIVEN
         List<ReportRowDto> rows = rows(5);
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows);
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows);
 
         // WHEN
         ReportRunResponseDto last = service.run(ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
@@ -552,11 +583,11 @@ class ReportRunServiceImplTest {
     @DisplayName("run - scope denied: the 403 goes out and the freshness is never asked")
     void run_scopeDenied_propagatesWithoutFreshness() {
         // GIVEN
-        when(runner.run(any(), eq(COURSE), anyInt())).thenThrow(new AccessDeniedException("denied"));
+        when(scopeGuard.resolve(COURSE)).thenThrow(new AccessDeniedException("denied"));
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> service.run(inline(config(ACTIVE_STUDENTS))));
-        verifyNoInteractions(readModelFreshnessProvider, ingestionFreshnessProvider);
+        verifyNoInteractions(runner, readModelFreshnessProvider, ingestionFreshnessProvider);
     }
 
     @Test
@@ -606,7 +637,7 @@ class ReportRunServiceImplTest {
     void run_ownedTemplate_runsTheSavedDefinition() {
         // GIVEN
         givenSavedConfig(config(ACTIVE_STUDENTS));
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows(1));
 
         // WHEN
         ReportRunResponseDto response = service.run(template());
@@ -669,7 +700,7 @@ class ReportRunServiceImplTest {
     void run_firstPageSizeOne_returnsFirstRow() {
         // GIVEN
         List<ReportRowDto> rows = rows(5);
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows);
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows);
         ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
                 .page(0).size(1).build();
 
@@ -685,7 +716,7 @@ class ReportRunServiceImplTest {
     @DisplayName("run - a page size of zero returns no rows but keeps the real total")
     void run_zeroSize_returnsEmptyRowsWithRealTotal() {
         // GIVEN
-        when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(5));
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows(5));
         ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
                 .page(0).size(0).build();
 

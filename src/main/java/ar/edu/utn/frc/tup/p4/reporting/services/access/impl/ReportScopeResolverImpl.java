@@ -73,6 +73,16 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
      */
     @Override
     public ReportScope resolve(String requestedCourseId) {
+        ReportScope scope = resolveUnapplied(requestedCourseId);
+        tenantContext.apply(scope);
+        return scope;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public ReportScope resolveUnapplied(String requestedCourseId) {
         Authentication caller = SecurityContextHolder.getContext().getAuthentication();
         if (caller == null || !caller.isAuthenticated()) {
             throw new AccessDeniedException(DENIED_MESSAGE);
@@ -84,9 +94,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
             throw new AccessDeniedException(DENIED_MESSAGE);
         }
         Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
-        ReportScope scope = scopeFor(caller, courseId, organizationId);
-        tenantContext.apply(scope);
-        return scope;
+        return scopeFor(caller, courseId, organizationId);
     }
 
     /**

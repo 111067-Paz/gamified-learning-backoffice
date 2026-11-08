@@ -166,17 +166,17 @@ class AuthorizationMatrixIntegrationTest {
         REPORTS_METRICS(HttpMethod.GET, ReportMetricController.class, "/metrics", null,
                 200, 200, 200, 403, 403, 403, 403, 401),
         // Saved templates (US-15): GESTOR reads owned templates from managed courses only.
-        // Mutation fallbacks remain ADMIN and PROFESSOR.
+        // GESTOR also manages owned templates; the service enforces course authorization on saves.
         REPORTS_TEMPLATES_LIST(HttpMethod.GET, ReportTemplateController.class, "/templates", null,
                 200, 200, 200, 403, 403, 403, 403, 401),
         REPORTS_TEMPLATE_CREATE(HttpMethod.POST, ReportTemplateController.class, "/templates", TEMPLATE,
-                201, 403, 201, 403, 403, 403, 403, 401),
+                201, 201, 201, 403, 403, 403, 403, 401),
         REPORTS_TEMPLATE_UPDATE(HttpMethod.PUT, ReportTemplateController.class, "/templates/1", TEMPLATE,
-                200, 403, 200, 403, 403, 403, 403, 401),
+                200, 200, 200, 403, 403, 403, 403, 401),
         REPORTS_TEMPLATE_DELETE(HttpMethod.DELETE, ReportTemplateController.class, "/templates/1", null,
-                204, 403, 204, 403, 403, 403, 403, 401),
+                204, 204, 204, 403, 403, 403, 403, 401),
         REPORTS_TEMPLATE_FAVORITE(HttpMethod.PATCH, ReportTemplateController.class, "/templates/1/favorite",
-                "{\"favorite\": true}", 200, 403, 200, 403, 403, 403, 403, 401),
+                "{\"favorite\": true}", 200, 200, 200, 403, 403, 403, 403, 401),
         LLM_PROVIDERS(HttpMethod.GET, LlmProviderController.class, "/providers", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
         LLM_CREDENTIALS(HttpMethod.GET, LlmProviderController.class, "/provider-credentials", null,

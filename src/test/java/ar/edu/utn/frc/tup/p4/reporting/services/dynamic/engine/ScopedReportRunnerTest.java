@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRowDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.practice.PracticeSnapshotFreshness;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -27,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -41,7 +43,7 @@ class ScopedReportRunnerTest {
             Instant.parse("2026-09-01T03:00:00Z"), Instant.parse("2026-10-01T03:00:00Z"), ZoneOffset.UTC));
 
     @Mock
-    private ReportScopeGuard scopeGuard;
+    private TenantContext tenantContext;
 
     @Mock
     private DynamicReportExecutor executor;
@@ -53,62 +55,60 @@ class ScopedReportRunnerTest {
     private ScopedReportRunner runner;
 
     @Test
-    @DisplayName("run - allowed caller: resolves the scope first and executes the plan inside it")
-    void run_allowedCaller_resolvesScopeThenExecutes() {
+    @DisplayName("run - allowed caller: applies the already resolved scope first and executes the plan inside it")
+    void run_allowedCaller_appliesScopeThenExecutes() {
         // GIVEN
         ReportScope scope = ReportScope.ofCourse("c-101");
         List<ReportRowDto> rows = List.of(new ReportRowDto());
-        when(scopeGuard.resolve("c-101")).thenReturn(scope);
         when(executor.execute(PLAN, scope, MINIMUM_SAMPLE)).thenReturn(rows);
 
         // WHEN
-        List<ReportRowDto> result = runner.run(PLAN, "c-101", MINIMUM_SAMPLE);
+        List<ReportRowDto> result = runner.run(PLAN, scope, MINIMUM_SAMPLE);
 
         // THEN
         assertSame(rows, result);
-        InOrder order = inOrder(scopeGuard, executor);
-        order.verify(scopeGuard).resolve("c-101");
+        InOrder order = inOrder(tenantContext, executor);
+        order.verify(tenantContext).apply(scope);
         order.verify(executor).execute(PLAN, scope, MINIMUM_SAMPLE);
     }
 
     @Test
-    @DisplayName("run - denied caller: the 403 goes out and nothing is read")
-    void run_deniedCaller_readsNothing() {
+    @DisplayName("run - scope application failure prevents report reads")
+    void run_scopeApplicationFails_readsNothing() {
         // GIVEN
-        when(scopeGuard.resolve("c-999")).thenThrow(new AccessDeniedException("denied"));
+        doThrow(new AccessDeniedException("denied")).when(tenantContext).apply(ReportScope.ofCourse("c-999"));
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> runner.run(PLAN, "c-999", MINIMUM_SAMPLE));
+        assertThrows(AccessDeniedException.class, () -> runner.run(PLAN, ReportScope.ofCourse("c-999"), MINIMUM_SAMPLE));
         verifyNoInteractions(executor);
     }
 
     @Test
-    @DisplayName("practiceSnapshotSyncOf - resolves the scope first and dates the counts inside it")
-    void practiceSnapshotSyncOf_allowedCaller_resolvesScopeThenReadsTheRefresh() {
+    @DisplayName("practiceSnapshotSyncOf - applies the already resolved scope first and dates the counts inside it")
+    void practiceSnapshotSyncOf_allowedCaller_appliesScopeThenReadsTheRefresh() {
         // GIVEN
         ReportScope scope = ReportScope.ofCourse("c-101");
         Optional<OffsetDateTime> syncedAt = Optional.of(OffsetDateTime.parse("2026-11-06T11:30:00Z"));
-        when(scopeGuard.resolve("c-101")).thenReturn(scope);
         when(practiceFreshness.oldestSyncOf(scope)).thenReturn(syncedAt);
 
         // WHEN
-        Optional<OffsetDateTime> result = runner.practiceSnapshotSyncOf("c-101");
+        Optional<OffsetDateTime> result = runner.practiceSnapshotSyncOf(scope);
 
         // THEN
         assertSame(syncedAt, result);
-        InOrder order = inOrder(scopeGuard, practiceFreshness);
-        order.verify(scopeGuard).resolve("c-101");
+        InOrder order = inOrder(tenantContext, practiceFreshness);
+        order.verify(tenantContext).apply(scope);
         order.verify(practiceFreshness).oldestSyncOf(scope);
     }
 
     @Test
-    @DisplayName("practiceSnapshotSyncOf - denied caller: the 403 goes out and nothing is read")
-    void practiceSnapshotSyncOf_deniedCaller_readsNothing() {
+    @DisplayName("practiceSnapshotSyncOf - scope application failure prevents freshness reads")
+    void practiceSnapshotSyncOf_scopeApplicationFails_readsNothing() {
         // GIVEN
-        when(scopeGuard.resolve("c-999")).thenThrow(new AccessDeniedException("denied"));
+        doThrow(new AccessDeniedException("denied")).when(tenantContext).apply(ReportScope.ofCourse("c-999"));
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> runner.practiceSnapshotSyncOf("c-999"));
+        assertThrows(AccessDeniedException.class, () -> runner.practiceSnapshotSyncOf(ReportScope.ofCourse("c-999")));
         verifyNoInteractions(practiceFreshness);
     }
 
@@ -117,7 +117,7 @@ class ScopedReportRunnerTest {
     void practiceSnapshotSyncOf_declaration_isReadOnlyTransaction() throws NoSuchMethodException {
         // GIVEN / WHEN
         Transactional transactional = ScopedReportRunner.class
-                .getMethod("practiceSnapshotSyncOf", String.class).getAnnotation(Transactional.class);
+                .getMethod("practiceSnapshotSyncOf", ReportScope.class).getAnnotation(Transactional.class);
 
         // THEN
         assertNotNull(transactional);
@@ -125,11 +125,11 @@ class ScopedReportRunnerTest {
     }
 
     @Test
-    @DisplayName("run - is a read-only transaction: the shared resolver needs one to apply the scope")
+    @DisplayName("run - is a read-only transaction: the supplied scope is applied without resolving authorization")
     void run_declaration_isReadOnlyTransaction() throws NoSuchMethodException {
         // GIVEN / WHEN
         Transactional transactional = ScopedReportRunner.class
-                .getMethod("run", ReportPlan.class, String.class, int.class).getAnnotation(Transactional.class);
+                .getMethod("run", ReportPlan.class, ReportScope.class, int.class).getAnnotation(Transactional.class);
 
         // THEN
         assertNotNull(transactional);

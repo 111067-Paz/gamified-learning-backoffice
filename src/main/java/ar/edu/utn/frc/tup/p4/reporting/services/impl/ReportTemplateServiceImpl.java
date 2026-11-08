@@ -17,7 +17,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -51,9 +53,10 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         requireOwner(ownerId);
         UUID organizationId = OrganizationContext.requireOrganizationId();
         courseGuard.applyOrganizationScope();
+        Map<String, Boolean> authorizedCourses = new HashMap<>();
         return reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(
                         organizationId, ownerId).stream()
-                .map(template -> readableForCaller(template))
+                .map(template -> readableForCaller(template, authorizedCourses))
                 .flatMap(Optional::stream)
                 .toList();
     }
@@ -124,17 +127,39 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
      * Maps a template for the list.
      *
      * @param template the saved template
+     * @param authorizedCourses authorization decisions local to this list invocation
      * @return its DTO, or nothing when its stored definition cannot be read
      */
-    private Optional<ReportTemplateDto> readableForCaller(ReportTemplate template) {
+    private Optional<ReportTemplateDto> readableForCaller(ReportTemplate template,
+                                                        Map<String, Boolean> authorizedCourses) {
         try {
-            courseGuard.authorize(template.getCourseId());
+            String courseId = template.getCourseId();
+            if (courseId == null) {
+                courseGuard.authorize(null);
+            } else if (!authorizedCourses.computeIfAbsent(courseId, this::canReadCourse)) {
+                return Optional.empty();
+            }
             return Optional.of(reportTemplateMapper.toDto(template));
         } catch (IllegalStateException e) {
             log.warn("Template {} is left out of the list: {}", template.getId(), e.getMessage());
             return Optional.empty();
         } catch (AccessDeniedException | ResponseStatusException e) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Authorizes a distinct course without caching template-mapping failures.
+     *
+     * @param courseId stored non-null course identifier
+     * @return whether the course is readable
+     */
+    private boolean canReadCourse(String courseId) {
+        try {
+            courseGuard.authorize(courseId);
+            return true;
+        } catch (IllegalStateException | AccessDeniedException | ResponseStatusException denied) {
+            return false;
         }
     }
 

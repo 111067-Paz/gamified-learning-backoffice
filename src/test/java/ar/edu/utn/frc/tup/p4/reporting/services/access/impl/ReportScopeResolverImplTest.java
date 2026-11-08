@@ -498,6 +498,49 @@ class ReportScopeResolverImplTest {
         verify(teacherMembershipPort, never()).isManager(anyString(), anyString(), anyString());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "PROFESSOR", "GESTOR"})
+    @DisplayName("Authorization-only resolution preserves role scopes without applying transaction-local RLS")
+    void resolveUnapplied_authorizedRoles_returnsScopeWithoutApplyingIt(String role) {
+        // GIVEN
+        signIn("caller-1", role);
+        setOrganizationContext(ORGANIZATION_A);
+        if (!"ADMIN".equals(role)) {
+            when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+        }
+        if ("PROFESSOR".equals(role)) {
+            denyOrganizationReports();
+            when(teacherMembershipPort.isMember(COURSE_A, "caller-1", ORGANIZATION_A.toString())).thenReturn(true);
+        } else if ("GESTOR".equals(role)) {
+            when(teacherMembershipPort.isManager(COURSE_A, "caller-1", ORGANIZATION_A.toString())).thenReturn(true);
+        }
+
+        // WHEN
+        ReportScope scope = resolver.resolveUnapplied("ADMIN".equals(role) ? null : COURSE_A);
+
+        // THEN
+        assertEquals("ADMIN".equals(role) ? ReportScope.forOrganization(ORGANIZATION_A)
+                : ReportScope.forCourse(COURSE_A, ORGANIZATION_A), scope);
+        verifyNoInteractions(tenantContext);
+    }
+
+    @Test
+    @DisplayName("Authorization-only resolution still denies a GESTOR without a management assignment")
+    void resolveUnapplied_unmanagedCourse_deniesWithoutApplyingScope() {
+        // GIVEN
+        signIn("caller-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+
+        // WHEN
+        AccessDeniedException denied = assertThrows(AccessDeniedException.class,
+                () -> resolver.resolveUnapplied(COURSE_A));
+
+        // THEN
+        assertEquals(ReportScopeResolverImpl.DENIED_MESSAGE, denied.getMessage());
+        verifyNoInteractions(tenantContext);
+    }
+
     /**
      * Makes the evaluator decide like the starter does while it is off: the
      * caller passes only when the legacy roles of the code include its role.

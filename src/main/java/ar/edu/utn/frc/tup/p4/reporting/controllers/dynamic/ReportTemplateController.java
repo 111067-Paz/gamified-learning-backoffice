@@ -35,7 +35,7 @@ import java.security.Principal;
 import java.util.List;
 
 /**
- * Controller of the saved templates of the dynamic reports (US-15). Both
+ * Controller of the saved templates of the dynamic reports (US-15). All
  * report roles manage their own templates; the service decides what is
  * whose, so the roles only open the door here.
  */
@@ -68,7 +68,7 @@ public class ReportTemplateController {
      */
     @Operation(
             summary = "Templates of the caller",
-            description = "Roles: `ADMIN`, `PROFESSOR`, `GESTOR`. GESTOR reads only managed-course templates. "
+            description = "Roles: `ADMIN`, `PROFESSOR`, `GESTOR`. The report scope guard checks course-scoped roles. "
                     + "Only the caller's own templates, favorites first: "
                     + "nobody sees the templates of someone else, the ADMIN included. A template whose stored "
                     + "definition names a metric that left the catalog is left out of the list.")
@@ -100,8 +100,9 @@ public class ReportTemplateController {
      */
     @Operation(
             summary = "Save a template",
-            description = "Roles: `ADMIN`, `PROFESSOR`. A PROFESSOR can only save on a course they teach, and "
-                    + "cannot save a template of the platform. Metrics and dimensions are a closed list: an "
+            description = "Roles: `ADMIN`, `PROFESSOR`, `GESTOR`. The report scope guard checks course-scoped "
+                    + "roles: PROFESSOR needs a teaching assignment and GESTOR a management assignment. "
+                    + "Neither can save platform templates. Metrics and dimensions are a closed list: an "
                     + "unknown one answers 400.")
     @ApiResponses(value = {
             @ApiResponse(
@@ -120,7 +121,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/templates")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
     public ResponseEntity<ReportTemplateDto> create(
             @Valid @RequestBody final ReportTemplateDto request,
             @Parameter(hidden = true) final Principal principal,
@@ -140,8 +141,8 @@ public class ReportTemplateController {
      */
     @Operation(
             summary = "Replace a template",
-            description = "Roles: `ADMIN`, `PROFESSOR`. Only the owner. A template of someone else answers 404, "
-                    + "as if it did not exist. The new course is checked like when saving.")
+            description = "Roles: `ADMIN`, `PROFESSOR`, `GESTOR`. Only the owner. A template of someone else answers 404, "
+                    + "as if it did not exist. The report scope guard checks course-scoped roles for the new course.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -163,7 +164,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PutMapping("/templates/{id}")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
     public ResponseEntity<ReportTemplateDto> update(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateDto request,
@@ -180,7 +181,8 @@ public class ReportTemplateController {
      */
     @Operation(
             summary = "Delete a template",
-            description = "Roles: `ADMIN`, `PROFESSOR`. Only the owner, whatever the course of the template. "
+            description = "Roles: `ADMIN`, `PROFESSOR`, `GESTOR`. Only the owner, whatever the course of the template. "
+                    + "Course-scoped roles are checked by the report scope guard when saving; this action remains owner-only. "
                     + "A template of someone else answers 404.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "204", description = "Template deleted"),
@@ -196,7 +198,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/templates/{id}")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
     public ResponseEntity<Void> delete(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Parameter(hidden = true) final Principal principal) {
@@ -214,7 +216,9 @@ public class ReportTemplateController {
      */
     @Operation(
             summary = "Mark or unmark a favorite",
-            description = "Roles: `ADMIN`, `PROFESSOR`. Only the owner. A template of someone else answers 404.")
+            description = "Roles: `ADMIN`, `PROFESSOR`, `GESTOR`. Only the owner, without a new course check. "
+                    + "Course-scoped roles are checked by the report scope guard when saving; this action remains owner-only. "
+                    + "A template of someone else answers 404.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -236,7 +240,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PatchMapping("/templates/{id}/favorite")
     @RequirePermission(value = BackofficePermissions.REPORTS_READ,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
     public ResponseEntity<ReportTemplateDto> updateFavorite(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateFavoriteRequestDto request,
