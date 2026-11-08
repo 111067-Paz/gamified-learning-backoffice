@@ -107,7 +107,7 @@ services:
       # Pertenencia docente con T02 (DEVELOPMENT.md, "Pertenencia docente con T02"). Encenderla solo
       # con SERVICE_CLIENT_SECRET cargado en .compose/.env (ignorado por Git): sin el secreto, la app
       # no arranca.
-      REPORTING_T02_MEMBERSHIP_ENABLED: ${REPORTING_T02_MEMBERSHIP_ENABLED:-false}
+      REPORTING_T02_MEMBERSHIP_ENABLED: ${REPORTING_T02_MEMBERSHIP_ENABLED:-true}
       # Adentro del contenedor, localhost es el propio backoffice: por defecto se sale al nginx de la
       # plataforma publicado en el host (127.0.0.1:3000), que rutea /api/** al api-gateway.
       GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:3000}

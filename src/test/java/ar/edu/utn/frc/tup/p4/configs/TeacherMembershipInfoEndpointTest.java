@@ -22,7 +22,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Tag("integration")
 @SpringBootTest
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
-@TestPropertySource(properties = "management.endpoints.web.exposure.include=health,info,prometheus")
+@TestPropertySource(properties = {
+        "management.endpoints.web.exposure.include=health,info,prometheus",
+        "reporting.access.t02-membership-enabled=false"
+})
 @DisplayName("Integration test of the teacher membership signal in /actuator/info")
 class TeacherMembershipInfoEndpointTest {
 
@@ -40,7 +43,7 @@ class TeacherMembershipInfoEndpointTest {
     }
 
     @Test
-    @DisplayName("Without identity the info shows the membership off and fail-closed, the default")
+    @DisplayName("Without identity the info shows the membership off and fail-closed when the flag is off")
     void info_withoutIdentity_showsTheMembershipSignal() throws Exception {
         // GIVEN / WHEN / THEN
         mockMvc.perform(get("/actuator/info"))
