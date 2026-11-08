@@ -20,6 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.modelmapper.ModelMapper;
 
 import java.time.Duration;
@@ -45,7 +46,8 @@ import static org.mockito.Mockito.when;
 class StudentRiskRecomputationServiceImplTest {
 
     private static final String COURSE_ID = "course-101";
-    private static final String STUDENT_ID = "student-202";
+    private static final String STUDENT_ID = "2bee96b9-b7c1-46b8-a397-1a9ac427d506";
+    private static final String NON_UUID_STUDENT_ID = "alu-202";
     private static final OffsetDateTime FIXED_NOW = OffsetDateTime.of(2026, 10, 1, 12, 0, 0, 0, ZoneOffset.UTC);
 
     @Mock
@@ -61,18 +63,21 @@ class StudentRiskRecomputationServiceImplTest {
     private DomainEventOutbox domainEventOutbox;
 
     private RiskProperties riskProperties;
+    private SimpleMeterRegistry meterRegistry;
     private StudentRiskRecomputationServiceImpl service;
 
     @BeforeEach
     void setUp() {
         riskProperties = new RiskProperties();
+        meterRegistry = new SimpleMeterRegistry();
         service = new StudentRiskRecomputationServiceImpl(
                 studentActivitySummaryRepository,
                 cohortRosterRepository,
                 academicRiskClassifier,
                 riskProperties,
                 domainEventOutbox,
-                new ModelMapper()
+                new ModelMapper(),
+                meterRegistry
         );
     }
 
@@ -540,5 +545,41 @@ class StudentRiskRecomputationServiceImplTest {
         assertThrows(IllegalStateException.class,
                 () -> service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW));
         verify(studentActivitySummaryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given transition to RED with non-UUID student_id, skips outbox and increments counter")
+    void recomputeStudentRisk_transitionToRedWithNonUuidStudentId_skipsOutboxAndIncrementsCounter() {
+        // GIVEN
+        StudentActivitySummary existing = new StudentActivitySummary(
+                COURSE_ID, NON_UUID_STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW.minusDays(14), 10, 2, 8, 2, 8, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(5), null);
+        CohortRoster roster = new CohortRoster(COURSE_ID, NON_UUID_STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW.minusDays(30), "T02_SYNC");
+
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, NON_UUID_STUDENT_ID))
+                .thenReturn(Optional.of(existing));
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, NON_UUID_STUDENT_ID))
+                .thenReturn(Optional.of(roster));
+
+        RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
+                .riskLevel(RiskLevel.RED)
+                .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                .build();
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW))).thenReturn(evaluation);
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        StudentActivitySummaryDto result = service.recomputeStudentRisk(COURSE_ID, NON_UUID_STUDENT_ID, FIXED_NOW);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        verify(domainEventOutbox, never()).append(any());
+        double skippedCount = meterRegistry.get("backoffice.notifications.skipped")
+                .tag("event_type", StudentRiskRecomputationServiceImpl.EVENT_TYPE_STUDENT_AT_HIGH_RISK)
+                .tag("reason", "non_uuid_student")
+                .counter()
+                .count();
+        assertEquals(1.0, skippedCount);
     }
 }
