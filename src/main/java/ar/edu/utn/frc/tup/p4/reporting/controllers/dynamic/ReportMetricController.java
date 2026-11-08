@@ -42,7 +42,8 @@ public class ReportMetricController {
      */
     @Operation(
             summary = "Metric catalog",
-            description = "Roles: `ADMIN`, `PROFESSOR`. Closed allow-list of metrics: free expressions are never "
+            description = "Roles: `ADMIN`, `PROFESSOR`, `GESTOR`. This catalog contains no course data. "
+                    + "Report execution is course-authorized separately. Closed allow-list: free expressions are never "
                     + "accepted. Each entry names the theme that supplies the metric and whether it is "
                     + "`AVAILABLE`, `AWAITING_CONTRACT` (waits for the contract with that theme) or "
                     + "`NOT_PROVIDED` (the source does not supply it).")
@@ -62,7 +63,7 @@ public class ReportMetricController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/metrics")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR", "GESTOR"})
     public ResponseEntity<List<ReportMetricInfoDto>> listMetrics() {
         return ResponseEntity.ok(reportMetricCatalogService.listMetrics());
     }

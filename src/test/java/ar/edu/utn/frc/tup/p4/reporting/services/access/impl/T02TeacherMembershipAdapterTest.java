@@ -127,6 +127,106 @@ class T02TeacherMembershipAdapterTest {
     }
 
     @Test
+    @DisplayName("An active GESTOR assignment manages the cohort in the requested organization")
+    void isManager_activeGestor_returnsTrue() {
+        // GIVEN
+        stubMembership(body("GESTOR", true));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertTrue(manager);
+        gateway.verify(1, getRequestedFor(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .withQueryParam("organization_id", equalTo(ORGANIZATION)));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"PROFESSOR", "PROFESSOR_READ_ONLY", "STUDENT", "UNKNOWN"})
+    @DisplayName("A teaching or unknown role is not a GESTOR assignment")
+    void isManager_otherRole_returnsFalse(String role) {
+        // GIVEN
+        stubMembership(body(role, true));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @Test
+    @DisplayName("An inactive GESTOR does not manage the cohort")
+    void isManager_inactiveGestor_returnsFalse() {
+        // GIVEN
+        stubMembership(body("GESTOR", false));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @Test
+    @DisplayName("Removing GESTOR from configured staff roles also disables management")
+    void isManager_gestorRoleDisabled_returnsFalse() {
+        // GIVEN
+        properties.setTeacherRoles(List.of("PROFESSOR"));
+        stubMembership(body("GESTOR", true));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"invalid"})
+    @DisplayName("GESTOR membership without a valid organization never calls T02")
+    void isManager_invalidOrganization_returnsFalse(String organizationId) {
+        // GIVEN an organization that cannot be trusted
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, organizationId);
+
+        // THEN
+        assertFalse(manager);
+        gateway.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {403, 404, 500})
+    @DisplayName("A rejected or unavailable membership fails closed for GESTOR")
+    void isManager_rejectedMembership_returnsFalse(int status) {
+        // GIVEN
+        gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .willReturn(aResponse().withStatus(status)));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @Test
+    @DisplayName("A disabled T02 integration never confirms management")
+    void isManager_disabledAdapter_returnsFalse() {
+        // GIVEN
+        FailClosedTeacherMembershipAdapter adapter = new FailClosedTeacherMembershipAdapter();
+
+        // WHEN
+        boolean manager = adapter.isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @Test
     @DisplayName("A professor with an active assignment is a member, asked with the service token")
     void isMember_activeProfessor_returnsTrueAndAsksT02WithToken() {
         // GIVEN

@@ -73,6 +73,16 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
      */
     @Override
     public ReportScope resolve(String requestedCourseId) {
+        ReportScope scope = resolveUnapplied(requestedCourseId);
+        tenantContext.apply(scope);
+        return scope;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public ReportScope resolveUnapplied(String requestedCourseId) {
         Authentication caller = SecurityContextHolder.getContext().getAuthentication();
         if (caller == null || !caller.isAuthenticated()) {
             throw new AccessDeniedException(DENIED_MESSAGE);
@@ -84,20 +94,25 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
             throw new AccessDeniedException(DENIED_MESSAGE);
         }
         Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
-        ReportScope scope = scopeFor(caller, courseId, organizationId);
-        tenantContext.apply(scope);
-        return scope;
+        return scopeFor(caller, courseId, organizationId);
     }
 
     /**
      * Scope by permission: the organization-wide code reads any course of the
-     * organization, the plain report code only the courses the caller teaches.
+     * organization, the plain report code only assigned courses. A GESTOR without an ADMIN or
+     * PROFESSOR role always needs an active management assignment, even with a broad grant.
      * @param caller the authenticated caller
      * @param courseId requested course, empty for the platform
      * @param organizationId trusted organization scope
      * @return the scope the caller may read
      */
     private ReportScope scopeFor(Authentication caller, String courseId, Optional<UUID> organizationId) {
+        if (requiresManagerAssignment(caller)) {
+            if (courseId.isEmpty() || organizationId.isEmpty()) {
+                return denied(caller, courseId);
+            }
+            return scopeOfTeacher(caller, courseId, organizationId.get());
+        }
         if (holdsOrganizationReports()) {
             if (organizationId.isEmpty()) {
                 throw courseNotFound();
@@ -116,7 +131,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     }
 
     /**
-     * Scope of a professor; an unannounced course is registered if T02 confirms.
+     * Scope of course staff; T02 must confirm a GESTOR management assignment when required.
      * @param caller the authenticated caller
      * @param courseId requested course
      * @param orgId trusted organization scope
@@ -130,14 +145,14 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
         if (!orgId.equals(known.get().getOrganizationId())) {
             throw courseNotFound();
         }
-        if (isTeacherOf(caller, courseId, orgId)) {
+        if (hasCourseAssignment(caller, courseId, orgId)) {
             return ReportScope.forCourse(courseId, orgId);
         }
         return denied(caller, courseId);
     }
 
     private ReportScope registerFromMembership(Authentication caller, String courseId, UUID orgId) {
-        if (isTeacherOf(caller, courseId, orgId) && courseOrganizationRegistrar.register(courseId, orgId)) {
+        if (hasCourseAssignment(caller, courseId, orgId) && courseOrganizationRegistrar.register(courseId, orgId)) {
             log.info("Course {} registered for organization {} from the teaching membership of {}",
                     courseId, orgId, caller.getName());
             return ReportScope.forCourse(courseId, orgId);
@@ -145,8 +160,21 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
         throw courseNotFound();
     }
 
-    private boolean isTeacherOf(Authentication caller, String courseId, UUID orgId) {
+    private boolean hasCourseAssignment(Authentication caller, String courseId, UUID orgId) {
+        if (requiresManagerAssignment(caller)) {
+            return teacherMembershipPort.isManager(courseId, caller.getName(), orgId.toString());
+        }
         return teacherMembershipPort.isMember(courseId, caller.getName(), orgId.toString());
+    }
+
+    /** Keeps existing ADMIN and PROFESSOR behavior when a caller holds multiple roles. */
+    private boolean requiresManagerAssignment(Authentication caller) {
+        boolean gestor = caller.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_GESTOR".equals(authority.getAuthority()));
+        boolean existingReportRole = caller.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority())
+                        || "ROLE_PROFESSOR".equals(authority.getAuthority()));
+        return gestor && !existingReportRole;
     }
 
     private boolean holdsOrganizationReports() {

@@ -45,7 +45,8 @@ public class ReportRunController {
             operationId = "runReport",
             summary = "Run a dynamic report",
             description = "Roles: `ADMIN` (active organization required), `PROFESSOR` (own courses only in the "
-                    + "active organization). The organization is taken from the trusted Gateway context. "
+                    + "active organization), `GESTOR` (active management assignment in the requested course only). "
+                    + "The organization is taken from the trusted Gateway context. "
                     + "Send either `templateId` or `config`, never both. Rows are ordered by their dimensions, "
                     + "never by a metric. Without dates the period is the last 30 days; it may cover up to 180. "
                     + "Metrics that cannot be computed today come back in `unavailableMetrics`, without a column.")
@@ -80,7 +81,7 @@ public class ReportRunController {
     })
     @PostMapping("/run")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR", "GESTOR"})
     public ResponseEntity<ReportRunResponseDto> run(@Valid @RequestBody ReportRunRequestDto request) {
         return ResponseEntity.ok(reportRunService.run(request));
     }

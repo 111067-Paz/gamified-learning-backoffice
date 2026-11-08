@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -53,6 +54,7 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
+@DisplayName("Report scope resolution")
 class ReportScopeResolverImplTest {
 
     private static final String COURSE_A = "CURS-2W2";
@@ -348,7 +350,7 @@ class ReportScopeResolverImplTest {
         setOrganizationContext(ORGANIZATION_A);
         when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
         signIn("manager-1", "GESTOR");
-        when(teacherMembershipPort.isMember(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(true);
+        when(teacherMembershipPort.isManager(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(true);
 
         // WHEN
         ReportScope scope = resolver.resolve(COURSE_A);
@@ -366,12 +368,177 @@ class ReportScopeResolverImplTest {
         setOrganizationContext(ORGANIZATION_A);
         when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
         signIn("manager-1", "GESTOR");
-        when(teacherMembershipPort.isMember(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(false);
+        when(teacherMembershipPort.isManager(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(false);
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> resolver.resolve(COURSE_A));
         verify(tenantContext, never()).apply(any());
         verifyNoInteractions(courseOrganizationRegistrar);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"  ", "ALL", "all"})
+    @DisplayName("GESTOR cannot request an empty or organization-wide course marker")
+    void resolve_gestorOrganizationScope_throwsAccessDenied(String courseId) {
+        // GIVEN
+        signIn("manager-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+
+        // WHEN
+        AccessDeniedException denied = assertThrows(AccessDeniedException.class, () -> resolver.resolve(courseId));
+
+        // THEN
+        assertEquals(ReportScopeResolverImpl.DENIED_MESSAGE, denied.getMessage());
+        verifyNoInteractions(teacherMembershipPort, tenantContext, courseOrganizationRepository);
+    }
+
+    @Test
+    @DisplayName("An organization-wide permission never bypasses the GESTOR assignment check")
+    void resolve_gestorWithOrganizationGrant_returnsManagedCourseOnly() {
+        // GIVEN the mock evaluator grants both report permissions
+        signIn("manager-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+        when(teacherMembershipPort.isManager(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(true);
+
+        // WHEN
+        ReportScope scope = resolver.resolve(COURSE_A);
+
+        // THEN
+        assertEquals(ReportScope.forCourse(COURSE_A, ORGANIZATION_A), scope);
+        verify(permissionEvaluator, never()).require(any(), eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), any());
+        verify(teacherMembershipPort, never()).isMember(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("A GESTOR who only teaches the course does not manage it")
+    void resolve_gestorWithoutManagerAssignment_throwsAccessDenied() {
+        // GIVEN
+        signIn("manager-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+
+        // WHEN
+        AccessDeniedException denied = assertThrows(AccessDeniedException.class, () -> resolver.resolve(COURSE_A));
+
+        // THEN
+        assertEquals(ReportScopeResolverImpl.DENIED_MESSAGE, denied.getMessage());
+        verify(teacherMembershipPort).isManager(COURSE_A, "manager-1", ORGANIZATION_A.toString());
+        verify(teacherMembershipPort, never()).isMember(anyString(), anyString(), anyString());
+        verifyNoInteractions(tenantContext);
+    }
+
+    @Test
+    @DisplayName("A GESTOR needs a trusted organization even when a course is specified")
+    void resolve_gestorWithoutOrganization_throwsAccessDenied() {
+        // GIVEN
+        signIn("manager-1", "GESTOR");
+
+        // WHEN
+        AccessDeniedException denied = assertThrows(AccessDeniedException.class, () -> resolver.resolve(COURSE_A));
+
+        // THEN
+        assertEquals(ReportScopeResolverImpl.DENIED_MESSAGE, denied.getMessage());
+        verifyNoInteractions(teacherMembershipPort, tenantContext, courseOrganizationRepository);
+    }
+
+    @Test
+    @DisplayName("A GESTOR cannot register or read a course from another organization")
+    void resolve_gestorForeignOrganization_throwsNotFound() {
+        // GIVEN
+        signIn("manager-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_B)));
+
+        // WHEN
+        ResponseStatusException denied = assertThrows(ResponseStatusException.class, () -> resolver.resolve(COURSE_A));
+
+        // THEN
+        assertEquals(404, denied.getStatusCode().value());
+        verifyNoInteractions(teacherMembershipPort, tenantContext, courseOrganizationRegistrar);
+    }
+
+    @Test
+    @DisplayName("An unannounced course is registered only after T02 confirms its manager")
+    void resolve_gestorUnannouncedManagedCourse_registersCourse() {
+        // GIVEN
+        signIn("manager-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        when(teacherMembershipPort.isManager(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(true);
+        when(courseOrganizationRegistrar.register(COURSE_A, ORGANIZATION_A)).thenReturn(true);
+
+        // WHEN
+        ReportScope scope = resolver.resolve(COURSE_A);
+
+        // THEN
+        assertEquals(ReportScope.forCourse(COURSE_A, ORGANIZATION_A), scope);
+        verify(courseOrganizationRegistrar).register(COURSE_A, ORGANIZATION_A);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "PROFESSOR"})
+    @DisplayName("Existing ADMIN and PROFESSOR behavior takes precedence over an additional GESTOR role")
+    void resolve_existingRoleWithGestor_preservesExistingScope(String role) {
+        // GIVEN
+        signIn("manager-1", role, "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        if ("PROFESSOR".equals(role)) {
+            denyOrganizationReports();
+            when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+            when(teacherMembershipPort.isMember(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(true);
+        }
+
+        // WHEN
+        ReportScope scope = resolver.resolve("ADMIN".equals(role) ? null : COURSE_A);
+
+        // THEN
+        assertEquals("ADMIN".equals(role) ? ReportScope.forOrganization(ORGANIZATION_A)
+                : ReportScope.forCourse(COURSE_A, ORGANIZATION_A), scope);
+        verify(teacherMembershipPort, never()).isManager(anyString(), anyString(), anyString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "PROFESSOR", "GESTOR"})
+    @DisplayName("Authorization-only resolution preserves role scopes without applying transaction-local RLS")
+    void resolveUnapplied_authorizedRoles_returnsScopeWithoutApplyingIt(String role) {
+        // GIVEN
+        signIn("caller-1", role);
+        setOrganizationContext(ORGANIZATION_A);
+        if (!"ADMIN".equals(role)) {
+            when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+        }
+        if ("PROFESSOR".equals(role)) {
+            denyOrganizationReports();
+            when(teacherMembershipPort.isMember(COURSE_A, "caller-1", ORGANIZATION_A.toString())).thenReturn(true);
+        } else if ("GESTOR".equals(role)) {
+            when(teacherMembershipPort.isManager(COURSE_A, "caller-1", ORGANIZATION_A.toString())).thenReturn(true);
+        }
+
+        // WHEN
+        ReportScope scope = resolver.resolveUnapplied("ADMIN".equals(role) ? null : COURSE_A);
+
+        // THEN
+        assertEquals("ADMIN".equals(role) ? ReportScope.forOrganization(ORGANIZATION_A)
+                : ReportScope.forCourse(COURSE_A, ORGANIZATION_A), scope);
+        verifyNoInteractions(tenantContext);
+    }
+
+    @Test
+    @DisplayName("Authorization-only resolution still denies a GESTOR without a management assignment")
+    void resolveUnapplied_unmanagedCourse_deniesWithoutApplyingScope() {
+        // GIVEN
+        signIn("caller-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+
+        // WHEN
+        AccessDeniedException denied = assertThrows(AccessDeniedException.class,
+                () -> resolver.resolveUnapplied(COURSE_A));
+
+        // THEN
+        assertEquals(ReportScopeResolverImpl.DENIED_MESSAGE, denied.getMessage());
+        verifyNoInteractions(tenantContext);
     }
 
     /**

@@ -12,18 +12,21 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * The guard asks the scope resolver whether the caller may use a course, in
- * its own read-only transaction: the resolver needs an active transaction,
- * and the write of the template must not run inside it.
+ * Mutation authorization applies transaction-local scope as before. List
+ * authorization uses the same access rules without a transaction or a
+ * database scope change; the list applies its read scope separately.
  */
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
@@ -40,6 +43,38 @@ class ReportTemplateCourseGuardTest {
     @BeforeEach
     void setUp() {
         guard = new ReportTemplateCourseGuard(reportScopeResolver, tenantContext);
+    }
+
+    @Test
+    @DisplayName("List authorization suspends transactions and does not apply database scope")
+    void authorizeUnapplied_course_resolvesWithoutTransactionOrScopeApplication() throws NoSuchMethodException {
+        // GIVEN
+        Transactional boundary = ReportTemplateCourseGuard.class.getMethod("authorizeUnapplied", String.class)
+                .getAnnotation(Transactional.class);
+
+        // WHEN
+        guard.authorizeUnapplied("C-1");
+
+        // THEN
+        assertNotNull(boundary);
+        assertEquals(Propagation.NOT_SUPPORTED, boundary.propagation());
+        verify(reportScopeResolver).resolveUnapplied("C-1");
+        verifyNoInteractions(tenantContext);
+    }
+
+    @Test
+    @DisplayName("List authorization preserves null-course scope and propagates access denials")
+    void authorizeUnapplied_platformScopeDenied_propagatesTheDenial() {
+        // GIVEN
+        AccessDeniedException denial = new AccessDeniedException("denied");
+        doThrow(denial).when(reportScopeResolver).resolveUnapplied(null);
+
+        // WHEN
+        Executable authorizing = () -> guard.authorizeUnapplied(null);
+
+        // THEN
+        assertEquals(denial, assertThrows(AccessDeniedException.class, authorizing));
+        verifyNoInteractions(tenantContext);
     }
 
     @Test

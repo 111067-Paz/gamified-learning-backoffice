@@ -14,6 +14,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Teacher membership read from course-service (T02) through the Gateway
@@ -48,14 +49,34 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
      */
     @Override
     public boolean isMember(String courseId, String teacherId, String organizationId) {
+        return hasMembership(courseId, teacherId, organizationId, this::isTeachingStaff);
+    }
+
+    /**
+     * Confirms management through the existing T02 staff assignment endpoint.
+     *
+     * @param courseId course identifier
+     * @param userId caller identifier
+     * @param organizationId trusted organization identifier
+     * @return true only for an active, configured GESTOR assignment
+     */
+    @Override
+    public boolean isManager(String courseId, String userId, String organizationId) {
+        return hasMembership(courseId, userId, organizationId,
+                membership -> isTeachingStaff(membership) && "GESTOR".equals(membership.getRole()));
+    }
+
+    private boolean hasMembership(String courseId, String teacherId, String organizationId,
+                                  Predicate<T02TeachingMembershipDto> accepted) {
         if (!isCanonicalUuid(organizationId)) {
             log.warn("Teacher membership denied without calling T02: organization context is missing or invalid");
             return false;
         }
-        return isMemberInScope(courseId, teacherId, organizationId);
+        return isMemberInScope(courseId, teacherId, organizationId, accepted);
     }
 
-    private boolean isMemberInScope(String courseId, String teacherId, String organizationId) {
+    private boolean isMemberInScope(String courseId, String teacherId, String organizationId,
+                                    Predicate<T02TeachingMembershipDto> accepted) {
         if (!isCanonicalUuid(courseId) || !isCanonicalUuid(teacherId)) {
             log.warn("Teacher membership denied without calling T02: the course or the teacher is not a UUID");
             return false;
@@ -66,7 +87,7 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
                             .build(courseId, teacherId))
                     .retrieve()
                     .body(T02TeachingMembershipDto.class);
-            boolean teaching = isTeachingStaff(membership);
+            boolean teaching = accepted.test(membership);
             log.debug("T02 answered the membership of {} in {}: teaching staff = {}", teacherId, courseId, teaching);
             return teaching;
         } catch (HttpClientErrorException rejected) {
