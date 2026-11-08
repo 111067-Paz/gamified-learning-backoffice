@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryExportService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,13 +51,16 @@ class ReportExportControllerTest {
     @Mock
     private ReportExportService reportExportService;
 
+    @Mock
+    private OrganizationSummaryExportService organizationSummaryExportService;
+
     private MockMvc mockMvc;
     private ObjectMapper objectMapper;
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new ReportExportController(reportExportService))
+                .standaloneSetup(new ReportExportController(reportExportService, organizationSummaryExportService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         objectMapper = new ObjectMapper();

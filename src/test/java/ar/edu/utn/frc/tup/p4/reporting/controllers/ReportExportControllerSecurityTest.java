@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryExportService;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
 import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
@@ -52,8 +53,14 @@ class ReportExportControllerSecurityTest {
         }
 
         @Bean
-        ReportExportController reportExportController(ReportExportService reportExportService) {
-            return new ReportExportController(reportExportService);
+        OrganizationSummaryExportService organizationSummaryExportService() {
+            return Mockito.mock(OrganizationSummaryExportService.class);
+        }
+
+        @Bean
+        ReportExportController reportExportController(ReportExportService reportExportService,
+                                                     OrganizationSummaryExportService organizationSummaryExportService) {
+            return new ReportExportController(reportExportService, organizationSummaryExportService);
         }
     }
 
