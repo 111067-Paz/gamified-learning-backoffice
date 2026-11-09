@@ -427,7 +427,8 @@ los mismos nombres y reglas que `/reports/run`:
   `export_job.report_definition`.
 - Columnas: una por dimensión del `group_by`, una por métrica que se puede calcular hoy (con su unidad) y
   `Período`. Una métrica no calculable no tiene columna; si no queda ninguna, 400
-  `BACKOFFICE_REPORT_METRIC_REQUIRED`. Sin dato es una celda vacía, nunca `0`.
+  `BACKOFFICE_REPORT_METRIC_REQUIRED` con `params.unavailable_metrics` (las métricas pedidas, que son las que no se pueden calcular).
+  Sin dato es una celda vacía, nunca `0`.
 - **El archivo no avisa qué métricas se omitieron.** `/reports/run` las informa en `unavailable_metrics` y
   el constructor del front deshabilita las que el catálogo no ofrece, así que solo se omiten en una
   definición vieja (una plantilla guardada antes de que cambiara el catálogo, por ejemplo).

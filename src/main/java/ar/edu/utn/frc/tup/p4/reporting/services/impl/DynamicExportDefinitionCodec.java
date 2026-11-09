@@ -78,7 +78,7 @@ public class DynamicExportDefinitionCodec {
         checkCourse(request.getCourseId(), definition.getCourseId());
         if (executableMetrics.of(definition.getMetrics()).isEmpty()) {
             throw new InvalidReportDefinitionException(BackofficeErrorCode.BACKOFFICE_REPORT_METRIC_REQUIRED,
-                    Map.of("field", "metrics"), "None of the requested metrics can be computed yet");
+                    noneComputableParams(definition), "None of the requested metrics can be computed yet");
         }
         return definition;
     }
@@ -149,6 +149,17 @@ public class DynamicExportDefinitionCodec {
                     Map.of(TEMPLATE_ID_PARAM, templateId),
                     "The saved template is no longer a valid report: " + invalid.getReason(), invalid);
         }
+    }
+
+    // None of the requested metrics can be computed, so all of them are named:
+    // the screen reads which ones they are instead of "choose a metric".
+    private static Map<String, Object> noneComputableParams(final ReportConfigDto definition) {
+        final Map<String, Object> params = new LinkedHashMap<>();
+        params.put("field", "metrics");
+        if (!definition.getMetrics().isEmpty()) {
+            params.put(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM, namesOf(definition.getMetrics()));
+        }
+        return params;
     }
 
     // The course lives in the definition; the request may only repeat it.

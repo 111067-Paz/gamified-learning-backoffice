@@ -223,8 +223,10 @@ class DynamicExportDefinitionCodecTest {
         InvalidReportDefinitionException thrown = assertThrows(InvalidReportDefinitionException.class,
                 () -> codec.resolve(ExportType.DYNAMIC_METRICS, inline(config), REQUESTER));
 
-        // THEN
+        // THEN: the answer names the metrics that cannot be computed, not only the field
         assertThat(thrown.getErrorCode()).isEqualTo(BackofficeErrorCode.BACKOFFICE_REPORT_METRIC_REQUIRED);
+        assertThat(thrown.getParams()).containsEntry("field", "metrics")
+                .containsEntry(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM, List.of("CSAT_SATISFIED_PCT"));
     }
 
     @Test
