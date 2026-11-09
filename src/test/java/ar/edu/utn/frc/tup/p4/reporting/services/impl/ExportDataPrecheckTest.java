@@ -3,12 +3,14 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ExecutableMetrics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -22,11 +24,13 @@ import org.springframework.transaction.support.AbstractPlatformTransactionManage
 import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -59,6 +63,9 @@ class ExportDataPrecheckTest {
     @Mock
     private ParameterAuditRows parameterAuditRows;
 
+    @Mock
+    private ExecutableMetrics executableMetrics;
+
     private ExportDataPrecheck precheck;
 
     @BeforeEach
@@ -82,7 +89,7 @@ class ExportDataPrecheckTest {
             }
         };
         precheck = new ExportDataPrecheck(datasetFormatter, tenantContext, transactionManager, minimumSampleProvider,
-                cohortSummaryQuery, parameterAuditRows);
+                cohortSummaryQuery, parameterAuditRows, executableMetrics);
     }
 
     @Test
@@ -111,6 +118,7 @@ class ExportDataPrecheckTest {
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, thrown.getErrorCode());
         assertEquals(ExportDataPrecheck.NO_DATA_MESSAGE, thrown.getMessage());
+        assertTrue(thrown.getParams().isEmpty());
     }
 
     @Test
@@ -142,6 +150,46 @@ class ExportDataPrecheckTest {
 
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, thrown.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("requireData names the metrics that cannot be computed and PAR-18 when a dynamic report is empty")
+    void requireData_dynamicReportWithUnavailableMetric_namesItInTheParams() {
+        // GIVEN
+        ReportConfigDto definition = ReportConfigDto.builder().courseId(COURSE_ID)
+                .metrics(List.of(ReportMetric.APPROVAL_RATE, ReportMetric.AI_TUTOR_USAGE)).build();
+        when(minimumSampleProvider.getMinimumSample(ORGANIZATION_ID)).thenReturn(MINIMUM_SAMPLE);
+        when(executableMetrics.of(definition.getMetrics())).thenReturn(List.of(ReportMetric.APPROVAL_RATE));
+        when(datasetFormatter.getDynamicTable(eq(definition), any(ReportScope.class), eq(MINIMUM_SAMPLE)))
+                .thenReturn(ExportTable.of(List.of("Período"), List.of()));
+
+        // WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> precheck.requireData(ExportType.DYNAMIC_METRICS, COURSE_ID, ORGANIZATION_ID, null, definition));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, thrown.getErrorCode());
+        assertEquals(List.of("AI_TUTOR_USAGE"), thrown.getParams().get(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM));
+        assertEquals(MINIMUM_SAMPLE, thrown.getParams().get(ExportDataPrecheck.MINIMUM_SAMPLE_PARAM));
+    }
+
+    @Test
+    @DisplayName("requireData leaves the unavailable metrics out of the params when every metric can be computed")
+    void requireData_dynamicReportWithOnlyComputableMetrics_givesOnlyTheMinimumSample() {
+        // GIVEN
+        ReportConfigDto definition = ReportConfigDto.builder().courseId(COURSE_ID)
+                .metrics(List.of(ReportMetric.CSAT_SATISFIED_PCT)).build();
+        when(minimumSampleProvider.getMinimumSample(ORGANIZATION_ID)).thenReturn(MINIMUM_SAMPLE);
+        when(executableMetrics.of(definition.getMetrics())).thenReturn(List.of(ReportMetric.CSAT_SATISFIED_PCT));
+        when(datasetFormatter.getDynamicTable(eq(definition), any(ReportScope.class), eq(MINIMUM_SAMPLE)))
+                .thenReturn(ExportTable.of(List.of("Período"), List.of()));
+
+        // WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> precheck.requireData(ExportType.DYNAMIC_METRICS, COURSE_ID, ORGANIZATION_ID, null, definition));
+
+        // THEN
+        assertEquals(Map.of(ExportDataPrecheck.MINIMUM_SAMPLE_PARAM, MINIMUM_SAMPLE), thrown.getParams());
     }
 
     @Test
