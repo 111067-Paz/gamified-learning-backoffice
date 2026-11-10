@@ -11,8 +11,10 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Reuses the reporting directory adapter, which delegates to UserDirectoryNameLookup.
- * Its existing feature flag, tenant token and usersBatchSize apply without a new client.
+ * Reuses the reporting directory adapter, which delegates to
+ * UserDirectoryNameLookup.
+ * Its existing feature flag, tenant token and usersBatchSize apply without a
+ * new client.
  */
 @Component
 @RequiredArgsConstructor
@@ -24,8 +26,10 @@ public class AuditActorNameLookup {
     /**
      * Resolves distinct nonblank actors through the existing directory adapter.
      * @param actorIds actors in the filtered audit, possibly repeated
-     * @param organizationId requested organization, asserted by the directory token
-     * @return known names by actor id; unavailable and disabled lookup return no names
+     * @param organizationId requested organization, asserted by the directory
+     * token
+     * @return known names by actor id; unavailable and disabled lookup return
+     * no names
      */
     public Map<String, String> namesOf(Collection<String> actorIds, UUID organizationId) {
         List<String> ids = actorIds.stream().filter(StringUtils::hasText).distinct().toList();

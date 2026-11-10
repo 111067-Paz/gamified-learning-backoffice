@@ -80,7 +80,8 @@ public class AuditEntryMapper {
     }
 
     /**
-     * Maps the creation of an organization-owned definition without reading global history.
+     * Maps the creation of an organization-owned definition without reading
+     * global history.
      * @param definition definition belonging to the requested organization
      * @return creation entry, or null for null
      */

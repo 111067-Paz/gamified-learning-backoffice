@@ -69,8 +69,8 @@ class AuditEntityNameOrderTest {
     @BeforeEach
     void setUp() {
         service = new AdministrativeAuditQueryServiceImpl(
-                historyRepository, parameterRepository, definitionRepository, new AuditEntryMapper(),
-                new AuditActorNameLookup(new NoOpExportNameResolver()));
+                new AuditHistoryPager(historyRepository, parameterRepository, definitionRepository,
+                        new AuditActorNameLookup(new NoOpExportNameResolver())), historyRepository, new AuditEntryMapper());
         final MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));

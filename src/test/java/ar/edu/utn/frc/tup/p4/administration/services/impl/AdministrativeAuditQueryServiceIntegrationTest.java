@@ -62,8 +62,8 @@ class AdministrativeAuditQueryServiceIntegrationTest {
     @BeforeEach
     void setUp() {
         service = new AdministrativeAuditQueryServiceImpl(
-                organizationRepository, parameterRepository, organizationDefinitionRepository, new AuditEntryMapper(),
-                new AuditActorNameLookup(new NoOpExportNameResolver()));
+                new AuditHistoryPager(organizationRepository, parameterRepository, organizationDefinitionRepository,
+                        new AuditActorNameLookup(new NoOpExportNameResolver())), organizationRepository, new AuditEntryMapper());
         actAsOrganization(TestOrganizations.ORGANIZATION_ID);
         // Only PAR-13 has a current parameter: PAR-01 must fall back to its key.
         parameterRepository.saveAndFlush(GlobalParameter.builder()

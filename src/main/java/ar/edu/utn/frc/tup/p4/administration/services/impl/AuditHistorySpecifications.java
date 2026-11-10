@@ -33,6 +33,9 @@ public final class AuditHistorySpecifications {
     /** Attribute holding the parameter key of a history row. */
     private static final String PARAM_KEY = "paramKey";
 
+    /** Attribute holding the owning organization. */
+    private static final String ORGANIZATION_ID = "organizationId";
+
     /** Escape character of the LIKE patterns of the free text. */
     private static final char LIKE_ESCAPE = '\\';
 
@@ -112,7 +115,7 @@ public final class AuditHistorySpecifications {
         if (StringUtils.hasText(text)) {
             filters.add(matchingText(text.trim(), organizationId));
         }
-        filters.add((root, criteria, builder) -> builder.equal(root.get("organizationId"), organizationId));
+        filters.add((root, criteria, builder) -> builder.equal(root.get(ORGANIZATION_ID), organizationId));
         if (filter.resource() != null) {
             String resource = filter.resource();
             filters.add((root, criteria, builder) -> builder.equal(root.get(PARAM_KEY), resource));
@@ -144,7 +147,7 @@ public final class AuditHistorySpecifications {
                                                                                 String text) {
         return (root, criteria, builder) -> {
             List<Predicate> predicates = new ArrayList<>();
-            predicates.add(builder.equal(root.get("organizationId"), organizationId));
+            predicates.add(builder.equal(root.get(ORGANIZATION_ID), organizationId));
             if (filter.resource() != null) {
                 predicates.add(builder.equal(root.get(PARAM_KEY), filter.resource()));
             }
@@ -186,7 +189,7 @@ public final class AuditHistorySpecifications {
             Subquery<String> ownName = criteria.subquery(String.class);
             Root<OrganizationParameterDefinition> own = ownName.from(OrganizationParameterDefinition.class);
             ownName.select(own.<String>get(NAME)).where(
-                    builder.equal(own.get("organizationId"), organizationId),
+                    builder.equal(own.get(ORGANIZATION_ID), organizationId),
                     builder.equal(own.get(PARAM_KEY), root.get(PARAM_KEY)));
             Subquery<String> sharedName = criteria.subquery(String.class);
             Root<GlobalParameter> shared = sharedName.from(GlobalParameter.class);
@@ -201,6 +204,23 @@ public final class AuditHistorySpecifications {
                     builder.desc(root.get(UPDATED_AT)),
                     builder.desc(root.get("version")),
                     builder.desc(root.get("id")));
+            return null;
+        };
+    }
+
+    /**
+     * Orders creations by the same case-folded display name as history rows.
+     * @param descending true for descending name order
+     * @return ordering specification, to combine with an unsorted pageable
+     */
+    public static Specification<OrganizationParameterDefinition> orderedDefinitionsByName(boolean descending) {
+        return (root, criteria, builder) -> {
+            if (!Long.class.equals(criteria.getResultType()) && !long.class.equals(criteria.getResultType())) {
+                Expression<String> name = builder.lower(builder.coalesce(root.<String>get(NAME),
+                        root.<String>get(PARAM_KEY)));
+                criteria.orderBy(descending ? builder.desc(name) : builder.asc(name),
+                        builder.desc(root.get("createdAt")), builder.desc(root.get("id")));
+            }
             return null;
         };
     }
@@ -224,7 +244,7 @@ public final class AuditHistorySpecifications {
             Subquery<Integer> ownName = criteria.subquery(Integer.class);
             Root<OrganizationParameterDefinition> own = ownName.from(OrganizationParameterDefinition.class);
             ownName.select(builder.literal(1)).where(
-                    builder.equal(own.get("organizationId"), organizationId),
+                    builder.equal(own.get(ORGANIZATION_ID), organizationId),
                     builder.equal(own.get(PARAM_KEY), root.get(PARAM_KEY)),
                     builder.like(builder.lower(own.get(NAME)), pattern, LIKE_ESCAPE));
             return builder.or(

@@ -11,8 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Parses the wire sort fields of GET /audit. The combined audit service orders
- * its two sources in memory; the database helper below supports history-only queries.
+ * Parses wire sort fields for bounded, database-ordered source queries.
  * Version and id close the history order for stable page boundaries.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -47,7 +46,8 @@ public final class AuditSortResolver {
 
     /**
      * Tells whether the sort asks for the entity name. History-only queries can
-     * order it through {@link AuditHistorySpecifications}; the combined service merges in memory.
+     * order it through {@link AuditHistorySpecifications} before the bounded
+     * merge.
      *
      * @param sort field and optional direction, or null or blank
      * @return true when the field is entity_name, in any case
@@ -72,12 +72,9 @@ public final class AuditSortResolver {
     }
 
     /**
-     * Resolves database attributes for a history-only query. Actor names and
-     * source constants have no history column, so they retain newest-first here;
-     * the combined service sorts those fields after merging both sources.
-     *
-     * @param sort field and optional direction, or null or blank for the default order
-     * @return the database order, newest first for non-column fields, none for entity_name
+     * Resolves persisted order; non-column fields retain newest-first order.
+     * @param sort field and optional direction, or null for the default
+     * @return database order, or unsorted for entity_name
      */
     public static Sort resolve(String sort) {
         if (!StringUtils.hasText(sort)) {
@@ -104,4 +101,17 @@ public final class AuditSortResolver {
         orders.add(Sort.Order.desc("id"));
         return Sort.by(orders);
     }
+    /**
+     * Resolves equivalent definition attributes; their version is always one.
+     * @param sort requested wire order
+     * @return stable database order for creations
+     */
+    public static Sort resolveDefinitions(String sort) {
+        List<Sort.Order> orders = resolve(sort).stream()
+                .filter(order -> !"version".equals(order.getProperty()))
+                .map(order -> order.withProperty(UPDATED_AT.equals(order.getProperty())
+                        ? "createdAt" : order.getProperty())).toList();
+        return Sort.by(orders);
+    }
+
 }
