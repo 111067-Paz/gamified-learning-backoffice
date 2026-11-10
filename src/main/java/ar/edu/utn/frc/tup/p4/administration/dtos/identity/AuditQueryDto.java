@@ -36,7 +36,7 @@ public class AuditQueryDto {
 
     /** Allowed sort values, any case; blank keeps the default order. */
     public static final String SORT_PATTERN =
-            "^(?i)(\\s*|(occurred_at|entity_key|entity_name|actor_id)(,(asc|desc))?)$";
+            "^(?i)(\\s*|(occurred_at|entity_key|entity_name|actor_name|event_type|entity_type)(,(asc|desc))?)$";
 
     /** Audited resource, for example PAR-01. */
     @Schema(description = "Audited resource", example = "PAR-13")
@@ -77,9 +77,11 @@ public class AuditQueryDto {
 
     /** Order of the rows: field and optional direction, separated by a comma. */
     @Pattern(regexp = SORT_PATTERN, message = "sort must be one of occurred_at, entity_key, "
-            + "entity_name or actor_id, optionally followed by ,asc or ,desc")
+            + "entity_name, actor_name, event_type or entity_type, optionally followed by ,asc or ,desc")
     @Schema(description = "Order of the rows: occurred_at, entity_key, entity_name (the name the row shows, ordered "
-            + "ignoring case) or actor_id, optionally followed by ,asc or ,desc. Newest first (occurred_at,desc) by default",
+            + "ignoring case), actor_name, event_type or entity_type, optionally followed by ,asc or ,desc. "
+            + "Newest first (occurred_at,desc) by default. Actor names require reporting.export.names-enabled; "
+            + "more than 2000 filtered rows or unavailable names fall back to newest first with sort_applied=false",
             example = "entity_name,asc")
     private String sort;
 

@@ -59,20 +59,23 @@ class AuditSortResolverTest {
     @DisplayName("The direction is read ignoring case")
     void resolve_descendingInCapitals_isDescending() {
         // GIVEN / WHEN
-        Sort sort = AuditSortResolver.resolve("actor_id,DESC");
+        Sort sort = AuditSortResolver.resolve("entity_key,DESC");
 
         // THEN
-        assertThat(sort.getOrderFor("updatedBy")).isNotNull();
-        assertThat(sort.getOrderFor("updatedBy").getDirection()).isEqualTo(Sort.Direction.DESC);
+        assertThat(sort.getOrderFor("paramKey")).isNotNull();
+        assertThat(sort.getOrderFor("paramKey").getDirection()).isEqualTo(Sort.Direction.DESC);
     }
 
     @Test
-    @DisplayName("The query accepts the three fields and rejects any other, with or without direction")
+    @DisplayName("The query accepts all six sortable fields and rejects actor_id")
     void query_sortValues_areValidatedByThePattern() {
         // GIVEN / WHEN / THEN
         assertThat(violationsOfSort("occurred_at")).isEmpty();
         assertThat(violationsOfSort("entity_key,asc")).isEmpty();
-        assertThat(violationsOfSort("actor_id,desc")).isEmpty();
+        assertThat(violationsOfSort("actor_name,desc")).isEmpty();
+        assertThat(violationsOfSort("event_type,asc")).isEmpty();
+        assertThat(violationsOfSort("entity_type,desc")).isEmpty();
+        assertThat(violationsOfSort("actor_id,desc")).isNotEmpty();
         // The resolver reads any case, so the query must let it through (a client may send DESC)
         assertThat(violationsOfSort("ENTITY_KEY,DESC")).isEmpty();
         assertThat(violationsOfSort("summary_label")).isNotEmpty();
@@ -101,14 +104,14 @@ class AuditSortResolverTest {
     }
 
     @Test
-    @DisplayName("The message of a bad sort lists the four fields as they travel")
+    @DisplayName("The message of a bad sort lists the six fields as they travel")
     void query_badSort_namesTheAllowedFields() {
         // GIVEN / WHEN
         Set<ConstraintViolation<AuditQueryDto>> violations = violationsOfSort("summary_label");
 
         // THEN
         assertThat(violations).singleElement().extracting(ConstraintViolation::getMessage).isEqualTo(
-                "sort must be one of occurred_at, entity_key, entity_name or actor_id, "
+                "sort must be one of occurred_at, entity_key, entity_name, actor_name, event_type or entity_type, "
                         + "optionally followed by ,asc or ,desc");
     }
 

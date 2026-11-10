@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.mappers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -207,4 +208,52 @@ class AuditEntryMapperTest {
         assertThat(mapper.toDefinitionCreatedEntry(null, definition())).isNull();
         assertThat(mapper.toDefinitionCreatedEntry(row(), null)).isNull();
     }
+    @Test
+    @DisplayName("An organization-owned definition maps every creation field and both source constants")
+    void toOrganizationDefinitionCreatedEntry_completeDefinition_mapsEveryField() {
+        // GIVEN
+        OrganizationParameterDefinition definition = new OrganizationParameterDefinition();
+        definition.setId(ROW_ID);
+        definition.setOrganizationId(UUID.randomUUID());
+        definition.setParamKey("org.limit");
+        definition.setName("Own limit");
+        definition.setDescription("Limit description");
+        definition.setOwnerMicroservice("backoffice-service");
+        definition.setParameterType("COURSE");
+        definition.setValueType("INTEGER");
+        definition.setValidationRules(Map.of("min", 1));
+        definition.setDefaultValue(5);
+        definition.setStatus("ACTIVE");
+        definition.setCreatedAt(LocalDateTime.of(2026, 10, 6, 15, 30));
+        definition.setCreatedBy("creator");
+        // WHEN
+        AuditEntryDto entry = mapper.toOrganizationDefinitionCreatedEntry(definition);
+        // THEN
+        assertThat(entry.getEventId()).isEqualTo(ROW_ID.toString());
+        assertThat(entry.getOccurredAt()).isEqualTo("2026-10-06T15:30:00Z");
+        assertThat(entry.getActorId()).isEqualTo("creator");
+        assertThat(entry.getSource()).isEqualTo(AuditEntryMapper.SOURCE);
+        assertThat(entry.getEventType()).isEqualTo("PARAMETER_DEFINITION_CREATED");
+        assertThat(entry.getEntityType()).isEqualTo("PARAMETER_DEFINITION");
+        assertThat(entry.getEntityKey()).isEqualTo("org.limit");
+        assertThat(entry.getSummaryLabel()).isEqualTo("Own limit");
+        assertThat(entry.getOldValue()).isNull();
+        assertThat(entry.getNewValue()).isEqualTo(Map.of(
+                "param_key", "org.limit", "name", "Own limit", "description", "Limit description",
+                "owner_microservice", "backoffice-service", "parameter_type", "COURSE", "value_type", "INTEGER",
+                "validation_rules", Map.of("min", 1), "default_value", 5, "status", "ACTIVE"));
+        assertThat(entry.getPayload()).containsEntry("resource", "org.limit")
+                .containsEntry("version", 1).containsEntry("value", 5).containsEntry("reason", null);
+        assertThat(entry.getRole()).isNull();
+        assertThat(entry.getCorrelationId()).isNull();
+    }
+
+    @Test
+    @DisplayName("A missing organization-owned definition maps to null")
+    void toOrganizationDefinitionCreatedEntry_nullDefinition_returnsNull() {
+        // GIVEN / WHEN / THEN
+        assertThat(mapper.toOrganizationDefinitionCreatedEntry(null)).isNull();
+    }
+
+
 }

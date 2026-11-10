@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.mappers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
@@ -76,6 +77,29 @@ public class AuditEntryMapper {
                 .oldValue(null)
                 .newValue(created)
                 .build();
+    }
+
+    /**
+     * Maps the creation of an organization-owned definition without reading
+     * global history.
+     * @param definition definition belonging to the requested organization
+     * @return creation entry, or null for null
+     */
+    public AuditEntryDto toOrganizationDefinitionCreatedEntry(OrganizationParameterDefinition definition) {
+        if (definition == null) {
+            return null;
+        }
+        GlobalParameterHistory row = GlobalParameterHistory.builder()
+                .id(definition.getId()).paramKey(definition.getParamKey())
+                .updatedAt(definition.getCreatedAt()).updatedBy(definition.getCreatedBy())
+                .version(1).value(definition.getDefaultValue()).build();
+        ParameterDefinition metadata = ParameterDefinition.builder()
+                .paramKey(definition.getParamKey()).name(definition.getName())
+                .description(definition.getDescription()).ownerMicroservice(definition.getOwnerMicroservice())
+                .parameterType(definition.getParameterType()).valueType(definition.getValueType())
+                .validationRules(definition.getValidationRules()).defaultValue(definition.getDefaultValue())
+                .status(definition.getStatus()).build();
+        return toDefinitionCreatedEntry(row, metadata);
     }
 
     /**

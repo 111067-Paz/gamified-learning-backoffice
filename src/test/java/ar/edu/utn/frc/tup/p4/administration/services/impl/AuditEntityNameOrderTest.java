@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterReposito
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.NoOpExportNameResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -68,7 +69,8 @@ class AuditEntityNameOrderTest {
     @BeforeEach
     void setUp() {
         service = new AdministrativeAuditQueryServiceImpl(
-                historyRepository, parameterRepository, definitionRepository, new AuditEntryMapper());
+                new AuditHistoryPager(historyRepository, parameterRepository, definitionRepository,
+                        new AuditActorNameLookup(new NoOpExportNameResolver())), historyRepository, new AuditEntryMapper());
         final MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -120,7 +122,8 @@ class AuditEntityNameOrderTest {
     }
 
     private List<String> keysSortedBy(final String sort) {
-        return service.findAuditEvents(AuditQueryDto.builder().sort(sort).limit(50).build()).getItems().stream()
+        return service.findAuditEvents(AuditQueryDto.builder().sort(sort).limit(50)
+                        .eventType(List.of("PARAMETER_CHANGED")).build()).getItems().stream()
                 .map(AuditEntryDto::getEntityKey).toList();
     }
 

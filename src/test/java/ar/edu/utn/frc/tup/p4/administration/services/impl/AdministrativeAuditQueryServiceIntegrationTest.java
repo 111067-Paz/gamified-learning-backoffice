@@ -6,12 +6,13 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.NoOpExportNameResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,7 +62,8 @@ class AdministrativeAuditQueryServiceIntegrationTest {
     @BeforeEach
     void setUp() {
         service = new AdministrativeAuditQueryServiceImpl(
-                organizationRepository, parameterRepository, organizationDefinitionRepository, new AuditEntryMapper());
+                new AuditHistoryPager(organizationRepository, parameterRepository, organizationDefinitionRepository,
+                        new AuditActorNameLookup(new NoOpExportNameResolver())), organizationRepository, new AuditEntryMapper());
         actAsOrganization(TestOrganizations.ORGANIZATION_ID);
         // Only PAR-13 has a current parameter: PAR-01 must fall back to its key.
         parameterRepository.saveAndFlush(GlobalParameter.builder()
@@ -341,5 +343,53 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         assertThat(page.getTotal()).isEqualTo(4L);
         assertThat(page.getNextOffset()).isEqualTo(3);
     }
+
+    @Test
+    @DisplayName("Only organization-owned definition creations enter the page and all filters apply")
+    void findAuditEvents_organizationDefinitions_filtersAndIsolatesCreations() {
+        // GIVEN
+        saveDefinition(TestOrganizations.ORGANIZATION_ID, "org.limit", "Own %_limit", "creator", BASE);
+        saveDefinition(UUID.randomUUID(), "org.limit", "Other limit", "creator", BASE);
+        saveDefinition(TestOrganizations.ORGANIZATION_ID, "org.other", "Other own", "another", BASE.plusDays(1));
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_DEFINITION_CREATED"))
+                .resource("org.limit").actorId("creator").q("%_LIMIT")
+                .from(Instant.parse("2026-10-01T12:00:00Z")).to(Instant.parse("2026-10-01T12:00:00Z")).build();
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+        // THEN
+        assertThat(page.getTotal()).isEqualTo(1L);
+        assertThat(page.getItems()).singleElement().satisfies(entry -> {
+            assertThat(entry.getEventType()).isEqualTo("PARAMETER_DEFINITION_CREATED");
+            assertThat(entry.getEntityType()).isEqualTo("PARAMETER_DEFINITION");
+            assertThat(entry.getSummaryLabel()).isEqualTo("Own %_limit");
+        });
+        assertThat(service.findAuditEvents(AuditQueryDto.builder().eventType(query.getEventType())
+                .q("absent").build()).getTotal()).isZero();
+        assertThat(service.findAuditEvents(AuditQueryDto.builder().eventType(query.getEventType())
+                .actorId("absent").build()).getTotal()).isZero();
+        assertThat(service.findAuditEvents(AuditQueryDto.builder().eventType(query.getEventType())
+                .resource("absent").build()).getTotal()).isZero();
+        assertThat(service.findAuditEvents(AuditQueryDto.builder().eventType(query.getEventType())
+                .from(Instant.parse("2027-01-01T00:00:00Z")).build()).getTotal()).isZero();
+        assertThat(service.findAuditEvents(AuditQueryDto.builder().eventType(query.getEventType())
+                .to(Instant.parse("2026-01-01T00:00:00Z")).build()).getTotal()).isZero();
+    }
+
+    private void saveDefinition(UUID organizationId, String key, String name, String actor, LocalDateTime at) {
+        OrganizationParameterDefinition definition = new OrganizationParameterDefinition();
+        definition.setOrganizationId(organizationId);
+        definition.setParamKey(key);
+        definition.setName(name);
+        definition.setOwnerMicroservice("backoffice-service");
+        definition.setParameterType("COURSE");
+        definition.setValueType("INTEGER");
+        definition.setDefaultValue(1);
+        definition.setStatus("ACTIVE");
+        definition.setOrigin("MANUAL");
+        definition.setCreatedAt(at);
+        definition.setCreatedBy(actor);
+        organizationDefinitionRepository.saveAndFlush(definition);
+    }
+
 
 }
