@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
@@ -19,6 +20,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.CourseOrganizationVerifier;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -91,13 +94,19 @@ public class OrganizationSummaryExportService {
     /** Names of the Gateway identity headers the check reads. */
     private final AuthzProperties authzProperties;
 
+    /** Checks with course-service that the selected courses are the organization's. */
+    private final CourseOrganizationVerifier courseVerifier;
+
     /**
      * Validates the request, stores the job and starts it after commit.
      *
      * @param request ORGANIZATION_SUMMARY request, format PDF
      * @return the accepted job
      * @throws AccessDeniedException without the permission or the role
-     * @throws BackofficeException 403 when another organization is named
+     * @throws BackofficeException 403 when another organization is named or a
+     *         selected course is not of the organization
+     * @throws ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException
+     *         503 when course-service cannot verify the courses
      */
     @Transactional
     public ExportJobResponseDto requestExport(final ExportRequestDto request) {
@@ -122,10 +131,13 @@ public class OrganizationSummaryExportService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Organization not found: " + organizationId);
         }
         OrganizationSummaryRows.validate(summary, LocalDate.now(OrganizationSummaryRows.ZONE));
-        if (OrganizationSummaryRows.select(summary).isEmpty()) {
+        final List<CourseSummaryItemDto> selected = OrganizationSummaryRows.select(summary);
+        if (selected.isEmpty()) {
             throw new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, Map.of(), NO_COURSES_MESSAGE);
         }
-
+        // Only what the PDF prints is checked; one foreign course rejects the request.
+        courseVerifier.requireAllInOrganization(
+                selected.stream().map(CourseSummaryItemDto::getId).toList(), organizationId);
         final String requesterId = caller.getName();
         tenantContext.apply(ReportScope.forOrganization(organizationId));
         final ExportJob job = buildJob(request, requesterId, requesterRoleOf(caller), organizationId, summary);

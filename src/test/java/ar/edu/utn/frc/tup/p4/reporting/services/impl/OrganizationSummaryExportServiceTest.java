@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
@@ -19,6 +20,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.CourseOrganizationVerifier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +31,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -40,6 +43,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,6 +64,8 @@ class OrganizationSummaryExportServiceTest {
 
     private static final UUID SESSION_ORG = UUID.fromString("10000000-0000-4000-8000-000000000001");
     private static final UUID OTHER_ORG = UUID.fromString("20000000-0000-4000-8000-000000000002");
+    private static final String COURSE_ID = "40000000-0000-4000-8000-000000000004";
+    private static final String OUTSIDE_COURSE_ID = "50000000-0000-4000-8000-000000000005";
     private static final String USER_ID = "30000000-0000-4000-8000-000000000003";
     private static final LocalDate TODAY = LocalDate.now(OrganizationSummaryRows.ZONE);
 
@@ -77,6 +83,8 @@ class OrganizationSummaryExportServiceTest {
     private OrganizationStatusRepository organizationStatusRepository;
     @Mock
     private PermissionEvaluator permissionEvaluator;
+    @Mock
+    private CourseOrganizationVerifier courseVerifier;
 
     private final AuthzProperties authzProperties = new AuthzProperties();
 
@@ -89,7 +97,7 @@ class OrganizationSummaryExportServiceTest {
         authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
         authzProperties.getHeaders().setRoles("X-User-Roles");
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
-                accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties);
+                accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties, courseVerifier);
     }
 
     @AfterEach
@@ -294,6 +302,92 @@ class OrganizationSummaryExportServiceTest {
         verifyNoInteractions(exportJobRepository, tenantContext);
     }
 
+    // ---- Courses must belong to the organization -----------------------------------------
+
+    @Test
+    @DisplayName("Every selected course is verified against the resolved organization")
+    void requestExport_selectedCourses_areVerifiedAgainstOrganization() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(SESSION_ORG);
+
+        // WHEN
+        service.requestExport(request(null, ExportFormat.PDF));
+
+        // THEN
+        verify(courseVerifier).requireAllInOrganization(List.of(COURSE_ID), SESSION_ORG);
+        verify(exportJobRepository).save(any(ExportJob.class));
+    }
+
+    @Test
+    @DisplayName("Only the courses the summary selects are verified")
+    void requestExport_courseOutsidePeriod_isNotVerified() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(SESSION_ORG);
+        ExportRequestDto request = request(null, ExportFormat.PDF);
+        request.getOrganizationSummary().setCourses(List.of(
+                request.getOrganizationSummary().getCourses().get(0),
+                CourseSummaryItemDto.builder()
+                        .id(OUTSIDE_COURSE_ID)
+                        .name("Old")
+                        .status("FINISHED")
+                        .startDate(TODAY.minusDays(400))
+                        .endDate(TODAY.minusDays(300))
+                        .build()));
+
+        // WHEN
+        service.requestExport(request);
+
+        // THEN
+        verify(courseVerifier).requireAllInOrganization(List.of(COURSE_ID), SESSION_ORG);
+    }
+
+    @Test
+    @DisplayName("A course of another organization gets 403 and no job is stored")
+    void requestExport_foreignCourse_throwsMismatchAndStoresNothing() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
+        when(organizationStatusRepository.exists(SESSION_ORG)).thenReturn(true);
+        doThrow(new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_MISMATCH,
+                Map.of("field", "organization_summary.courses"), "courses do not belong"))
+                .when(courseVerifier).requireAllInOrganization(any(), eq(SESSION_ORG));
+
+        // WHEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> service.requestExport(request(null, ExportFormat.PDF)));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.ORGANIZATION_MISMATCH, exception.getErrorCode());
+        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+    }
+
+    @Test
+    @DisplayName("Courses service down gets 503 and no job is stored")
+    void requestExport_courseServiceDown_throwsUnavailableAndStoresNothing() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
+        when(organizationStatusRepository.exists(SESSION_ORG)).thenReturn(true);
+        doThrow(new ExternalServiceUnavailableException("course-service", "down", null))
+                .when(courseVerifier).requireAllInOrganization(any(), eq(SESSION_ORG));
+
+        // WHEN
+        ExternalServiceUnavailableException exception = assertThrows(ExternalServiceUnavailableException.class,
+                () -> service.requestExport(request(null, ExportFormat.PDF)));
+
+        // THEN
+        assertEquals(503, exception.getStatusCode().value());
+        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+    }
+
     // ---- Helpers ---------------------------------------------------------------------------
 
     private final ExportJobResponseDto expectedResponse = new ExportJobResponseDto();
@@ -327,7 +421,7 @@ class OrganizationSummaryExportServiceTest {
 
     private static ExportRequestDto request(UUID organizationId, ExportFormat format) {
         CourseSummaryItemDto course = CourseSummaryItemDto.builder()
-                .id("40000000-0000-4000-8000-000000000004")
+                .id(COURSE_ID)
                 .name("Programacion IV")
                 .status("ACTIVE")
                 .startDate(TODAY.minusDays(10))
