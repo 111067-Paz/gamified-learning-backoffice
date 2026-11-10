@@ -1,0 +1,348 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.modelmapper.ModelMapper;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@Tag("unit")
+@ExtendWith(MockitoExtension.class)
+@DisplayName("Unit tests for OrganizationSummaryExportService")
+class OrganizationSummaryExportServiceTest {
+
+    private static final UUID SESSION_ORG = UUID.fromString("10000000-0000-4000-8000-000000000001");
+    private static final UUID OTHER_ORG = UUID.fromString("20000000-0000-4000-8000-000000000002");
+    private static final String USER_ID = "30000000-0000-4000-8000-000000000003";
+    private static final LocalDate TODAY = LocalDate.now(OrganizationSummaryRows.ZONE);
+
+    @Mock
+    private ExportJobRepository exportJobRepository;
+    @Mock
+    private AsyncReportExportProcessor asyncProcessor;
+    @Mock
+    private ModelMapper modelMapper;
+    @Mock
+    private ExportAccessGuard accessGuard;
+    @Mock
+    private TenantContext tenantContext;
+    @Mock
+    private OrganizationStatusRepository organizationStatusRepository;
+    @Mock
+    private PermissionEvaluator permissionEvaluator;
+
+    private final AuthzProperties authzProperties = new AuthzProperties();
+
+    private OrganizationSummaryExportService service;
+
+    @BeforeEach
+    void setUp() {
+        authzProperties.getHeaders().setPrincipalType("X-Principal-Type");
+        authzProperties.getHeaders().setUserId("X-User-Id");
+        authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
+        authzProperties.getHeaders().setRoles("X-User-Roles");
+        service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
+                accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties);
+    }
+
+    @AfterEach
+    void tearDown() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    // ---- Organization session: the organization comes from the token ---------------------
+
+    @Test
+    @DisplayName("An organization session exports its own organization without naming it")
+    void requestExport_organizationSession_storesJobUnderSessionOrganization() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(SESSION_ORG);
+
+        // WHEN
+        ExportJobResponseDto response = service.requestExport(request(null, ExportFormat.PDF));
+
+        // THEN
+        ExportJob saved = savedJob();
+        assertEquals(SESSION_ORG, saved.getOrganizationId());
+        assertEquals(ExportType.ORGANIZATION_SUMMARY, saved.getExportType());
+        assertEquals("ADMIN", saved.getRequesterRole());
+        verify(tenantContext).apply(ReportScope.forOrganization(SESSION_ORG));
+        verify(permissionEvaluator).require(any(), eq(BackofficePermissions.ORGANIZATION_REPORTS_READ),
+                eq(new String[] {"ADMIN"}));
+        verify(asyncProcessor).processExportAsync(saved.getId());
+        assertSame(expectedResponse, response);
+    }
+
+    @Test
+    @DisplayName("An organization session may name its own organization in the request")
+    void requestExport_organizationSessionNamingItself_isAccepted() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(SESSION_ORG);
+
+        // WHEN
+        service.requestExport(request(SESSION_ORG, ExportFormat.PDF));
+
+        // THEN
+        assertEquals(SESSION_ORG, savedJob().getOrganizationId());
+    }
+
+    @Test
+    @DisplayName("An organization session naming another organization is refused with ORGANIZATION_MISMATCH")
+    void requestExport_organizationSessionNamingAnother_throwsMismatch() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
+
+        // WHEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> service.requestExport(request(OTHER_ORG, ExportFormat.PDF)));
+
+        // THEN
+        assertEquals(403, exception.getStatusCode().value());
+        assertEquals(BackofficeErrorCode.ORGANIZATION_MISMATCH, exception.getErrorCode());
+        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+    }
+
+    @Test
+    @DisplayName("An organization session without the organization reports permission is denied")
+    void requestExport_organizationSessionWithoutPermission_throwsAccessDenied() {
+        // GIVEN
+        session(SESSION_ORG, "PROFESSOR");
+        when(accessGuard.currentCaller()).thenReturn(caller("ROLE_PROFESSOR"));
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(), eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), any(String[].class));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class,
+                () -> service.requestExport(request(null, ExportFormat.PDF)));
+        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+    }
+
+    @Test
+    @DisplayName("A permitted caller who is not ADMIN keeps its own role on the job")
+    void requestExport_organizationSessionGestor_storesItsRole() {
+        // GIVEN
+        session(SESSION_ORG, "GESTOR");
+        Authentication caller = caller("ROLE_GESTOR");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(false);
+        acceptJobs(SESSION_ORG);
+
+        // WHEN
+        service.requestExport(request(null, ExportFormat.PDF));
+
+        // THEN
+        assertEquals("GESTOR", savedJob().getRequesterRole());
+    }
+
+    @Test
+    @DisplayName("A permitted caller without any role is stored with a role that grants nothing")
+    void requestExport_organizationSessionWithoutRole_storesNeutralRole() {
+        // GIVEN
+        session(SESSION_ORG, "");
+        Authentication caller = caller("SCOPE_reports");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(false);
+        acceptJobs(SESSION_ORG);
+
+        // WHEN
+        service.requestExport(request(null, ExportFormat.PDF));
+
+        // THEN
+        assertEquals("NONE", savedJob().getRequesterRole());
+    }
+
+    @Test
+    @DisplayName("An organization summary other than PDF is refused with 400")
+    void requestExport_organizationSessionCsv_throwsBadRequest() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
+
+        // WHEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> service.requestExport(request(null, ExportFormat.CSV)));
+
+        // THEN
+        assertEquals(400, exception.getStatusCode().value());
+        verifyNoInteractions(exportJobRepository);
+    }
+
+    // ---- Platform session: the organization comes from the request -----------------------
+
+    @Test
+    @DisplayName("A platform administrator exports the organization named in the request")
+    void requestExport_platformAdmin_storesJobUnderRequestedOrganization() {
+        // GIVEN
+        session(null, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(OTHER_ORG);
+
+        // WHEN
+        service.requestExport(request(OTHER_ORG, ExportFormat.PDF));
+
+        // THEN
+        assertEquals(OTHER_ORG, savedJob().getOrganizationId());
+        verify(tenantContext).apply(ReportScope.forOrganization(OTHER_ORG));
+        verifyNoInteractions(permissionEvaluator);
+    }
+
+    @Test
+    @DisplayName("A platform caller who is not an administrator is denied")
+    void requestExport_platformNonAdmin_throwsAccessDenied() {
+        // GIVEN
+        session(null, "PROFESSOR");
+        Authentication caller = caller("ROLE_PROFESSOR");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(false);
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class,
+                () -> service.requestExport(request(OTHER_ORG, ExportFormat.PDF)));
+        verifyNoInteractions(exportJobRepository, tenantContext);
+    }
+
+    @Test
+    @DisplayName("A platform administrator who names no organization gets 400")
+    void requestExport_platformWithoutOrganization_throwsBadRequest() {
+        // GIVEN
+        session(null, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+
+        // WHEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> service.requestExport(request(null, ExportFormat.PDF)));
+
+        // THEN
+        assertEquals(400, exception.getStatusCode().value());
+        verify(exportJobRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("An organization missing from the lifecycle read model gets 404")
+    void requestExport_unknownOrganization_throwsNotFound() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
+        when(organizationStatusRepository.exists(SESSION_ORG)).thenReturn(false);
+
+        // WHEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> service.requestExport(request(null, ExportFormat.PDF)));
+
+        // THEN
+        assertEquals(404, exception.getStatusCode().value());
+        verifyNoInteractions(exportJobRepository, tenantContext);
+    }
+
+    // ---- Helpers ---------------------------------------------------------------------------
+
+    private final ExportJobResponseDto expectedResponse = new ExportJobResponseDto();
+
+    private void acceptJobs(UUID organizationId) {
+        when(organizationStatusRepository.exists(organizationId)).thenReturn(true);
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(modelMapper.map(any(ExportJob.class), eq(ExportJobResponseDto.class))).thenReturn(expectedResponse);
+    }
+
+    private ExportJob savedJob() {
+        ArgumentCaptor<ExportJob> captor = ArgumentCaptor.forClass(ExportJob.class);
+        verify(exportJobRepository).save(captor.capture());
+        return captor.getValue();
+    }
+
+    private static Authentication caller(String authority) {
+        return new UsernamePasswordAuthenticationToken(USER_ID, null, List.of(new SimpleGrantedAuthority(authority)));
+    }
+
+    private static void session(UUID organizationId, String roles) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", USER_ID);
+        request.addHeader("X-User-Roles", roles);
+        if (organizationId != null) {
+            request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        }
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private static ExportRequestDto request(UUID organizationId, ExportFormat format) {
+        CourseSummaryItemDto course = CourseSummaryItemDto.builder()
+                .id("40000000-0000-4000-8000-000000000004")
+                .name("Programacion IV")
+                .status("ACTIVE")
+                .startDate(TODAY.minusDays(10))
+                .endDate(TODAY.plusDays(60))
+                .build();
+        OrganizationSummaryFiltersDto summary = OrganizationSummaryFiltersDto.builder()
+                .from(TODAY.minusDays(29))
+                .to(TODAY)
+                .courses(List.of(course))
+                .build();
+        return ExportRequestDto.builder()
+                .exportType(ExportType.ORGANIZATION_SUMMARY)
+                .format(format)
+                .organizationId(organizationId)
+                .organizationSummary(summary)
+                .build();
+    }
+}

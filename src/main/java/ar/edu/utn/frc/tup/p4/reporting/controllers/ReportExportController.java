@@ -46,7 +46,7 @@ public class ReportExportController {
     /** Service handling report exports and secure downloads. */
     private final ReportExportService reportExportService;
 
-    /** Service of the platform organization summary, which names its organization in the request. */
+    /** Organization summary, for an organization or a platform admin. */
     private final OrganizationSummaryExportService organizationSummaryExportService;
 
     /**

@@ -53,8 +53,8 @@ public class ExportRequestDto {
     private ReportConfigDto config;
 
     /**
-     * Organization the export is about (ORGANIZATION_SUMMARY only, platform administrators).
-     * It is never taken from the session tenant for that type.
+     * Organization of an ORGANIZATION_SUMMARY. A platform session names it;
+     * an organization session may omit or repeat its own (else 403).
      */
     @JsonProperty("organization_id")
     private UUID organizationId;

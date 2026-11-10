@@ -1,7 +1,14 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
+import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
@@ -20,6 +27,7 @@ import org.modelmapper.ModelMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -30,12 +38,14 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Requests the ORGANIZATION_SUMMARY export: a platform administrator asks for one organization
- * named in the request, never the organization of the session. The job is stored under that
- * organization, so its row-level security and its file belong to it.
+ * Requests the ORGANIZATION_SUMMARY export of one organization.
+ * An organization session exports its own one (org-reports permission);
+ * a platform administrator names it in the request. The job is stored
+ * under that organization, so its row-level security and file are its.
  */
 @Service
 @Slf4j
@@ -44,6 +54,18 @@ public class OrganizationSummaryExportService {
 
     /** Message of a summary that has no course in its period. */
     static final String NO_COURSES_MESSAGE = "There are no courses in the period for this organization.";
+
+    /** Legacy role of the organization reports, without enforced grants. */
+    private static final String[] ORGANIZATION_REPORTS_LEGACY_ROLES = {"ADMIN"};
+
+    /** Role stored for an administrator. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
+    /** Role stored for a caller without one: it grants nothing. */
+    private static final String NO_ROLE = "NONE";
+
+    /** Prefix of the role authorities. */
+    private static final String ROLE_PREFIX = "ROLE_";
 
     /** Repository of export jobs. */
     private final ExportJobRepository exportJobRepository;
@@ -63,29 +85,35 @@ public class OrganizationSummaryExportService {
     /** Checks that the organization exists in the lifecycle read model. */
     private final OrganizationStatusRepository organizationStatusRepository;
 
+    /** Checks the org-reports permission of an organization session. */
+    private final PermissionEvaluator permissionEvaluator;
+
+    /** Names of the Gateway identity headers the check reads. */
+    private final AuthzProperties authzProperties;
+
     /**
-     * Validates the request, stores the job under the requested organization and starts it after
-     * the commit.
+     * Validates the request, stores the job and starts it after commit.
      *
-     * @param request export request with organization_id, organization_summary and format PDF
+     * @param request ORGANIZATION_SUMMARY request, format PDF
      * @return the accepted job
-     * @throws AccessDeniedException when the caller is not a platform administrator
-     * @throws ResponseStatusException 400 for a missing or invalid field, 404 for an unknown organization
-     * @throws BusinessRuleViolationException when the period holds no course
+     * @throws AccessDeniedException without the permission or the role
+     * @throws BackofficeException 403 when another organization is named
      */
     @Transactional
     public ExportJobResponseDto requestExport(final ExportRequestDto request) {
         final Authentication caller = accessGuard.currentCaller();
-        if (!accessGuard.isAdmin(caller)) {
+        final Optional<UUID> sessionOrganization = OrganizationContext.currentOrganizationId();
+        if (sessionOrganization.isPresent()) {
+            requireOrganizationReports();
+        } else if (!accessGuard.isAdmin(caller)) {
             throw new AccessDeniedException("Only platform administrators can export an organization summary");
         }
         if (request.getFormat() != ExportFormat.PDF) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "organization summary is available only as PDF");
         }
-        final UUID organizationId = request.getOrganizationId();
-        if (organizationId == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "organization_id is mandatory for organization summary exports");
-        }
+        final UUID organizationId = sessionOrganization.isPresent()
+                ? sessionOrganizationOf(sessionOrganization.get(), request)
+                : requestedOrganizationOf(request);
         final OrganizationSummaryFiltersDto summary = request.getOrganizationSummary();
         if (summary == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "organization_summary is mandatory for organization summary exports");
@@ -100,13 +128,60 @@ public class OrganizationSummaryExportService {
 
         final String requesterId = caller.getName();
         tenantContext.apply(ReportScope.forOrganization(organizationId));
-        final ExportJob job = buildJob(request, requesterId, organizationId, summary);
+        final ExportJob job = buildJob(request, requesterId, requesterRoleOf(caller), organizationId, summary);
         final ExportJob saved = exportJobRepository.save(job);
         dispatchAfterCommit(saved.getId());
         return modelMapper.map(saved, ExportJobResponseDto.class);
     }
 
-    private ExportJob buildJob(final ExportRequestDto request, final String requesterId,
+    // Every course of the organization: the org-reports permission,
+    // not only the export permission of the endpoint.
+    private void requireOrganizationReports() {
+        final AuthzIdentity identity = AuthzIdentity.current(authzProperties.getHeaders());
+        try {
+            permissionEvaluator.require(identity, BackofficePermissions.ORGANIZATION_REPORTS_READ,
+                    ORGANIZATION_REPORTS_LEGACY_ROLES);
+        } catch (PermissionDeniedException denied) {
+            throw new AccessDeniedException("The organization summary needs the organization reports permission",
+                    denied);
+        }
+    }
+
+    // The token names it; the request may repeat it, never change it.
+    private static UUID sessionOrganizationOf(final UUID sessionOrganization, final ExportRequestDto request) {
+        final UUID requested = request.getOrganizationId();
+        if (requested != null && !requested.equals(sessionOrganization)) {
+            throw new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_MISMATCH,
+                    Map.of("field", OrganizationContext.ORGANIZATION_QUERY_PARAM),
+                    "organization_id does not match the organization context");
+        }
+        return sessionOrganization;
+    }
+
+    // A platform session has no organization: the request names it.
+    private static UUID requestedOrganizationOf(final ExportRequestDto request) {
+        final UUID requested = request.getOrganizationId();
+        if (requested == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "organization_id is mandatory for organization summary exports");
+        }
+        return requested;
+    }
+
+    // The worker rechecks the requester with this role in legacy mode.
+    private String requesterRoleOf(final Authentication caller) {
+        if (accessGuard.isAdmin(caller)) {
+            return ADMIN_ROLE;
+        }
+        return caller.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .filter(authority -> authority != null && authority.startsWith(ROLE_PREFIX))
+                .map(authority -> authority.substring(ROLE_PREFIX.length()))
+                .findFirst()
+                .orElse(NO_ROLE);
+    }
+
+    private ExportJob buildJob(final ExportRequestDto request, final String requesterId, final String requesterRole,
                                final UUID organizationId, final OrganizationSummaryFiltersDto summary) {
         final UUID jobId = UUID.randomUUID();
         final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -114,7 +189,7 @@ public class OrganizationSummaryExportService {
         final ExportJob job = new ExportJob();
         job.setId(jobId);
         job.setRequesterId(requesterId);
-        job.setRequesterRole("ADMIN");
+        job.setRequesterRole(requesterRole);
         job.setOrganizationId(organizationId);
         job.setCourseId(null);
         job.setExportType(ExportType.ORGANIZATION_SUMMARY);
