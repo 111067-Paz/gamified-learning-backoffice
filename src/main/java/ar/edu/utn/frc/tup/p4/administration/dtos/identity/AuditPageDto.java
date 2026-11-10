@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.dtos.identity;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -35,4 +36,11 @@ public class AuditPageDto {
     @JsonProperty("next_offset")
     @JsonAlias("nextOffset")
     private Integer nextOffset;
+
+    /** Whether the requested sort was applied instead of a newest-first fallback. */
+    @JsonProperty("sort_applied")
+    @Schema(description = "False when actor_name falls back to newest first: more than 2000 filtered rows "
+            + "or no actor names are available (including disabled directory lookup)")
+    @Builder.Default
+    private boolean sortApplied = true;
 }

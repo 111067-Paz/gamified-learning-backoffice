@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistor
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.AccessLevel;
@@ -129,6 +130,42 @@ public final class AuditHistorySpecifications {
             filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get(UPDATED_AT), to));
         }
         return Specification.allOf(filters);
+    }
+
+    /**
+     * Selects creation rows only from definitions owned by the requested organization.
+     * @param filter normalized audit filters
+     * @param organizationId owning organization
+     * @param text optional literal, case-insensitive free text
+     * @return tenant-scoped creation filters
+     */
+    public static Specification<OrganizationParameterDefinition> ofDefinitions(AuditHistoryFilter filter,
+                                                                                UUID organizationId,
+                                                                                String text) {
+        return (root, criteria, builder) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(builder.equal(root.get("organizationId"), organizationId));
+            if (filter.resource() != null) {
+                predicates.add(builder.equal(root.get(PARAM_KEY), filter.resource()));
+            }
+            if (filter.actorId() != null) {
+                predicates.add(builder.equal(root.get("createdBy"), filter.actorId()));
+            }
+            if (filter.from() != null) {
+                predicates.add(builder.greaterThanOrEqualTo(root.get("createdAt"), toUtc(filter.from())));
+            }
+            if (filter.to() != null) {
+                predicates.add(builder.lessThanOrEqualTo(root.get("createdAt"), toUtc(filter.to())));
+            }
+            if (StringUtils.hasText(text)) {
+                String pattern = "%" + escapeLike(text.trim().toLowerCase(Locale.ROOT)) + "%";
+                predicates.add(builder.or(
+                        builder.like(builder.lower(root.get(PARAM_KEY)), pattern, LIKE_ESCAPE),
+                        builder.like(builder.lower(root.get(NAME)), pattern, LIKE_ESCAPE),
+                        builder.like(builder.lower(root.get("createdBy")), pattern, LIKE_ESCAPE)));
+            }
+            return builder.and(predicates.toArray(new Predicate[0]));
+        };
     }
 
     /**

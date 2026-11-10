@@ -11,9 +11,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Turns the {@code sort} parameter of GET /audit into the query order.
- * The field names are the ones of the wire, not of the entity.
- * Version and id close the order, so rows never swap places between pages.
+ * Parses the wire sort fields of GET /audit. The combined audit service orders
+ * its two sources in memory; the database helper below supports history-only queries.
+ * Version and id close the history order for stable page boundaries.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AuditSortResolver {
@@ -31,15 +31,23 @@ public final class AuditSortResolver {
     /** Entity attribute behind each wire field. */
     private static final Map<String, String> ATTRIBUTES = Map.of(
             OCCURRED_AT, UPDATED_AT,
-            "entity_key", "paramKey",
-            "actor_id", "updatedBy");
+            "entity_key", "paramKey");
 
     /** Wire field of the name the row shows, which no column of the history holds. */
     private static final String ENTITY_NAME = "entity_name";
 
     /**
-     * Tells whether the sort asks for the entity name, which lives in other
-     * tables and is ordered by {@link AuditHistorySpecifications}.
+     * Reads the requested wire field in a canonical form.
+     * @param sort wire sort, or null or blank
+     * @return lower-case field, empty for the default order
+     */
+    public static String field(String sort) {
+        return StringUtils.hasText(sort) ? sort.trim().split(",", 2)[0].toLowerCase(Locale.ROOT) : "";
+    }
+
+    /**
+     * Tells whether the sort asks for the entity name. History-only queries can
+     * order it through {@link AuditHistorySpecifications}; the combined service merges in memory.
      *
      * @param sort field and optional direction, or null or blank
      * @return true when the field is entity_name, in any case
@@ -64,10 +72,12 @@ public final class AuditSortResolver {
     }
 
     /**
-     * Resolves a sort parameter that already passed the pattern of the query.
+     * Resolves database attributes for a history-only query. Actor names and
+     * source constants have no history column, so they retain newest-first here;
+     * the combined service sorts those fields after merging both sources.
      *
      * @param sort field and optional direction, or null or blank for the default order
-     * @return the order, newest first without a sort, none for entity_name
+     * @return the database order, newest first for non-column fields, none for entity_name
      */
     public static Sort resolve(String sort) {
         if (!StringUtils.hasText(sort)) {

@@ -349,7 +349,7 @@ class AdministrativeAuditControllerTest {
     }
 
     @ParameterizedTest(name = "sort={0} returns 400")
-    @ValueSource(strings = {"summary_label", "entity_name,up", "entity_name,asc,desc", "unknown"})
+    @ValueSource(strings = {"summary_label", "entity_name,up", "entity_name,asc,desc", "unknown", "actor_id,asc"})
     @DisplayName("GET audit with an unknown sort field or direction returns 400 without reading the audit")
     void findAuditEvents_withInvalidSort_returns400(String sort) throws Exception {
         // GIVEN
@@ -362,12 +362,13 @@ class AdministrativeAuditControllerTest {
         result.andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("sort must be one of occurred_at, entity_key, "
-                        + "entity_name or actor_id, optionally followed by ,asc or ,desc"));
+                        + "entity_name, actor_name, event_type or entity_type, optionally followed by ,asc or ,desc"));
         verifyNoInteractions(auditQueryService);
     }
 
     @ParameterizedTest(name = "sort={0} is forwarded")
-    @ValueSource(strings = {"occurred_at", "entity_key,desc", "entity_name", "ENTITY_NAME,DESC", "actor_id,asc",
+    @ValueSource(strings = {"occurred_at", "entity_key,desc", "entity_name", "ENTITY_NAME,DESC", "actor_name,asc",
+            "event_type,asc", "entity_type,desc",
             "", "  "})
     @DisplayName("GET audit forwards an allowed or blank sort to the service")
     void findAuditEvents_withAllowedSort_forwardsIt(String sort) throws Exception {
@@ -380,6 +381,21 @@ class AdministrativeAuditControllerTest {
         // THEN
         result.andExpect(status().isOk());
         assertEquals(sort, capturedQuery().getSort());
+    }
+
+    @Test
+    @DisplayName("GET audit exposes the fallback notice as sort_applied, never camelCase")
+    void findAuditEvents_nameSortFallback_exposesSnakeCaseFlag() throws Exception {
+        // GIVEN
+        AuditPageDto page = samplePage();
+        page.setSortApplied(false);
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(page);
+        // WHEN
+        ResultActions result = mockMvc.perform(getAuditAs("ADMIN").param("sort", "actor_name"));
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.sort_applied").value(false))
+                .andExpect(jsonPath("$.sortApplied").doesNotExist());
     }
 
     @ParameterizedTest(name = "limit={0} is accepted")
