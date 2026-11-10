@@ -402,6 +402,9 @@ encabezados y los valores de la tabla siguen en español (los comparte el CSV).
 alcance que usará el archivo. Si no hay ninguna responde **422 `BACKOFFICE_EXPORT_NO_DATA`** y no crea el job,
 para CSV, PDF y XLSX. Vale para las exportaciones asíncronas de este endpoint; `CsatKpiExportServiceImpl` no
 pasa por esta comprobación.
+En un reporte `DYNAMIC_METRICS` el 422 trae en `params` lo que la pantalla necesita para explicar por qué: `unavailable_metrics`
+(las métricas pedidas que hoy no se pueden calcular, como lista de códigos; falta si todas se pueden) y `minimum_sample` (PAR-18,
+el mínimo de personas que piden las métricas agregadas). Los demás tipos responden `params` vacío.
 
 **Export `DYNAMIC_METRICS`**: ejecuta el motor de `POST /reports/run` con la definición del pedido y escribe
 **todas** sus filas (sin paginar) en CSV, PDF o Excel. El pedido lleva **exactamente una** de dos fuentes, con
@@ -424,7 +427,8 @@ los mismos nombres y reglas que `/reports/run`:
   `export_job.report_definition`.
 - Columnas: una por dimensión del `group_by`, una por métrica que se puede calcular hoy (con su unidad) y
   `Período`. Una métrica no calculable no tiene columna; si no queda ninguna, 400
-  `BACKOFFICE_REPORT_METRIC_REQUIRED`. Sin dato es una celda vacía, nunca `0`.
+  `BACKOFFICE_REPORT_METRIC_REQUIRED` con `params.unavailable_metrics` (las métricas pedidas, que son las que no se pueden calcular).
+  Sin dato es una celda vacía, nunca `0`.
 - **El archivo no avisa qué métricas se omitieron.** `/reports/run` las informa en `unavailable_metrics` y
   el constructor del front deshabilita las que el catálogo no ofrece, así que solo se omiten en una
   definición vieja (una plantilla guardada antes de que cambiara el catálogo, por ejemplo).

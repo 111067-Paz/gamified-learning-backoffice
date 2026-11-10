@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ExecutableMetrics;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -17,6 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -35,6 +39,12 @@ public class ExportDataPrecheck {
     static final String NO_DATA_MESSAGE =
             "There is no data to export for this report";
 
+    /** Param naming the requested metrics that cannot be computed today. */
+    static final String UNAVAILABLE_METRICS_PARAM = "unavailable_metrics";
+
+    /** Param with the minimum number of people (PAR-18) the aggregated metrics need. */
+    static final String MINIMUM_SAMPLE_PARAM = "minimum_sample";
+
     /** Formats the rows of each report type. */
     private final ReportDatasetFormatter datasetFormatter;
 
@@ -52,6 +62,9 @@ public class ExportDataPrecheck {
 
     /** Tells whether the parameter history has changes. */
     private final ParameterAuditRows parameterAuditRows;
+
+    /** Tells which metrics of a dynamic report can be computed today. */
+    private final ExecutableMetrics executableMetrics;
 
     /**
      * Refuses a report that has no rows.
@@ -88,9 +101,35 @@ public class ExportDataPrecheck {
         });
         if (Boolean.TRUE.equals(empty)) {
             throw new BusinessRuleViolationException(
-                    BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, Map.of(),
+                    BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA,
+                    noDataParams(type, definition, minimumSample),
                     NO_DATA_MESSAGE);
         }
+    }
+
+    // Only a dynamic report has something to say: the metrics the engine
+    // cannot compute today (they are dropped from the file) and PAR-18, which
+    // the aggregated ones need. Nothing about the data itself leaves here.
+    private Map<String, Object> noDataParams(final ExportType type,
+                                             final ReportConfigDto definition,
+                                             final int minimumSample) {
+        if (type != ExportType.DYNAMIC_METRICS || definition == null) {
+            return Map.of();
+        }
+        final List<ReportMetric> requested = definition.getMetrics() == null
+                ? List.of() : definition.getMetrics();
+        final List<ReportMetric> executable = executableMetrics.of(requested);
+        final List<String> unavailable = requested.stream()
+                .filter(metric -> metric != null && !executable.contains(metric))
+                .map(ReportMetric::name)
+                .distinct()
+                .toList();
+        final Map<String, Object> params = new LinkedHashMap<>();
+        if (!unavailable.isEmpty()) {
+            params.put(UNAVAILABLE_METRICS_PARAM, unavailable);
+        }
+        params.put(MINIMUM_SAMPLE_PARAM, minimumSample);
+        return params;
     }
 
     // The student reports and the audit ask the database for one row.

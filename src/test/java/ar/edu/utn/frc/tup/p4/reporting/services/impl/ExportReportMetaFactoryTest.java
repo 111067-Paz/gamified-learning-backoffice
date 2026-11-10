@@ -138,15 +138,19 @@ class ExportReportMetaFactoryTest {
     }
 
     @Test
-    @DisplayName("build for a dynamic report of an organization without course names the whole organization")
-    void build_dynamicMetricsOfAnOrganizationWithoutCourse_namesTheWholeOrganization() {
-        // GIVEN / WHEN
-        ExportReportMeta meta = factory.build(job(ExportType.DYNAMIC_METRICS, null), GENERATED_AT, 12, ExportReportMeta.Organization.NONE);
+    @DisplayName("build for a dynamic report of an organization without course says all the courses")
+    void build_dynamicMetricsOfAnOrganizationWithoutCourse_saysAllTheCourses() {
+        // GIVEN
+        ExportJob dynamicJob = job(ExportType.DYNAMIC_METRICS, null);
+
+        // WHEN
+        ExportReportMeta meta = factory.build(dynamicJob, GENERATED_AT, 12, ExportReportMeta.Organization.NONE);
 
         // THEN
         assertEquals("Reporte de métricas personalizado", meta.title());
         assertEquals("12", valueOf(meta, ES.get("label.records")));
         assertEquals(ES.get("course.whole_organization"), valueOf(meta, ES.get("label.course")));
+        assertEquals("Todos los cursos", valueOf(meta, ES.get("label.course")));
     }
 
     @Test
