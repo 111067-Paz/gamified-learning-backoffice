@@ -122,6 +122,7 @@ public class ExportDataPrecheck {
         final List<String> unavailable = requested.stream()
                 .filter(metric -> metric != null && !executable.contains(metric))
                 .map(ReportMetric::name)
+                .distinct()
                 .toList();
         final Map<String, Object> params = new LinkedHashMap<>();
         if (!unavailable.isEmpty()) {

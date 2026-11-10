@@ -174,6 +174,25 @@ class ExportDataPrecheckTest {
     }
 
     @Test
+    @DisplayName("requireData names an unavailable metric once, however many times the definition repeats it")
+    void requireData_dynamicReportWithRepeatedUnavailableMetric_namesItOnce() {
+        // GIVEN
+        ReportConfigDto definition = ReportConfigDto.builder().courseId(COURSE_ID)
+                .metrics(List.of(ReportMetric.AI_TUTOR_USAGE, ReportMetric.AI_TUTOR_USAGE)).build();
+        when(minimumSampleProvider.getMinimumSample(ORGANIZATION_ID)).thenReturn(MINIMUM_SAMPLE);
+        when(executableMetrics.of(definition.getMetrics())).thenReturn(List.of());
+        when(datasetFormatter.getDynamicTable(eq(definition), any(ReportScope.class), eq(MINIMUM_SAMPLE)))
+                .thenReturn(ExportTable.of(List.of("Período"), List.of()));
+
+        // WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> precheck.requireData(ExportType.DYNAMIC_METRICS, COURSE_ID, ORGANIZATION_ID, null, definition));
+
+        // THEN
+        assertEquals(List.of("AI_TUTOR_USAGE"), thrown.getParams().get(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM));
+    }
+
+    @Test
     @DisplayName("requireData leaves the unavailable metrics out of the params when every metric can be computed")
     void requireData_dynamicReportWithOnlyComputableMetrics_givesOnlyTheMinimumSample() {
         // GIVEN

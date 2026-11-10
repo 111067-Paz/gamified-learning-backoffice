@@ -29,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -227,6 +228,78 @@ class DynamicExportDefinitionCodecTest {
         assertThat(thrown.getErrorCode()).isEqualTo(BackofficeErrorCode.BACKOFFICE_REPORT_METRIC_REQUIRED);
         assertThat(thrown.getParams()).containsEntry("field", "metrics")
                 .containsEntry(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM, List.of("CSAT_SATISFIED_PCT"));
+    }
+
+    @Test
+    @DisplayName("resolve answers a 400, not a failure, for a definition without a metrics list")
+    void resolve_nullMetrics_throwsMetricRequiredWithoutNames() {
+        // GIVEN
+        ReportConfigDto config = config("C-1", null);
+
+        // WHEN
+        InvalidReportDefinitionException thrown = assertThrows(InvalidReportDefinitionException.class,
+                () -> codec.resolve(ExportType.DYNAMIC_METRICS, inline(config), REQUESTER));
+
+        // THEN
+        assertThat(thrown.getErrorCode()).isEqualTo(BackofficeErrorCode.BACKOFFICE_REPORT_METRIC_REQUIRED);
+        assertThat(thrown.getParams()).isEqualTo(Map.of("field", "metrics"));
+    }
+
+    @Test
+    @DisplayName("resolve answers a 400, not a failure, for a metrics list with a null in it")
+    void resolve_nullInsideMetrics_throwsInvalidValue() {
+        // GIVEN
+        ReportConfigDto config = config("C-1", Arrays.asList(ReportMetric.APPROVAL_RATE, null));
+
+        // WHEN
+        InvalidReportDefinitionException thrown = assertThrows(InvalidReportDefinitionException.class,
+                () -> codec.resolve(ExportType.DYNAMIC_METRICS, inline(config), REQUESTER));
+
+        // THEN
+        assertThat(thrown.getErrorCode()).isEqualTo(BackofficeErrorCode.VALIDATION_INVALID_VALUE);
+        assertThat(thrown.getParams()).isEqualTo(Map.of("field", "metrics"));
+    }
+
+    @Test
+    @DisplayName("noneComputableParams gives only the field when the definition has no metrics list")
+    void noneComputableParams_nullMetrics_givesOnlyTheField() {
+        // GIVEN
+        ReportConfigDto definition = config("C-1", null);
+
+        // WHEN
+        Map<String, Object> params = DynamicExportDefinitionCodec.noneComputableParams(definition);
+
+        // THEN
+        assertThat(params).isEqualTo(Map.of("field", "metrics"));
+    }
+
+    @Test
+    @DisplayName("noneComputableParams skips a null metric and names each of the others once")
+    void noneComputableParams_nullAndRepeatedMetrics_namesEachOnce() {
+        // GIVEN
+        ReportConfigDto definition = config("C-1", Arrays.asList(ReportMetric.AI_TUTOR_USAGE, null,
+                ReportMetric.AI_TUTOR_USAGE, ReportMetric.LATE_SUBMISSIONS));
+
+        // WHEN
+        Map<String, Object> params = DynamicExportDefinitionCodec.noneComputableParams(definition);
+
+        // THEN
+        assertThat(params).containsEntry("field", "metrics")
+                .containsEntry(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM,
+                        List.of("AI_TUTOR_USAGE", "LATE_SUBMISSIONS"));
+    }
+
+    @Test
+    @DisplayName("noneComputableParams gives only the field when the list holds nothing but nulls")
+    void noneComputableParams_onlyNulls_givesOnlyTheField() {
+        // GIVEN
+        ReportConfigDto definition = config("C-1", Arrays.asList(null, null));
+
+        // WHEN
+        Map<String, Object> params = DynamicExportDefinitionCodec.noneComputableParams(definition);
+
+        // THEN
+        assertThat(params).isEqualTo(Map.of("field", "metrics"));
     }
 
     @Test

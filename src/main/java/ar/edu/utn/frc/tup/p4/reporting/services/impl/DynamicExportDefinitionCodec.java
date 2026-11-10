@@ -21,6 +21,7 @@ import org.springframework.util.StringUtils;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Resolves the definition of a DYNAMIC_METRICS export, keeps it in the job and
@@ -151,13 +152,23 @@ public class DynamicExportDefinitionCodec {
         }
     }
 
-    // None of the requested metrics can be computed, so all of them are named:
-    // the screen reads which ones they are instead of "choose a metric".
-    private static Map<String, Object> noneComputableParams(final ReportConfigDto definition) {
+    /**
+     * Params of the 400 when no requested metric can be computed: the field and
+     * the metrics asked for, so the screen names them. It does not rely on the
+     * validator's clean list: a client mistake must never become a 500.
+     * @param definition definition of the export
+     * @return the field and the names of the requested metrics, when there are any
+     */
+    static Map<String, Object> noneComputableParams(final ReportConfigDto definition) {
         final Map<String, Object> params = new LinkedHashMap<>();
         params.put("field", "metrics");
-        if (!definition.getMetrics().isEmpty()) {
-            params.put(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM, namesOf(definition.getMetrics()));
+        final List<String> names = definition.getMetrics() == null ? List.of() : definition.getMetrics().stream()
+                .filter(Objects::nonNull)
+                .map(Enum::name)
+                .distinct()
+                .toList();
+        if (!names.isEmpty()) {
+            params.put(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM, names);
         }
         return params;
     }
