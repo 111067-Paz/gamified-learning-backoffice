@@ -182,6 +182,7 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 | `REPORTING_T08_LIVES_FAILURE_BACKOFF` | `5m` | Pausa del curso ante falla de T08 |
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
 | `REPORTING_EXPORT_NAMES_ENABLED` | `false` | Nombres de alumnos, autores y cursos en los exports, desde Usuarios y Cursos (#254); necesita `users.directory.by-ids` y `course.cohorts.read` |
+| `REPORTING_ORGANIZATION_SUMMARY_COURSE_VERIFICATION` | `enforce` | Verifica en Cursos que cada curso del PDF de resumen de organización sea de la organización (sesión de organización y de plataforma): 404 o id no UUID da 403 `ORGANIZATION_MISMATCH`; Cursos caído, 5xx o sin token da 503. No depende de `REPORTING_EXPORT_NAMES_ENABLED`. Necesita el scope `course.cohorts.read` en las necesidades de `backoffice-service` del registro de tpi-system-compose y el secreto de servicio. `off` no llama a Cursos, registra un WARN y el PDF indica que los cursos no están verificados |
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
 | `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |
