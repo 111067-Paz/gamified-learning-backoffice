@@ -13,9 +13,9 @@ import lombok.Setter;
 import java.time.LocalDate;
 
 /**
- * One course of an ORGANIZATION_SUMMARY export, as the caller read it from the courses service.
- * Backoffice does not verify this list against the courses service yet: it is printed with a
- * note of its source on the file.
+ * One course of an ORGANIZATION_SUMMARY export, as the caller sent it. The
+ * job stores the name, status and dates course-service answers for it; with
+ * the verification off, the ones sent, and the file says so.
  */
 @Getter
 @Setter

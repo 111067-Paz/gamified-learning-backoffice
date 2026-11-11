@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02RestClientFactory;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.RestClient;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -32,6 +34,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -76,9 +79,25 @@ class CohortCourseOrganizationVerifierTest {
     }
 
     private void cohortAnswer(String courseId, int status) {
+        cohortAnswer(courseId, status, "{\"id\":\"" + courseId + "\",\"course_base_name\":\"Programacion IV\","
+                + "\"status\":\"ACTIVE\",\"start_date\":\"2026-03-01\",\"end_date\":\"2026-07-31\"}");
+    }
+
+    private void cohortAnswer(String courseId, int status, String body) {
         gateway.stubFor(get(urlPathEqualTo("/api/course/course-cohorts/" + courseId))
-                .willReturn(aResponse().withStatus(status).withHeader("Content-Type", JSON)
-                        .withBody("{\"course_base_name\":\"X\"}")));
+                .willReturn(aResponse().withStatus(status).withHeader("Content-Type", JSON).withBody(body)));
+    }
+
+    // A course as the front sent it: every printed field differs from what Courses answers.
+    private static CourseSummaryItemDto sent(String courseId) {
+        return CourseSummaryItemDto.builder()
+                .id(courseId)
+                .name("Nombre inventado")
+                .cohort("Cohorte inventada")
+                .status("DRAFT")
+                .startDate(LocalDate.of(2020, 1, 1))
+                .endDate(LocalDate.of(2020, 2, 1))
+                .build();
     }
 
     @Test
@@ -89,10 +108,11 @@ class CohortCourseOrganizationVerifierTest {
         cohortAnswer(OTHER_COURSE, 200);
 
         // WHEN
-        newVerifier().requireAllInOrganization(List.of(COURSE, OTHER_COURSE, COURSE),
-                TestOrganizations.ORGANIZATION_ID);
+        List<CourseSummaryItemDto> verified = newVerifier().requireAllInOrganization(
+                List.of(sent(COURSE), sent(OTHER_COURSE), sent(COURSE)), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
+        assertThat(verified).extracting(CourseSummaryItemDto::getId).containsExactly(COURSE, OTHER_COURSE);
         gateway.verify(1, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/" + COURSE))
                 .withQueryParam("organization_id", equalTo(TestOrganizations.ORGANIZATION_ID.toString()))
                 .withHeader("Authorization", equalTo("Bearer tok-courses")));
@@ -100,15 +120,50 @@ class CohortCourseOrganizationVerifierTest {
     }
 
     @Test
+    @DisplayName("The report keeps the name, status and dates Courses answers, never the ones sent")
+    void requireAllInOrganization_courseFound_takesItsDataFromCourses() {
+        // GIVEN
+        cohortAnswer(COURSE, 200);
+
+        // WHEN
+        CourseSummaryItemDto verified = newVerifier().requireAllInOrganization(
+                List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID).get(0);
+
+        // THEN
+        assertEquals(COURSE, verified.getId());
+        assertEquals("Programacion IV", verified.getName());
+        assertNull(verified.getCohort());
+        assertEquals("ACTIVE", verified.getStatus());
+        assertEquals(LocalDate.of(2026, 3, 1), verified.getStartDate());
+        assertEquals(LocalDate.of(2026, 7, 31), verified.getEndDate());
+    }
+
+    @Test
+    @DisplayName("The display name of the cohort settings is preferred to the course name")
+    void requireAllInOrganization_cohortWithDisplayName_takesTheDisplayName() {
+        // GIVEN
+        cohortAnswer(COURSE, 200, "{\"course_base_name\":\"Programacion IV\",\"status\":\"ACTIVE\","
+                + "\"settings\":{\"display_name\":\"  Programacion IV - Comision A  \"}}");
+
+        // WHEN
+        CourseSummaryItemDto verified = newVerifier().requireAllInOrganization(
+                List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID).get(0);
+
+        // THEN
+        assertEquals("Programacion IV - Comision A", verified.getName());
+    }
+
+    @Test
     @DisplayName("A course Courses does not know in the organization gets 403 without naming it")
     void requireAllInOrganization_courseNotFound_throwsMismatch() {
         // GIVEN
         cohortAnswer(COURSE, 200);
-        cohortAnswer(OTHER_COURSE, 404);
+        cohortAnswer(OTHER_COURSE, 404, "{\"status\":404,\"code\":\"COURSE_COHORT_NOT_FOUND\"}");
 
         // WHEN
         BackofficeException exception = assertThrows(BackofficeException.class, () -> newVerifier()
-                .requireAllInOrganization(List.of(COURSE, OTHER_COURSE), TestOrganizations.ORGANIZATION_ID));
+                .requireAllInOrganization(List.of(sent(COURSE), sent(OTHER_COURSE)),
+                        TestOrganizations.ORGANIZATION_ID));
 
         // THEN
         assertEquals(HttpStatus.FORBIDDEN, HttpStatus.valueOf(exception.getStatusCode().value()));
@@ -117,12 +172,36 @@ class CohortCourseOrganizationVerifierTest {
         assertThat(exception.getMessage()).doesNotContain(OTHER_COURSE);
     }
 
+    @ParameterizedTest(name = "A 404 with body {0} gets 503")
+    @ValueSource(strings = {"{\"status\":404,\"code\":\"ROUTE_NOT_FOUND\"}", "{\"status\":404}", "not json", ""})
+    @DisplayName("A 404 that is not a missing cohort (Gateway, unknown route) fails closed with 503")
+    void requireAllInOrganization_otherNotFound_throwsUnavailable(String body) {
+        // GIVEN
+        cohortAnswer(COURSE, 404, body);
+
+        // WHEN / THEN
+        assertThrows(ExternalServiceUnavailableException.class, () -> newVerifier()
+                .requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("A success without a body fails closed with 503")
+    void requireAllInOrganization_emptyAnswer_throwsUnavailable() {
+        // GIVEN
+        gateway.stubFor(get(urlPathEqualTo("/api/course/course-cohorts/" + COURSE))
+                .willReturn(aResponse().withStatus(200)));
+
+        // WHEN / THEN
+        assertThrows(ExternalServiceUnavailableException.class, () -> newVerifier()
+                .requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID));
+    }
+
     @Test
     @DisplayName("An identifier that is not a UUID gets 403 without asking Courses")
     void requireAllInOrganization_notAUuid_throwsMismatch() {
         // WHEN
         BackofficeException exception = assertThrows(BackofficeException.class, () -> newVerifier()
-                .requireAllInOrganization(List.of("not-a-uuid"), TestOrganizations.ORGANIZATION_ID));
+                .requireAllInOrganization(List.of(sent("not-a-uuid")), TestOrganizations.ORGANIZATION_ID));
 
         // THEN
         assertEquals(BackofficeErrorCode.ORGANIZATION_MISMATCH, exception.getErrorCode());
@@ -138,7 +217,7 @@ class CohortCourseOrganizationVerifierTest {
 
         // WHEN
         ExternalServiceUnavailableException exception = assertThrows(ExternalServiceUnavailableException.class,
-                () -> newVerifier().requireAllInOrganization(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+                () -> newVerifier().requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID));
 
         // THEN
         assertEquals(HttpStatusCode.valueOf(503), exception.getStatusCode());
@@ -153,7 +232,7 @@ class CohortCourseOrganizationVerifierTest {
 
         // WHEN / THEN
         assertThrows(ExternalServiceUnavailableException.class,
-                () -> newVerifier().requireAllInOrganization(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+                () -> newVerifier().requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID));
     }
 
     @Test
@@ -165,6 +244,6 @@ class CohortCourseOrganizationVerifierTest {
 
         // WHEN / THEN
         assertThrows(ExternalServiceUnavailableException.class,
-                () -> newVerifier().requireAllInOrganization(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+                () -> newVerifier().requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID));
     }
 }

@@ -1,23 +1,23 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
-import java.util.Collection;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
+
+import java.util.List;
 import java.util.UUID;
 
 /**
  * Port that checks that courses belong to an organization, so a report of
- * that organization never carries the courses of another one.
+ * that organization never carries the courses of another one, and that
+ * tells what the report may print about each of them.
  */
 public interface CourseOrganizationVerifier {
 
     /**
-     * Requires every course to belong to the organization.
-     *
-     * @param courseIds identifiers of the courses a report names
+     * Requires every course to belong to the organization (403, or 503).
+     * @param courses courses a report names, as the caller sent them
      * @param organizationId organization the report belongs to
-     * @throws ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException 403
-     *         when a course is not of the organization
-     * @throws ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException
-     *         503 when the owner of the courses cannot be asked
+     * @return one course per id, in order, with the data the report prints
      */
-    void requireAllInOrganization(Collection<String> courseIds, UUID organizationId);
+    List<CourseSummaryItemDto> requireAllInOrganization(
+            List<CourseSummaryItemDto> courses, UUID organizationId);
 }

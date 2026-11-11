@@ -31,9 +31,10 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
@@ -97,18 +98,15 @@ public class OrganizationSummaryExportService {
     /** Checks with course-service that the selected courses are the organization's. */
     private final CourseOrganizationVerifier courseVerifier;
 
+    /** Opens the short transaction that stores the job, after the courses are verified. */
+    private final PlatformTransactionManager transactionManager;
+
     /**
-     * Validates the request, stores the job and starts it after commit.
-     *
+     * Validates, verifies the courses (403 foreign, 503 unverifiable) before
+     * any transaction opens, then stores the job and starts it after commit.
      * @param request ORGANIZATION_SUMMARY request, format PDF
      * @return the accepted job
-     * @throws AccessDeniedException without the permission or the role
-     * @throws BackofficeException 403 when another organization is named or a
-     *         selected course is not of the organization
-     * @throws ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException
-     *         503 when course-service cannot verify the courses
      */
-    @Transactional
     public ExportJobResponseDto requestExport(final ExportRequestDto request) {
         final Authentication caller = accessGuard.currentCaller();
         final Optional<UUID> sessionOrganization = OrganizationContext.currentOrganizationId();
@@ -132,19 +130,35 @@ public class OrganizationSummaryExportService {
         }
         OrganizationSummaryRows.validate(summary, LocalDate.now(OrganizationSummaryRows.ZONE));
         final List<CourseSummaryItemDto> selected = OrganizationSummaryRows.select(summary);
-        if (selected.isEmpty()) {
-            throw new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, Map.of(), NO_COURSES_MESSAGE);
-        }
+        requireCourses(selected);
         // Organization and platform sessions alike: the front's courses are never trusted.
         // Only what the PDF prints is checked; one foreign course rejects the request.
-        courseVerifier.requireAllInOrganization(
-                selected.stream().map(CourseSummaryItemDto::getId).toList(), organizationId);
-        final String requesterId = caller.getName();
-        tenantContext.apply(ReportScope.forOrganization(organizationId));
-        final ExportJob job = buildJob(request, requesterId, requesterRoleOf(caller), organizationId, summary);
-        final ExportJob saved = exportJobRepository.save(job);
-        dispatchAfterCommit(saved.getId());
+        final List<CourseSummaryItemDto> verified = courseVerifier.requireAllInOrganization(selected, organizationId);
+        // The job keeps the courses as their owner describes them; its dates may
+        // move a course out of the period, so the selection is made again.
+        final OrganizationSummaryFiltersDto stored = OrganizationSummaryFiltersDto.builder()
+                .from(summary.getFrom())
+                .to(summary.getTo())
+                .courses(verified)
+                .build();
+        final List<CourseSummaryItemDto> printed = OrganizationSummaryRows.select(stored);
+        requireCourses(printed);
+        stored.setCourses(printed);
+        final ExportJob job = buildJob(request, caller.getName(), requesterRoleOf(caller), organizationId, stored);
+        final ExportJob saved = new TransactionTemplate(transactionManager).execute(status -> {
+            tenantContext.apply(ReportScope.forOrganization(organizationId));
+            final ExportJob persisted = exportJobRepository.save(job);
+            dispatchAfterCommit(persisted.getId());
+            return persisted;
+        });
         return modelMapper.map(saved, ExportJobResponseDto.class);
+    }
+
+    private static void requireCourses(final List<CourseSummaryItemDto> courses) {
+        if (courses.isEmpty()) {
+            throw new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, Map.of(),
+                    NO_COURSES_MESSAGE);
+        }
     }
 
     // Every course of the organization: the org-reports permission,

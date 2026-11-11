@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
@@ -37,6 +39,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
@@ -50,8 +53,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -85,6 +91,8 @@ class OrganizationSummaryExportServiceTest {
     private PermissionEvaluator permissionEvaluator;
     @Mock
     private CourseOrganizationVerifier courseVerifier;
+    @Mock
+    private PlatformTransactionManager transactionManager;
 
     private final AuthzProperties authzProperties = new AuthzProperties();
 
@@ -97,7 +105,8 @@ class OrganizationSummaryExportServiceTest {
         authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
         authzProperties.getHeaders().setRoles("X-User-Roles");
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
-                accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties, courseVerifier);
+                accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties, courseVerifier,
+                transactionManager);
     }
 
     @AfterEach
@@ -318,7 +327,7 @@ class OrganizationSummaryExportServiceTest {
         service.requestExport(request(null, ExportFormat.PDF));
 
         // THEN
-        verify(courseVerifier).requireAllInOrganization(List.of(COURSE_ID), SESSION_ORG);
+        verify(courseVerifier).requireAllInOrganization(coursesWithIds(COURSE_ID), eq(SESSION_ORG));
         verify(exportJobRepository).save(any(ExportJob.class));
     }
 
@@ -346,7 +355,84 @@ class OrganizationSummaryExportServiceTest {
         service.requestExport(request);
 
         // THEN
-        verify(courseVerifier).requireAllInOrganization(List.of(COURSE_ID), SESSION_ORG);
+        verify(courseVerifier).requireAllInOrganization(coursesWithIds(COURSE_ID), eq(SESSION_ORG));
+    }
+
+    @Test
+    @DisplayName("The job stores the name, status and dates Courses answers, not the ones sent")
+    @SuppressWarnings("unchecked")
+    void requestExport_verifiedCourses_storeTheDataOfCourses() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(SESSION_ORG);
+        CourseSummaryItemDto described = CourseSummaryItemDto.builder()
+                .id(COURSE_ID)
+                .name("Programacion IV - Comision A")
+                .status("ARCHIVED")
+                .startDate(TODAY.minusDays(5))
+                .endDate(TODAY.plusDays(90))
+                .build();
+        when(courseVerifier.requireAllInOrganization(any(), eq(SESSION_ORG))).thenReturn(List.of(described));
+
+        // WHEN
+        service.requestExport(request(null, ExportFormat.PDF));
+
+        // THEN
+        Map<String, Object> filters = (Map<String, Object>) savedJob().getFilters();
+        List<Map<String, Object>> courses = (List<Map<String, Object>>) filters.get("courses");
+        assertEquals(1, courses.size());
+        assertEquals("Programacion IV - Comision A", courses.get(0).get("name"));
+        assertEquals("ARCHIVED", courses.get(0).get("status"));
+        assertEquals(TODAY.minusDays(5).toString(), courses.get(0).get("start_date"));
+    }
+
+    @Test
+    @DisplayName("A course whose real dates fall out of the period leaves nothing to print: 422")
+    void requestExport_verifiedDatesOutsidePeriod_throwsNoData() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(organizationStatusRepository.exists(SESSION_ORG)).thenReturn(true);
+        when(courseVerifier.requireAllInOrganization(any(), eq(SESSION_ORG))).thenReturn(List.of(
+                CourseSummaryItemDto.builder()
+                        .id(COURSE_ID)
+                        .name("Old")
+                        .startDate(TODAY.minusDays(400))
+                        .endDate(TODAY.minusDays(300))
+                        .build()));
+
+        // WHEN
+        BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
+                () -> service.requestExport(request(null, ExportFormat.PDF)));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, exception.getErrorCode());
+        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor, transactionManager);
+    }
+
+    @Test
+    @DisplayName("The courses are verified before the transaction that stores the job opens")
+    void requestExport_courses_areVerifiedBeforeTheTransaction() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(SESSION_ORG);
+
+        // WHEN
+        service.requestExport(request(null, ExportFormat.PDF));
+
+        // THEN
+        InOrder order = inOrder(courseVerifier, transactionManager, tenantContext, exportJobRepository);
+        order.verify(courseVerifier).requireAllInOrganization(any(), eq(SESSION_ORG));
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(tenantContext).apply(ReportScope.forOrganization(SESSION_ORG));
+        order.verify(exportJobRepository).save(any(ExportJob.class));
     }
 
     @Test
@@ -402,7 +488,7 @@ class OrganizationSummaryExportServiceTest {
         ExportJobResponseDto response = service.requestExport(request(OTHER_ORG, ExportFormat.PDF));
 
         // THEN
-        verify(courseVerifier).requireAllInOrganization(List.of(COURSE_ID), OTHER_ORG);
+        verify(courseVerifier).requireAllInOrganization(coursesWithIds(COURSE_ID), eq(OTHER_ORG));
         assertSame(expectedResponse, response);
     }
 
@@ -431,7 +517,7 @@ class OrganizationSummaryExportServiceTest {
         // GIVEN
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
                 accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties,
-                new UnverifiedCourseOrganizationVerifier());
+                new UnverifiedCourseOrganizationVerifier(), transactionManager);
         session(null, "ADMIN");
         Authentication caller = caller("ROLE_ADMIN");
         when(accessGuard.currentCaller()).thenReturn(caller);
@@ -451,10 +537,18 @@ class OrganizationSummaryExportServiceTest {
 
     private final ExportJobResponseDto expectedResponse = new ExportJobResponseDto();
 
+    // The verifier answers the courses as they came; a test that needs other data stubs it again.
     private void acceptJobs(UUID organizationId) {
+        lenient().when(courseVerifier.requireAllInOrganization(any(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
         when(organizationStatusRepository.exists(organizationId)).thenReturn(true);
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(modelMapper.map(any(ExportJob.class), eq(ExportJobResponseDto.class))).thenReturn(expectedResponse);
+    }
+
+    private static List<CourseSummaryItemDto> coursesWithIds(String... ids) {
+        return argThat(courses -> courses.stream().map(CourseSummaryItemDto::getId).toList()
+                .equals(List.of(ids)));
     }
 
     private ExportJob savedJob() {
