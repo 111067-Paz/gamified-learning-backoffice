@@ -391,7 +391,28 @@ Se calculan con las mismas reglas de anonimato que los KPI de CSAT (`CsatKpiCalc
 | GET | `/reports/exports/{id}/download` | `ADMIN_OR_PROFESSOR` | — | bytes + `Content-Disposition` | 200 / 404 / 409 / 410 |
 
 **`ExportRequestDto`**: `export_type`, `format`, `course_id`, `language`, `filters` (`AuditExportFiltersDto`,
-solo `PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`).
+solo `PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`),
+`organization_id` y `organization_summary` (solo `ORGANIZATION_SUMMARY`).
+
+**Export `ORGANIZATION_SUMMARY`** (solo PDF): los cursos de una organización en un período.
+`organization_summary` lleva `from`, `to` (días inclusivos, a lo sumo 366, `to` no futuro) y `courses`
+(a lo sumo 200: `id`, `name`, `cohort`, `status`, `start_date`, `end_date`).
+
+| Sesión | Permiso | Organización |
+|---|---|---|
+| De organización | `backoffice.org-reports.read` (legacy `ADMIN`) | La del token; `organization_id` solo puede repetirla (otra → 403 `ORGANIZATION_MISMATCH`) |
+| De plataforma | Rol `ADMIN` | La de `organization_id` (obligatorio, 400 si falta) |
+
+- Se imprimen los cursos que empiezan o terminan dentro del período. Sin ninguno → 422 `BACKOFFICE_EXPORT_NO_DATA`.
+- Con `reporting.organization-summary.course-verification=enforce` (default) cada curso seleccionado se lee de
+  course-service (`GET /course-cohorts/{id}?organization_id=…`, scope `course.cohorts.read`) **antes** de abrir
+  la transacción del job. El job guarda el nombre, el estado y las fechas que responde Cursos, no los del pedido,
+  y vuelve a seleccionar con esas fechas. La cohorte no tiene fuente en Cursos y queda vacía.
+- Un 404 de Cursos con código `COURSE_COHORT_NOT_FOUND` → 403 `ORGANIZATION_MISMATCH` (`params.field =
+  organization_summary.courses`). Cualquier otra falla (caída, token rechazado, 404 del Gateway) → 503
+  `SERVICE_UNAVAILABLE`. En ningún caso se crea el job.
+- Con `off` no se consulta Cursos: los cursos se imprimen como llegaron y el PDF lo aclara en una nota.
+- El worker revalida al solicitante con `backoffice.org-reports.read` (legacy `ADMIN`), el mismo permiso del pedido.
 
 **Idioma (`language`).** `es` (default), `en` o `pt`; cualquier otro valor es un 400. El job lo guarda
 (`export_job.language`, V173) y el PDF y el Excel escriben en ese idioma lo que rodea a la tabla: título,
