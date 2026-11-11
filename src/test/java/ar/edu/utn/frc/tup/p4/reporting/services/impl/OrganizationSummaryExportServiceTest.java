@@ -388,6 +388,65 @@ class OrganizationSummaryExportServiceTest {
         verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
     }
 
+    @Test
+    @DisplayName("A platform session is verified too, against the organization its request names")
+    void requestExport_platformSession_verifiesCoursesAgainstRequestedOrganization() {
+        // GIVEN
+        session(null, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(OTHER_ORG);
+
+        // WHEN
+        ExportJobResponseDto response = service.requestExport(request(OTHER_ORG, ExportFormat.PDF));
+
+        // THEN
+        verify(courseVerifier).requireAllInOrganization(List.of(COURSE_ID), OTHER_ORG);
+        assertSame(expectedResponse, response);
+    }
+
+    @Test
+    @DisplayName("A platform session with a foreign course gets 403 and no job is stored")
+    void requestExport_platformSessionForeignCourse_throwsMismatch() {
+        // GIVEN
+        session(null, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        when(organizationStatusRepository.exists(OTHER_ORG)).thenReturn(true);
+        doThrow(new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_MISMATCH,
+                Map.of("field", "organization_summary.courses"), "courses do not belong"))
+                .when(courseVerifier).requireAllInOrganization(any(), eq(OTHER_ORG));
+
+        // WHEN / THEN
+        assertThrows(BackofficeException.class,
+                () -> service.requestExport(request(OTHER_ORG, ExportFormat.PDF)));
+        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+    }
+
+    @Test
+    @DisplayName("With the verification off the job is accepted and no course is looked up")
+    void requestExport_verificationOff_acceptsTheJob() {
+        // GIVEN
+        service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
+                accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties,
+                new UnverifiedCourseOrganizationVerifier());
+        session(null, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        acceptJobs(OTHER_ORG);
+
+        // WHEN
+        ExportJobResponseDto response = service.requestExport(request(OTHER_ORG, ExportFormat.PDF));
+
+        // THEN
+        assertSame(expectedResponse, response);
+        assertEquals(OTHER_ORG, savedJob().getOrganizationId());
+        verifyNoInteractions(courseVerifier);
+    }
+
     // ---- Helpers ---------------------------------------------------------------------------
 
     private final ExportJobResponseDto expectedResponse = new ExportJobResponseDto();

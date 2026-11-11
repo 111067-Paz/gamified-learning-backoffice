@@ -5,17 +5,14 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
-import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNameClients;
-import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNamesClientConfig;
-import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNamesProperties;
+import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
+import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.CourseOrganizationVerifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.util.Collection;
@@ -27,15 +24,13 @@ import java.util.UUID;
 /**
  * Checks with course-service that each course belongs to the organization:
  * one read of the cohort per course, asserting the organization in the token
- * and in organization_id. A 404 means the course is not of that organization;
- * anything else that is not a success fails closed, and no course is skipped.
- * Logs carry statuses, never an identifier.
+ * and in organization_id. The organization session and the platform session
+ * are verified alike; the names flag plays no part. A 404 means the course
+ * is not of that organization; anything else that is not a success fails
+ * closed, and no course is skipped. Logs carry statuses, never an id.
  */
 @Slf4j
-@Primary
-@Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = ExportNamesClientConfig.ENABLED_PROPERTY, havingValue = "true")
 public class CohortCourseOrganizationVerifier implements CourseOrganizationVerifier {
 
     /** Field named in the 403, without any foreign data. */
@@ -44,11 +39,14 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     /** Name of the dependency in the 503. */
     private static final String DEPENDENCY = "course-service";
 
-    /** Client of course-service, its token audience and the token provider. */
-    private final ExportNameClients clients;
+    /** Client of course-service, without a token: each call signs its own. */
+    private final RestClient courses;
 
-    /** Path and scope of the read of a cohort. */
-    private final ExportNamesProperties properties;
+    /** Provider of the per-organization service tokens. */
+    private final ServiceTokenProvider tokens;
+
+    /** Audience, scope and path of the read of a cohort. */
+    private final T02ClientProperties properties;
 
     /**
      * {@inheritDoc}
@@ -69,9 +67,9 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     private void requireInOrganization(final String courseId, final UUID organizationId) {
         final String scope = properties.getCohortScope();
         try {
-            final String token = clients.tokens().tokenForOrganization(clients.coursesAudience(), scope,
+            final String token = tokens.tokenForOrganization(properties.getAudience(), scope,
                     organizationId);
-            clients.courses().get()
+            courses.get()
                     .uri(builder -> builder.path(properties.getCohortPath())
                             .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, organizationId)
                             .build(courseId))
@@ -84,7 +82,7 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
             }
             if (rejected.getStatusCode().isSameCodeAs(HttpStatus.UNAUTHORIZED)) {
                 // A rejected token is not reused for the next export of this organization.
-                clients.tokens().invalidateForOrganization(clients.coursesAudience(), scope, organizationId);
+                tokens.invalidateForOrganization(properties.getAudience(), scope, organizationId);
             }
             log.warn("Courses answered {} to the check of a course: the report is not accepted",
                     rejected.getStatusCode().value());

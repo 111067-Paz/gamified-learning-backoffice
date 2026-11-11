@@ -56,17 +56,33 @@ public final class T02RestClientFactory {
                         properties.getCourseConfigScope()));
     }
 
-    // Builds the client with the given token interceptor; each token is requested and cached per audience and scope.
+    /**
+     * Creates the client of the cohort read of the course verification. It adds
+     * no token: the caller signs each call with the token of its organization.
+     * @param builder builder that already propagates traceparent
+     * @param gatewayBaseUrl base URL of the platform Gateway
+     * @param properties settings of the T02 client
+     * @return the client; paths are relative to the base path
+     */
+    public static RestClient createForCohortVerification(RestClient.Builder builder, String gatewayBaseUrl,
+            T02ClientProperties properties) {
+        return build(builder, gatewayBaseUrl, properties, null);
+    }
+
+    // Builds the client with the given token interceptor, if any; each token is requested and cached per audience and scope.
     private static RestClient build(RestClient.Builder builder, String gatewayBaseUrl,
             T02ClientProperties properties, ClientHttpRequestInterceptor tokenInterceptor) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofMillis(properties.getConnectTimeoutMs()));
         requestFactory.setReadTimeout(Duration.ofMillis(properties.getReadTimeoutMs()));
-        return builder
+        builder
                 .baseUrl(stripTrailingSlash(gatewayBaseUrl) + stripTrailingSlash(properties.getBasePath()))
                 .requestFactory(requestFactory)
-                .requestInterceptor(new RequestIdPropagationInterceptor())
-                .requestInterceptor(tokenInterceptor)
+                .requestInterceptor(new RequestIdPropagationInterceptor());
+        if (tokenInterceptor != null) {
+            builder.requestInterceptor(tokenInterceptor);
+        }
+        return builder
                 .requestInterceptor(new IdempotentRetryInterceptor(
                         properties.getMaxReadAttempts(), Duration.ofMillis(properties.getRetryBackoffMs())))
                 .build();

@@ -6,11 +6,8 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
-import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNameClients;
-import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNamesProperties;
-import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNamesRestClientFactory;
-import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
+import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02RestClientFactory;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import org.junit.jupiter.api.AfterEach;
@@ -53,6 +50,7 @@ class CohortCourseOrganizationVerifierTest {
     private static final String OTHER_COURSE = "e5e5e5e5-5555-4555-8555-555555555555";
     private static final String JSON = "application/json";
 
+    private final T02ClientProperties t02 = new T02ClientProperties();
     private WireMockServer gateway;
     private ServiceTokenProvider tokenProvider;
 
@@ -71,11 +69,10 @@ class CohortCourseOrganizationVerifierTest {
     }
 
     private CohortCourseOrganizationVerifier newVerifier() {
-        T02ClientProperties t02 = new T02ClientProperties();
         t02.setRetryBackoffMs(0);
-        ExportNameClients clients = ExportNamesRestClientFactory.create(RestClient::builder,
-                gateway.baseUrl() + "/", new T01UsersClientProperties(), t02, tokenProvider);
-        return new CohortCourseOrganizationVerifier(clients, new ExportNamesProperties());
+        RestClient courses = T02RestClientFactory.createForCohortVerification(RestClient.builder(),
+                gateway.baseUrl() + "/", t02);
+        return new CohortCourseOrganizationVerifier(courses, tokenProvider, t02);
     }
 
     private void cohortAnswer(String courseId, int status) {
@@ -169,13 +166,5 @@ class CohortCourseOrganizationVerifierTest {
         // WHEN / THEN
         assertThrows(ExternalServiceUnavailableException.class,
                 () -> newVerifier().requireAllInOrganization(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
-    }
-
-    @Test
-    @DisplayName("The fallback used while the lookups are off fails closed with 503")
-    void requireAllInOrganization_lookupsOff_throwsUnavailable() {
-        // WHEN / THEN
-        assertThrows(ExternalServiceUnavailableException.class, () -> new UnavailableCourseOrganizationVerifier()
-                .requireAllInOrganization(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
     }
 }

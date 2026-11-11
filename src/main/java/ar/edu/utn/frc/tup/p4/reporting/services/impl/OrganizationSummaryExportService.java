@@ -135,6 +135,7 @@ public class OrganizationSummaryExportService {
         if (selected.isEmpty()) {
             throw new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, Map.of(), NO_COURSES_MESSAGE);
         }
+        // Organization and platform sessions alike: the front's courses are never trusted.
         // Only what the PDF prints is checked; one foreign course rejects the request.
         courseVerifier.requireAllInOrganization(
                 selected.stream().map(CourseSummaryItemDto::getId).toList(), organizationId);
