@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.authz.UsersUnavailableException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
@@ -642,6 +643,30 @@ class AsyncReportExportProcessorImplTest {
         assertEquals(ExportStatus.FAILED, job.getStatus());
         assertEquals(null, job.getFileContent());
         verifyNoInteractions(datasetFormatter, domainEventOutbox);
+    }
+
+    @Test
+    @DisplayName("processExportAsync rechecks an organization summary with the org-reports permission it was requested with")
+    void processExportAsync_organizationSummary_revalidatesOrganizationReports() {
+        // GIVEN: a GESTOR with the org-reports grant, who has no reports.write legacy role
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = pendingJobOfRequester(jobId);
+        job.setRequesterRole("GESTOR");
+        job.setCourseId(null);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setFormat(ExportFormat.PDF);
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(AuthzIdentity.class), any(String.class), any(String[].class), eq(true));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        verify(permissionEvaluator).require(any(AuthzIdentity.class),
+                eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), eq(new String[] {"ADMIN"}), eq(true));
+        verify(permissionEvaluator, never()).require(any(AuthzIdentity.class),
+                eq(BackofficePermissions.REPORTS_WRITE), any(String[].class), eq(true));
+        assertEquals(ExportStatus.FAILED, job.getStatus());
     }
 
     @Test

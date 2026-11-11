@@ -178,11 +178,17 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     // The worker has no JWT of the person: it asks the evaluator with the actor
     // and the organization the job persisted, in sensitive mode, so a stale
-    // cache grace or a Users outage denies instead of allowing.
+    // cache grace or a Users outage denies instead of allowing. The organization
+    // summary is rechecked with the permission it was requested with.
     private void revalidateRequester(final ExportJob job) {
         UUID requesterId = parseUuid(job.getRequesterId());
         AuthzIdentity identity = new AuthzIdentity(requesterId, job.getOrganizationId(),
                 job.getRequesterRole() == null ? Set.of() : Set.of(job.getRequesterRole()), false, requesterId != null, null, null, null);
+        if (job.getExportType() == ExportType.ORGANIZATION_SUMMARY) {
+            permissionEvaluator.require(identity, BackofficePermissions.ORGANIZATION_REPORTS_READ,
+                    new String[] {"ADMIN"}, true);
+            return;
+        }
         permissionEvaluator.require(identity, BackofficePermissions.REPORTS_WRITE,
                 new String[] {"ADMIN", "PROFESSOR"}, true);
     }
@@ -214,8 +220,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         final ExportReportMeta.Organization organization =
                 reportMetaFactory.findOrganization(job);
         if (job.getExportType() == ExportType.ORGANIZATION_SUMMARY) {
-            // Built from the job's own filters: the courses were checked when the job was requested,
-            // so the worker reads nothing from the reporting schema for this type.
+            // Built from the job's filters: its courses were verified when it
+            // was requested, so nothing is read from the reporting schema.
             final OrganizationSummaryFiltersDto summary = OrganizationSummaryRows.fromColumn(job.getFilters());
             final List<List<String>> rows = OrganizationSummaryRows.toRows(OrganizationSummaryRows.select(summary));
             return ExportTable.of(OrganizationSummaryRows.HEADERS, rows)
