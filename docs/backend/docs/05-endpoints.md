@@ -401,7 +401,7 @@ solo `PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DY
 | Sesión | Permiso | Organización |
 |---|---|---|
 | De organización | `backoffice.org-reports.read` (legacy `ADMIN`) | La del token; `organization_id` solo puede repetirla (otra → 403 `ORGANIZATION_MISMATCH`) |
-| De plataforma | Rol `ADMIN` | La de `organization_id` (obligatorio, 400 si falta) |
+| De plataforma | — | No usa este endpoint (403): tiene su ruta propia, abajo |
 
 - Se imprimen los cursos que empiezan o terminan dentro del período. Sin ninguno → 422 `BACKOFFICE_EXPORT_NO_DATA`.
 - Con `reporting.organization-summary.course-verification=enforce` (default) cada curso seleccionado se lee de
@@ -413,6 +413,26 @@ solo `PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DY
   `SERVICE_UNAVAILABLE`. En ningún caso se crea el job.
 - Con `off` no se consulta Cursos: los cursos se imprimen como llegaron y el PDF lo aclara en una nota.
 - El worker revalida al solicitante con `backoffice.org-reports.read` (legacy `ADMIN`), el mismo permiso del pedido.
+
+**Informe de cualquier organización desde la plataforma.** El Gateway clasifica estas tres rutas como de
+plataforma (tpi-api-gateway#94); el resto de `/reports/exports/**` sigue siendo de organización.
+
+| Método | Ruta | Permiso | Body | Respuesta |
+|---|---|---|---|---|
+| POST | `/platform/organizations/{organizationId}/summary-exports` | `backoffice.platform-org-reports.read` (legacy `ADMIN`) | `from`, `to`, `language` opcional | 202 + `ExportJobResponseDto` / 400 / 403 / 404 / 422 / 503 |
+| GET | `/platform/organizations/{organizationId}/summary-exports/{jobId}` | ídem | — | `ExportJobResponseDto` / 404 |
+| GET | `/platform/organizations/{organizationId}/summary-exports/{jobId}/download` | ídem | — | PDF / 400 / 404 / 410 |
+
+- Solo sesión de plataforma: una sesión de organización recibe 403, aunque tenga el rol `ADMIN` legacy.
+- El pedido no lleva cursos. Backoffice toma los cursos que Cursos publicó para la organización
+  (`reporting.course_organization`, poblada por los eventos de curso) y lee cada uno de course-service con el token
+  de servicio de esa organización. Uno que Cursos ya no tiene en la organización (`COURSE_COHORT_NOT_FOUND`) se
+  omite; cualquier otra falla → 503 y no se crea el job. Un curso que nunca emitió un evento no aparece.
+- Se imprimen los que empiezan o terminan en el período: ninguno → 422 `BACKOFFICE_EXPORT_NO_DATA`; más de 200 → 400.
+- Con `course-verification=off` no hay de dónde leer los cursos: 503.
+- El job queda en la organización (RLS) con `requester_role = PLATFORM_ADMIN`. Los GET solo devuelven los informes
+  de plataforma del propio solicitante; cualquier otro job es 404, también para un `ADMIN`.
+- El worker revalida con `backoffice.platform-org-reports.read` sin organización.
 
 **Idioma (`language`).** `es` (default), `en` o `pt`; cualquier otro valor es un 400. El job lo guarda
 (`export_job.language`, V173) y el PDF y el Excel escriben en ese idioma lo que rodea a la tabla: título,
