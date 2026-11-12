@@ -48,7 +48,8 @@ import static org.mockito.Mockito.doThrow;
 class StudentRiskAlertIntegrationTest {
 
     private static final String COURSE = "CURS-A";
-    private static final String STUDENT = "s-1";
+    // Canonical UUID: the recomputation skips STUDENT_AT_HIGH_RISK for a student id that is not one.
+    private static final String STUDENT = "22222222-2222-4222-8222-222222222222";
     private static final String EVENT_TYPE = "STUDENT_AT_HIGH_RISK";
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-10-03T12:00:00Z");
     private static final List<String> PERSONAL_FIELDS =
