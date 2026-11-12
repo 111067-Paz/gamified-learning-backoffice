@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -26,4 +27,14 @@ public interface CourseOrganizationRepository extends JpaRepository<CourseOrgani
     @Query(value = "INSERT INTO reporting.course_organization (course_id, organization_id) "
             + "VALUES (:courseId, :organizationId) ON CONFLICT (course_id) DO NOTHING", nativeQuery = true)
     int insertIfAbsent(@Param("courseId") String courseId, @Param("organizationId") UUID organizationId);
+
+    /**
+     * Courses that Courses published events for under the organization.
+     *
+     * @param organizationId organization identifier
+     * @return course identifiers in a stable order, possibly empty
+     */
+    @Query("SELECT c.courseId FROM CourseOrganization c WHERE c.organizationId = :organizationId "
+            + "ORDER BY c.courseId")
+    List<String> findCourseIdsByOrganizationId(@Param("organizationId") UUID organizationId);
 }

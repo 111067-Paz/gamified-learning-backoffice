@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
+import ar.edu.utn.frc.tup.p4.reporting.configs.CourseVerificationMode;
+import ar.edu.utn.frc.tup.p4.reporting.configs.OrganizationSummaryProperties;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
@@ -36,6 +38,9 @@ public class ExportReportMetaFactory {
 
     /** Time zone of the report engine, used to write the date. */
     private final ReportEngineProperties engineProperties;
+
+    /** Tells whether the courses of an organization summary were verified. */
+    private final OrganizationSummaryProperties summaryProperties;
 
     /**
      * Reads the name and the logo of the organization of a job, before
@@ -146,12 +151,14 @@ public class ExportReportMetaFactory {
     }
 
     // The note under the table of a spreadsheet, "Label: text", or empty.
-    private static String noteOf(final ReportTexts texts,
+    private String noteOf(final ReportTexts texts,
                                  final ExportType type) {
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL, STUDENTS_AT_RISK ->
                     texts.get("note.risk");
-            case ORGANIZATION_SUMMARY -> texts.get("note.organization_summary");
+            // Verified courses need no warning; only the mode off keeps it.
+            case ORGANIZATION_SUMMARY -> summaryProperties.getCourseVerification()
+                    == CourseVerificationMode.OFF ? texts.get("note.organization_summary") : "";
             case PARAMETERS_AUDIT, DYNAMIC_METRICS,
                  AI_CONSUMPTION_METRICS -> "";
         };

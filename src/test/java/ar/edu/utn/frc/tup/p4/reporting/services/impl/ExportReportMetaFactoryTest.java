@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
+import ar.edu.utn.frc.tup.p4.reporting.configs.OrganizationSummaryProperties;
+import ar.edu.utn.frc.tup.p4.reporting.configs.CourseVerificationMode;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
@@ -58,7 +60,7 @@ class ExportReportMetaFactoryTest {
     @BeforeEach
     void setUp() {
         factory = new ExportReportMetaFactory(nameResolver, systemSettingService, organizationNamePort,
-                new ReportEngineProperties());
+                new ReportEngineProperties(), new OrganizationSummaryProperties());
     }
 
     private static ExportJob job(final ExportType type, final String courseId) {
@@ -75,6 +77,34 @@ class ExportReportMetaFactoryTest {
                 .map(ExportReportMeta.Item::value).findFirst().orElse(null);
     }
 
+    @Test
+    @DisplayName("An organization summary with the courses verified carries no pending-verification note")
+    void build_organizationSummaryEnforced_hasNoPendingNote() {
+        // GIVEN the default mode: enforce
+        // WHEN
+        ExportReportMeta meta = factory.build(job(ExportType.ORGANIZATION_SUMMARY, null), GENERATED_AT, 2,
+                new ExportReportMeta.Organization(null, null));
+
+        // THEN
+        assertEquals("", meta.note());
+    }
+
+    @Test
+    @DisplayName("An organization summary with the verification off says the courses are not verified")
+    void build_organizationSummaryVerificationOff_keepsThePendingNote() {
+        // GIVEN
+        OrganizationSummaryProperties off = new OrganizationSummaryProperties();
+        off.setCourseVerification(CourseVerificationMode.OFF);
+        ExportReportMetaFactory offFactory = new ExportReportMetaFactory(nameResolver, systemSettingService,
+                organizationNamePort, new ReportEngineProperties(), off);
+
+        // WHEN
+        ExportReportMeta meta = offFactory.build(job(ExportType.ORGANIZATION_SUMMARY, null), GENERATED_AT, 2,
+                new ExportReportMeta.Organization(null, null));
+
+        // THEN
+        assertEquals(ES.get("note.organization_summary"), meta.note());
+    }
     @Test
     @DisplayName("build for a cohort summary gives title, description, date, total of students and course name")
     void build_cohortSummary_describesTheReportAndItsRun() {

@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.InvalidReportDefinitionException;
@@ -1001,6 +1002,121 @@ class ReportExportServiceImplTest {
         // THEN
         assertEquals(COURSE_ID, response.getCourseId());
         verify(reportScopeResolver).resolve(COURSE_ID);
+    }
+
+    // ---- Platform summaries: only the caller's own, asked from the platform -------------------
+
+    @Test
+    @DisplayName("getPlatformSummaryJob returns the platform summary the caller requested, under the route organization")
+    void getPlatformSummaryJob_ownPlatformSummary_returnsIt() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_B))
+                .thenReturn(Optional.of(platformProjection(jobId, USER_ADMIN, ExportType.ORGANIZATION_SUMMARY,
+                        OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE)));
+
+        // WHEN
+        ExportJobResponseDto response = reportExportService.getPlatformSummaryJob(ORGANIZATION_B, jobId);
+
+        // THEN
+        assertEquals(jobId, response.getJobId());
+        verify(tenantContext).apply(ReportScope.forOrganization(ORGANIZATION_B));
+    }
+
+    @Test
+    @DisplayName("getPlatformSummaryJob hides any other job of the organization, even from an ADMIN")
+    void getPlatformSummaryJob_notAPlatformSummary_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_B))
+                .thenReturn(Optional.of(platformProjection(jobId, USER_ADMIN, ExportType.COHORT_SUMMARY,
+                        OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE)));
+
+        // WHEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> reportExportService.getPlatformSummaryJob(ORGANIZATION_B, jobId));
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND, exception.getCode());
+    }
+
+    @Test
+    @DisplayName("getPlatformSummaryJob hides the platform summary of another administrator")
+    void getPlatformSummaryJob_otherRequester_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_B))
+                .thenReturn(Optional.of(platformProjection(jobId, "other-admin", ExportType.ORGANIZATION_SUMMARY,
+                        OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE)));
+
+        // WHEN / THEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> reportExportService.getPlatformSummaryJob(ORGANIZATION_B, jobId));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("downloadPlatformSummary returns the PDF of the caller's platform summary")
+    void downloadPlatformSummary_ownCompletedSummary_returnsTheFile() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_ADMIN, ExportStatus.COMPLETED, 24);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setRequesterRole(OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE);
+        job.setFormat(ExportFormat.PDF);
+        job.setFileName("summary.pdf");
+        job.setFileContent(new byte[] {1, 2, 3});
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_B)).thenReturn(Optional.of(job));
+
+        // WHEN
+        ExportDownloadDto download = reportExportService.downloadPlatformSummary(ORGANIZATION_B, jobId);
+
+        // THEN
+        assertEquals("summary.pdf", download.getFileName());
+        assertEquals("application/pdf", download.getContentType());
+        assertArrayEquals(new byte[] {1, 2, 3}, download.getContent());
+    }
+
+    @Test
+    @DisplayName("downloadPlatformSummary hides a summary that an organization session requested")
+    void downloadPlatformSummary_organizationSessionSummary_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_ADMIN, ExportStatus.COMPLETED, 24);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setRequesterRole("ADMIN");
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_B)).thenReturn(Optional.of(job));
+
+        // WHEN / THEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> reportExportService.downloadPlatformSummary(ORGANIZATION_B, jobId));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    private ExportJobSummaryProjection platformProjection(UUID jobId, String requesterId, ExportType type,
+                                                          String requesterRole) {
+        ExportJobSummaryProjection base = createMockProjection(jobId, requesterId, ExportStatus.COMPLETED, 24);
+        return new ExportJobSummaryProjection() {
+            @Override public UUID getId() { return base.getId(); }
+            @Override public String getRequesterId() { return base.getRequesterId(); }
+            @Override public String getRequesterRole() { return requesterRole; }
+            @Override public String getCourseId() { return null; }
+            @Override public ExportType getExportType() { return type; }
+            @Override public ExportFormat getFormat() { return ExportFormat.PDF; }
+            @Override public ExportStatus getStatus() { return base.getStatus(); }
+            @Override public String getFileName() { return "summary.pdf"; }
+            @Override public String getErrorMessage() { return null; }
+            @Override public String getDownloadUrl() { return base.getDownloadUrl(); }
+            @Override public OffsetDateTime getExpiresAt() { return base.getExpiresAt(); }
+            @Override public OffsetDateTime getCreatedAt() { return base.getCreatedAt(); }
+            @Override public OffsetDateTime getCompletedAt() { return base.getCompletedAt(); }
+        };
     }
 
     private void setAuth(String username, String role) {

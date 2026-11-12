@@ -46,7 +46,7 @@ public class ReportExportController {
     /** Service handling report exports and secure downloads. */
     private final ReportExportService reportExportService;
 
-    /** Service of the platform organization summary, which names its organization in the request. */
+    /** Organization summary of the session's organization. */
     private final OrganizationSummaryExportService organizationSummaryExportService;
 
     /**
@@ -70,7 +70,17 @@ public class ReportExportController {
                     + "rejected with 400. A report that has no rows is refused with 422 `BACKOFFICE_EXPORT_NO_DATA` "
                     + "before the job is created, whatever the format. The PDF carries the organization logo (PNG), "
                     + "a title, a description, the generation date, the number of students and the course, and a "
-                    + "footer with the page number.")
+                    + "footer with the page number. "
+                    + "`ORGANIZATION_SUMMARY` (PDF only) lists the courses of one organization in a period: send "
+                    + "`organization_summary` (`from`, `to`, `courses`, at most 200). An organization session needs "
+                    + "`backoffice.org-reports.read` and exports its own organization (`organization_id` may only "
+                    + "repeat it); a platform session uses POST /platform/organizations/{organizationId}/"
+                    + "summary-exports instead and is refused here with 403. Each course that "
+                    + "falls in the period is read from course-service under that organization: one that is not "
+                    + "there is refused with 403 `ORGANIZATION_MISMATCH`, and the PDF prints the name, status and "
+                    + "dates course-service answers, not the ones sent. With "
+                    + "`reporting.organization-summary.course-verification=off` the courses are printed as sent, "
+                    + "with a note that says so.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
@@ -83,26 +93,38 @@ public class ReportExportController {
                             + "PARAMETERS_AUDIT and filters.from must not be after filters.to; a DYNAMIC_METRICS "
                             + "definition that breaks the report rules (unknown metric or dimension, none computable, "
                             + "both or neither of config and template_id, a period that ends before it starts, a "
-                            + "course_id that differs from the definition)",
+                            + "course_id that differs from the definition); an ORGANIZATION_SUMMARY that is not a PDF, "
+                            + "without organization_summary, or with an invalid period or more than 200 courses",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
                     description = "Forbidden - caller lacks access to the requested scope; "
-                            + "PARAMETERS_AUDIT is ADMIN-only; a DYNAMIC_METRICS course the caller may not read",
+                            + "PARAMETERS_AUDIT is ADMIN-only; a DYNAMIC_METRICS course the caller may not read; "
+                            + "ORGANIZATION_SUMMARY from a platform session or without backoffice.org-reports.read, "
+                            + "or `ORGANIZATION_MISMATCH` "
+                            + "when organization_id is not the session's or a course is not of the organization",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "404",
-                    description = "Not Found - the DYNAMIC_METRICS template does not exist or belongs to someone else",
+                    description = "Not Found - the DYNAMIC_METRICS template does not exist or belongs to someone else; "
+                            + "the ORGANIZATION_SUMMARY organization is unknown",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "422",
                     description = "Unprocessable - the report has no rows to export (`BACKOFFICE_EXPORT_NO_DATA`, "
                             + "checked before any job exists, for CSV, PDF and XLSX); the DYNAMIC_METRICS period is "
-                            + "out of the limits, or the saved template no longer passes the report rules",
+                            + "out of the limits, or the saved template no longer passes the report rules; an "
+                            + "ORGANIZATION_SUMMARY with no course in the period",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "503",
+                    description = "Service Unavailable (`SERVICE_UNAVAILABLE`) - course-service could not verify the "
+                            + "ORGANIZATION_SUMMARY courses (down, a rejected service token, a 404 that is not its "
+                            + "COURSE_COHORT_NOT_FOUND); no job is created",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "501",
