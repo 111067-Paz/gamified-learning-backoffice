@@ -64,14 +64,11 @@ public class AlertController {
     /** Service evaluating indicator metrics and managing alerts. */
     private final AlertEvaluatorService alertEvaluatorService;
 
-    /**
-     * Lists internal alerts filtered optionally by status and course identifier.
-     *
+    /** Lists internal alerts, optionally filtered by status and course.
      * @param status optional status filter (ACTIVE, RESOLVED)
      * @param courseId optional course filter
      * @return list of alerts
-     * @deprecated unpaginated; use {@link #getAlertsPage(AlertQueryDto)} (GET /paged), which keeps the
-     *             same permission and the same ADMIN or PROFESSOR access
+     * @deprecated unpaginated; use {@link #getAlertsPage(AlertQueryDto)}
      */
     @Operation(summary = "List alerts", deprecated = true,
             description = "Deprecated, unpaginated. GET /reports/alerts/paged is the replacement: same "

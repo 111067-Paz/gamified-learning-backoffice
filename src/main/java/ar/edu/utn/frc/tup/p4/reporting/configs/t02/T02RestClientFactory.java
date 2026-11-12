@@ -35,7 +35,8 @@ public final class T02RestClientFactory {
      */
     public static RestClient create(RestClient.Builder builder, String gatewayBaseUrl,
             T02ClientProperties properties, ServiceTokenProvider tokenProvider) {
-        // Membership calls are tenant routes at the Gateway: the token must assert the organization.
+        // Membership calls are tenant routes at the Gateway: the token must
+        // assert the organization.
         return build(builder, gatewayBaseUrl, properties,
                 new OrganizationServiceTokenInterceptor(tokenProvider, properties.getAudience(),
                         properties.getMembershipScope()));
@@ -69,7 +70,8 @@ public final class T02RestClientFactory {
         return build(builder, gatewayBaseUrl, properties, null);
     }
 
-    // Builds the client with the given token interceptor, if any; each token is requested and cached per audience and scope.
+    // Builds the client with the given token interceptor, if any; each token is
+    // requested and cached per audience and scope.
     private static RestClient build(RestClient.Builder builder, String gatewayBaseUrl,
             T02ClientProperties properties, ClientHttpRequestInterceptor tokenInterceptor) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();

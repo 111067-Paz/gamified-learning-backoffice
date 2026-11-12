@@ -14,7 +14,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Period and courses of an ORGANIZATION_SUMMARY export. Both dates are inclusive days.
+ * Period and courses of an ORGANIZATION_SUMMARY export. Both dates are
+ * inclusive days.
  */
 @Getter
 @Setter

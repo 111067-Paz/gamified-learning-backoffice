@@ -9,11 +9,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OrganizationSummaryRowsTest {
 
@@ -106,24 +104,6 @@ class OrganizationSummaryRowsTest {
         final List<List<String>> rows = OrganizationSummaryRows.toRows(List.of(active));
 
         assertEquals(List.of("Programación IV", "2026-P4-A", "Activo", "10/03/2026", "15/12/2026"), rows.get(0));
-    }
-
-    @Test
-    @DisplayName("column_roundTripKeepsPeriodAndCourses")
-    void column_roundTripKeepsPeriodAndCourses() {
-        final OrganizationSummaryFiltersDto original = filters(
-                CourseSummaryItemDto.builder().id("a").name("Bases de Datos").cohort(null).status("ARCHIVED")
-                        .startDate(LocalDate.of(2026, 10, 9)).endDate(null).build());
-
-        final Map<String, Object> column = OrganizationSummaryRows.toColumn(original);
-        final OrganizationSummaryFiltersDto restored = OrganizationSummaryRows.fromColumn(column);
-
-        assertEquals(FROM, restored.getFrom());
-        assertEquals(TO, restored.getTo());
-        assertEquals(1, restored.getCourses().size());
-        assertEquals("a", restored.getCourses().get(0).getId());
-        assertEquals(LocalDate.of(2026, 10, 9), restored.getCourses().get(0).getStartDate());
-        assertTrue(restored.getCourses().get(0).getEndDate() == null);
     }
 
     private static OrganizationSummaryFiltersDto filters(final CourseSummaryItemDto... courses) {

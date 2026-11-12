@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Applies the authorized scope of a dynamic report (US-15) and executes its plan in
- * one read-only transaction, so every read runs under that scope.
+ * Applies the authorized scope of a dynamic report (US-15) and executes its
+ * plan in one read-only transaction, so every read runs under that scope.
  */
 @Service
 @RequiredArgsConstructor

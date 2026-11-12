@@ -31,7 +31,7 @@ public class ReportTemplateCourseGuard {
     }
 
     /**
-     * Checks a list candidate without opening a transaction or applying database scope.
+     * Checks a list candidate without opening a transaction or applying scope.
      *
      * @param courseId course, or null for all organization courses
      */

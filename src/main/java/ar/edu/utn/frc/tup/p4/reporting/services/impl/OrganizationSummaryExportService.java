@@ -290,7 +290,7 @@ public class OrganizationSummaryExportService {
         job.setExpiresAt(now.plusHours(ExportJob.EXPIRATION_HOURS));
         job.setCreatedAt(now);
         job.setLanguage(ReportTexts.normalize(language));
-        job.setFilters(OrganizationSummaryRows.toColumn(summary));
+        job.setFilters(OrganizationSummaryColumn.toColumn(summary));
         job.setReportDefinition(null);
         return job;
     }
