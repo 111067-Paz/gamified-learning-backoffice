@@ -41,9 +41,12 @@ public class T05ClientProperties {
     @NotBlank
     private String audience = "practical-challenge-service";
 
-    /** Scope of the token for the course summary. Assumed until T05 confirms it. */
+    /**
+     * Scope of the token for the course summary, as Practicals offers it
+     * (tpi-practical-challenge#529).
+     */
     @NotBlank
-    private String summaryScope = "practical-challenge.attempts.read";
+    private String summaryScope = "practical-challenge.course-attempt-summary.read";
 
     /**
      * Attempt summary of a course, relative to the base path; the {courseId}

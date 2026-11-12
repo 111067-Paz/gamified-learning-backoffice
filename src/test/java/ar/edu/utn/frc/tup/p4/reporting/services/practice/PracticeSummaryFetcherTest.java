@@ -44,6 +44,8 @@ class PracticeSummaryFetcherTest {
 
     private static final String SUMMARY_URL = BASE + "/courses/" + COURSE + "/attempts/summary";
 
+    private static final String SCOPE = "practical-challenge.course-attempt-summary.read";
+
     @Mock
     private ServiceTokenProvider tokens;
 
@@ -62,8 +64,21 @@ class PracticeSummaryFetcherTest {
     }
 
     private void tokenIsIssued() {
-        when(tokens.tokenForOrganization("practical-challenge-service", "practical-challenge.attempts.read",
+        when(tokens.tokenForOrganization("practical-challenge-service", SCOPE,
                 ORGANIZATION)).thenReturn("token-1");
+    }
+
+    @Test
+    @DisplayName("the default scope of the token is the one Practicals offers for the course summary")
+    void summaryScope_default_isTheScopeOfferedByPracticals() {
+        // GIVEN
+        T05ClientProperties defaults = new T05ClientProperties();
+
+        // WHEN
+        String scope = defaults.getSummaryScope();
+
+        // THEN
+        assertEquals(SCOPE, scope);
     }
 
     @Test
@@ -194,7 +209,7 @@ class PracticeSummaryFetcherTest {
         // THEN
         assertEquals(PracticeSummaryFetch.Kind.STOP, fetch.kind());
         verify(tokens, never()).invalidateForOrganization("practical-challenge-service",
-                "practical-challenge.attempts.read", ORGANIZATION);
+                SCOPE, ORGANIZATION);
     }
 
     @Test
@@ -210,7 +225,7 @@ class PracticeSummaryFetcherTest {
         // THEN
         assertEquals(PracticeSummaryFetch.Kind.STOP, fetch.kind());
         verify(tokens).invalidateForOrganization("practical-challenge-service",
-                "practical-challenge.attempts.read", ORGANIZATION);
+                SCOPE, ORGANIZATION);
     }
 
     @Test
@@ -228,7 +243,7 @@ class PracticeSummaryFetcherTest {
     @DisplayName("fetch - no service token: stop, nothing is called")
     void fetch_noServiceToken_stopsWithoutCalling() {
         // GIVEN
-        when(tokens.tokenForOrganization("practical-challenge-service", "practical-challenge.attempts.read",
+        when(tokens.tokenForOrganization("practical-challenge-service", SCOPE,
                 ORGANIZATION)).thenThrow(new ServiceTokenException(HttpStatus.BAD_GATEWAY, "no token", null));
 
         // WHEN

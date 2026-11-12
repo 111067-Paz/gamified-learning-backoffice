@@ -358,12 +358,13 @@ de cada curso conocido (`reporting.course_organization`) cada 30 minutos
   se suma a las demás y `threshold_minutes` sigue siendo PAR-23.
 - **Disponibilidad.** El contrato de T05 sigue **pendiente** en `reporting.source_contract` (la `V174` no lo toca): el
   catálogo ofrece la métrica como `AWAITING_CONTRACT` en todos los entornos hasta que una migración posterior lo
-  marque como acordado, lo que solo corresponde cuando T05 confirme el acceso con token de servicio
-  (tpi-practical-challenge#529: hoy su endpoint exige una persona, `@RequirePerson` y `X-User-Id`, y no ofrece un
-  scope de servicio para el resumen).
-- El token de servicio lleva la organización del curso (`practical-challenge.attempts.read`, supuesto hasta que T05
-  confirme el alcance); si T05 contesta 401/403 o no responde, la corrida termina, queda en el log y la siguiente
-  reintenta.
+  marque como acordado, lo que solo corresponde cuando el acceso con token de servicio esté funcionando
+  (tpi-practical-challenge#529: T05 lo habilita en su PR #599 con el alcance
+  `practical-challenge.course-attempt-summary.read`; hasta que esté desplegado, el Gateway deje pasar el alcance
+  y el registro de compose se lo dé a `backoffice-service`, su endpoint sigue exigiendo una persona).
+- El token de servicio lleva la organización del curso y pide el alcance
+  `practical-challenge.course-attempt-summary.read` (`T05_SUMMARY_SCOPE`, el que ofrece T05); si T05 contesta
+  401/403 o no responde, la corrida termina, queda en el log y la siguiente reintenta.
 - El mismo resumen de T05 trae el uso del tutor por cantidad de interacciones: cuando el PO defina qué es «Uso del
   tutor IA» y su denominador, esa es la fuente (hoy la métrica sigue sin proveedor).
 
