@@ -24,18 +24,27 @@ import java.time.LocalDate;
 @Builder
 public class CourseSummaryItemDto {
 
+    /** Maximum length of the cohort identifier. */
+    public static final int MAX_ID_LENGTH = 64;
+
+    /** Maximum length of the course name. */
+    public static final int MAX_NAME_LENGTH = 200;
+
+    /** Maximum length of the cohort label. */
+    public static final int MAX_COHORT_LENGTH = 100;
+
     /** Identifier of the cohort, as the courses service names it. */
     @NotBlank(message = "courses[].id is mandatory")
-    @Size(max = 64, message = "courses[].id must have at most 64 characters")
+    @Size(max = MAX_ID_LENGTH, message = "courses[].id must have at most 64 characters")
     private String id;
 
     /** Name of the course. */
     @NotBlank(message = "courses[].name is mandatory")
-    @Size(max = 200, message = "courses[].name must have at most 200 characters")
+    @Size(max = MAX_NAME_LENGTH, message = "courses[].name must have at most 200 characters")
     private String name;
 
     /** Cohort label, e.g. 2026-P4-A. */
-    @Size(max = 100, message = "courses[].cohort must have at most 100 characters")
+    @Size(max = MAX_COHORT_LENGTH, message = "courses[].cohort must have at most 100 characters")
     private String cohort;
 
     /** Lifecycle status of the cohort. */

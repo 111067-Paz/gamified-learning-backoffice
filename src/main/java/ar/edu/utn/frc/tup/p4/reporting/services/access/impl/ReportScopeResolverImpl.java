@@ -167,7 +167,12 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
         return teacherMembershipPort.isMember(courseId, caller.getName(), orgId.toString());
     }
 
-    /** Keeps existing ADMIN and PROFESSOR behavior when a caller holds multiple roles. */
+    /**
+     * Keeps existing ADMIN and PROFESSOR behavior when a caller holds multiple roles.
+     *
+     * @param caller authenticated caller of the report
+     * @return true when the caller is a GESTOR without the ADMIN or PROFESSOR role
+     */
     private boolean requiresManagerAssignment(Authentication caller) {
         boolean gestor = caller.getAuthorities().stream()
                 .anyMatch(authority -> "ROLE_GESTOR".equals(authority.getAuthority()));

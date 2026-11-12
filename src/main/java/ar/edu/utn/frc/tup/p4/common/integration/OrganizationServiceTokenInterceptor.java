@@ -40,12 +40,12 @@ public final class OrganizationServiceTokenInterceptor implements ClientHttpRequ
      *
      * @param provider source of the cached tokens
      * @param peer service the token is issued for
-     * @param scope operation the token allows
+     * @param tokenScope operation the token allows
      */
-    public OrganizationServiceTokenInterceptor(ServiceTokenProvider provider, String peer, String scope) {
+    public OrganizationServiceTokenInterceptor(ServiceTokenProvider provider, String peer, String tokenScope) {
         this.tokenProvider = Objects.requireNonNull(provider, "provider must not be null");
         this.audience = Objects.requireNonNull(peer, "peer must not be null");
-        this.scope = Objects.requireNonNull(scope, "scope must not be null");
+        this.scope = Objects.requireNonNull(tokenScope, "scope must not be null");
     }
 
     /**

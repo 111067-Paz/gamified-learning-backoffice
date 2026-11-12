@@ -28,16 +28,26 @@ public final class OrganizationSummaryRows {
     /** Time zone in which the period days are read. */
     public static final ZoneId ZONE = ZoneId.of("America/Argentina/Buenos_Aires");
 
+    /** Format of the days printed in the table. */
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
+    /** Filter key of the first day of the period. */
     private static final String FROM = "from";
+    /** Filter key of the last day of the period. */
     private static final String TO = "to";
+    /** Filter key of the selected courses. */
     private static final String COURSES = "courses";
+    /** Course key of the cohort identifier. */
     private static final String ID = "id";
+    /** Course key of the course name. */
     private static final String NAME = "name";
+    /** Course key of the cohort label. */
     private static final String COHORT = "cohort";
+    /** Course key of the lifecycle status. */
     private static final String STATUS = "status";
+    /** Course key of the planned start date. */
     private static final String START = "start_date";
+    /** Course key of the planned end date. */
     private static final String END = "end_date";
 
     private OrganizationSummaryRows() {
