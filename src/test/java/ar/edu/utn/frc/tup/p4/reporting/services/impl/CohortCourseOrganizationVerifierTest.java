@@ -246,4 +246,74 @@ class CohortCourseOrganizationVerifierTest {
         assertThrows(ExternalServiceUnavailableException.class,
                 () -> newVerifier().requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID));
     }
+
+    // ---- readOrganizationCourses: the platform report, which no caller listed --------------
+
+    @Test
+    @DisplayName("The registered courses are read once each, with what Courses answers")
+    void readOrganizationCourses_coursesFound_returnsTheirData() {
+        // GIVEN
+        cohortAnswer(COURSE, 200);
+        cohortAnswer(OTHER_COURSE, 200);
+
+        // WHEN
+        List<CourseSummaryItemDto> read = newVerifier().readOrganizationCourses(
+                List.of(COURSE, OTHER_COURSE, COURSE), TestOrganizations.ORGANIZATION_ID);
+
+        // THEN
+        assertThat(read).extracting(CourseSummaryItemDto::getId).containsExactly(COURSE, OTHER_COURSE);
+        assertEquals("Programacion IV", read.get(0).getName());
+        gateway.verify(1, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/" + COURSE))
+                .withQueryParam("organization_id", equalTo(TestOrganizations.ORGANIZATION_ID.toString()))
+                .withHeader("Authorization", equalTo("Bearer tok-courses")));
+    }
+
+    @Test
+    @DisplayName("A registered course Courses no longer has in the organization is left out, not refused")
+    void readOrganizationCourses_cohortNotFound_isLeftOut() {
+        // GIVEN
+        cohortAnswer(COURSE, 200);
+        cohortAnswer(OTHER_COURSE, 404, "{\"status\":404,\"code\":\"COURSE_COHORT_NOT_FOUND\"}");
+
+        // WHEN
+        List<CourseSummaryItemDto> read = newVerifier().readOrganizationCourses(
+                List.of(COURSE, OTHER_COURSE), TestOrganizations.ORGANIZATION_ID);
+
+        // THEN
+        assertThat(read).extracting(CourseSummaryItemDto::getId).containsExactly(COURSE);
+    }
+
+    @Test
+    @DisplayName("A registered id that is not a UUID is skipped without asking Courses")
+    void readOrganizationCourses_notAUuid_isSkipped() {
+        // WHEN
+        List<CourseSummaryItemDto> read = newVerifier().readOrganizationCourses(
+                List.of("legacy-course"), TestOrganizations.ORGANIZATION_ID);
+
+        // THEN
+        assertThat(read).isEmpty();
+        gateway.verify(0, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/legacy-course")));
+    }
+
+    @Test
+    @DisplayName("A 404 that is not a missing cohort fails closed with 503 for the platform report too")
+    void readOrganizationCourses_gatewayNotFound_throwsUnavailable() {
+        // GIVEN
+        cohortAnswer(COURSE, 404, "{\"status\":404,\"code\":\"ROUTE_NOT_FOUND\"}");
+
+        // WHEN / THEN
+        assertThrows(ExternalServiceUnavailableException.class, () -> newVerifier()
+                .readOrganizationCourses(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("Courses down fails closed with 503 for the platform report")
+    void readOrganizationCourses_courseServiceFails_throwsUnavailable() {
+        // GIVEN
+        cohortAnswer(COURSE, 500, "{}");
+
+        // WHEN / THEN
+        assertThrows(ExternalServiceUnavailableException.class, () -> newVerifier()
+                .readOrganizationCourses(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+    }
 }

@@ -20,4 +20,13 @@ public interface CourseOrganizationVerifier {
      */
     List<CourseSummaryItemDto> requireAllInOrganization(
             List<CourseSummaryItemDto> courses, UUID organizationId);
+
+    /**
+     * Reads courses no caller listed, as their owner describes them. One the
+     * organization does not have is left out; a failed read is a 503.
+     * @param courseIds courses registered for the organization
+     * @param organizationId organization the report belongs to
+     * @return the courses found, in order, one per id
+     */
+    List<CourseSummaryItemDto> readOrganizationCourses(List<String> courseIds, UUID organizationId);
 }

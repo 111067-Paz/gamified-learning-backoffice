@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -78,13 +79,32 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
         final Map<String, CourseSummaryItemDto> verified = new LinkedHashMap<>();
         for (CourseSummaryItemDto course : selected) {
             if (!verified.containsKey(course.getId())) {
-                verified.put(course.getId(), toCourse(course.getId(), readCohort(course.getId(), organizationId)));
+                final T02CourseCohortDto cohort = findCohort(course.getId(), organizationId)
+                        .orElseThrow(CohortCourseOrganizationVerifier::mismatch);
+                verified.put(course.getId(), toCourse(course.getId(), cohort));
             }
         }
         return new ArrayList<>(verified.values());
     }
 
-    private T02CourseCohortDto readCohort(final String courseId, final UUID organizationId) {
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<CourseSummaryItemDto> readOrganizationCourses(final List<String> courseIds,
+                                                              final UUID organizationId) {
+        final Map<String, CourseSummaryItemDto> found = new LinkedHashMap<>();
+        for (String courseId : courseIds) {
+            if (CanonicalUuids.isCanonical(courseId) && !found.containsKey(courseId)) {
+                findCohort(courseId, organizationId)
+                        .ifPresent(cohort -> found.put(courseId, toCourse(courseId, cohort)));
+            }
+        }
+        return new ArrayList<>(found.values());
+    }
+
+    // Empty only when course-service says the organization has no such cohort.
+    private Optional<T02CourseCohortDto> findCohort(final String courseId, final UUID organizationId) {
         final String scope = properties.getCohortScope();
         try {
             final String token = tokens.tokenForOrganization(properties.getAudience(), scope,
@@ -100,8 +120,11 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
                 log.warn("Courses answered the check of a course without a body: the report is not accepted");
                 throw unavailable(null);
             }
-            return cohort;
+            return Optional.of(cohort);
         } catch (HttpClientErrorException rejected) {
+            if (rejected.getStatusCode().isSameCodeAs(HttpStatus.NOT_FOUND) && isForeignCohort(rejected)) {
+                return Optional.empty();
+            }
             throw failureOf(rejected, scope, organizationId);
         } catch (RestClientException unavailable) {
             log.warn("Courses is unavailable for the check of a course: {}",
@@ -113,14 +136,10 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
         }
     }
 
-    // What a 4xx of Courses becomes: a foreign course, or a 503.
+    // Any other 4xx of Courses is a 503.
     private RuntimeException failureOf(final HttpClientErrorException rejected,
                                        final String scope,
                                        final UUID organizationId) {
-        if (rejected.getStatusCode().isSameCodeAs(HttpStatus.NOT_FOUND)
-                && isForeignCohort(rejected)) {
-            return mismatch();
-        }
         if (rejected.getStatusCode().isSameCodeAs(HttpStatus.UNAUTHORIZED)) {
             // A rejected token is not reused for the next export.
             tokens.invalidateForOrganization(properties.getAudience(), scope,
