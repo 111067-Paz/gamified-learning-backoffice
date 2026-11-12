@@ -37,6 +37,9 @@ public final class AuditEntityTypes {
     /** A manually created alert. */
     public static final String MANUAL_ALERT = "MANUAL_ALERT";
 
+    /** A course cohort governed by Courses (T02). */
+    public static final String COURSE_COHORT = "COURSE_COHORT";
+
     /** Prevents instantiation of the shared vocabulary. */
     private AuditEntityTypes() {
     }

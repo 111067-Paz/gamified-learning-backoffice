@@ -60,6 +60,21 @@ public final class AuditActions {
     /** A person removed a manual alert. */
     public static final String MANUAL_ALERT_DELETED = "MANUAL_ALERT_DELETED";
 
+    /** Courses activated a cohort. */
+    public static final String COURSE_COHORT_ACTIVATED = "COURSE_COHORT_ACTIVATED";
+
+    /** Courses archived a cohort. */
+    public static final String COURSE_COHORT_ARCHIVED = "COURSE_COHORT_ARCHIVED";
+
+    /** Courses assigned a professor to a cohort. */
+    public static final String PROFESSOR_ASSIGNED = "PROFESSOR_ASSIGNED";
+
+    /** Courses removed a professor from a cohort. */
+    public static final String PROFESSOR_UNASSIGNED = "PROFESSOR_UNASSIGNED";
+
+    /** Courses changed the AI setting of a cohort. */
+    public static final String COURSE_COHORT_AI_TOGGLED = "COURSE_COHORT_AI_TOGGLED";
+
     /** Prevents instantiation of the shared vocabulary. */
     private AuditActions() {
     }
