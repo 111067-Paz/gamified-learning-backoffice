@@ -1,25 +1,17 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditProperties;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
-import java.time.temporal.TemporalAccessor;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -32,7 +24,7 @@ import java.util.regex.Pattern;
 public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPublisher {
 
     /** Written instead of the value of a sensitive key. */
-    public static final String MASK = "****";
+    public static final String MASK = AuditSnapshotSanitizer.MASK;
 
     /** SCREAMING_SNAKE_CASE: words of A-Z/0-9 joined by single underscores. */
     private static final Pattern ACTION_FORMAT = Pattern.compile("^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$");
@@ -40,33 +32,28 @@ public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPubl
     /** Roles of the API Gateway contract v3, persons and services. */
     private static final Set<String> GATEWAY_ROLES = Set.of("ADMIN", "GESTOR", "PROFESSOR", "STUDENT", "MS");
 
-    /** Key fragments whose values never reach the shared audit stream. */
-    private static final List<String> SENSITIVE_KEY_FRAGMENTS =
-            List.of("apikey", "token", "password", "secret", "authorization", "privatekey");
-
-    /** Logger of masked keys; it logs key names, never values. */
-    private static final Logger LOG = LoggerFactory.getLogger(AdministrativeAuditPublisherImpl.class);
-
     /** Shared transactional outbox of the Backoffice. */
     private final DomainEventOutbox domainEventOutbox;
+
+    /** Shared masking policy for audit snapshots. */
+    private final AuditSnapshotSanitizer sanitizer;
 
     /** Kafka topic of the audit stream. */
     private final String auditTopic;
 
-    /**
-     * Receives the outbox and the typed audit settings.
-     *
+    /** Receives the outbox, typed audit settings and shared snapshot policy.
      * @param outbox shared transactional outbox
      * @param auditProperties settings of app.audit, with the topic
+     * @param snapshotSanitizer shared masking policy
      */
-    public AdministrativeAuditPublisherImpl(DomainEventOutbox outbox, AuditProperties auditProperties) {
+    public AdministrativeAuditPublisherImpl(DomainEventOutbox outbox, AuditProperties auditProperties,
+                                            AuditSnapshotSanitizer snapshotSanitizer) {
         this.domainEventOutbox = outbox;
         this.auditTopic = auditProperties.resolvedTopic();
+        this.sanitizer = snapshotSanitizer;
     }
 
-    /**
-     * Requires the caller's read-write transaction, like DomainEventOutbox.
-     *
+    /** Requires the caller's read-write transaction, like DomainEventOutbox.
      * @param event action, target, targetKey, actorId and actorRole required
      */
     @Override
@@ -89,8 +76,8 @@ public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPubl
                 .action(event.getAction())
                 .target(event.getTarget())
                 .targetKey(event.getTargetKey())
-                .oldValue(event.getOldValue() == null ? null : sanitizeMap(event.getOldValue(), "oldValue"))
-                .newValue(event.getNewValue() == null ? null : sanitizeMap(event.getNewValue(), "newValue"))
+                .oldValue(event.getOldValue() == null ? null : sanitizer.sanitizeMap(event.getOldValue(), "oldValue"))
+                .newValue(event.getNewValue() == null ? null : sanitizer.sanitizeMap(event.getNewValue(), "newValue"))
                 .actorId(event.getActorId())
                 .actorRole(event.getActorRole())
                 .build();
@@ -130,9 +117,7 @@ public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPubl
         }
     }
 
-    /**
-     * Fails when a mandatory field is null or blank.
-     *
+    /** Fails when a mandatory field is null or blank.
      * @param value field value
      * @param field field name for the message
      */
@@ -142,74 +127,4 @@ public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPubl
         }
     }
 
-    /**
-     * Copies a snapshot, masking sensitive keys at any depth.
-     *
-     * @param snapshot map received from the caller, never modified
-     * @param path location of the map, used in messages
-     * @return the masked copy
-     */
-    private Map<String, Object> sanitizeMap(Map<?, ?> snapshot, String path) {
-        Map<String, Object> copy = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : snapshot.entrySet()) {
-            String key = String.valueOf(entry.getKey());
-            String keyPath = path + "." + key;
-            if (isSensitive(key)) {
-                LOG.warn("Masked the sensitive key {} of an audit event", keyPath);
-                copy.put(key, MASK);
-            } else {
-                copy.put(key, sanitizeValue(entry.getValue(), keyPath));
-            }
-        }
-        return copy;
-    }
-
-    /**
-     * Accepts plain values, maps and collections; rejects anything else.
-     *
-     * @param value value of a snapshot entry
-     * @param path location of the value, used in messages
-     * @return the value, or a masked copy of a nested map or collection
-     */
-    private Object sanitizeValue(Object value, String path) {
-        if (value == null || isPlainValue(value)) {
-            return value;
-        }
-        if (value instanceof Map<?, ?> nested) {
-            return sanitizeMap(nested, path);
-        }
-        if (value instanceof Collection<?> items) {
-            List<Object> copy = new ArrayList<>();
-            for (Object item : items) {
-                copy.add(sanitizeValue(item, path));
-            }
-            return copy;
-        }
-        // An entity or a DTO may carry secrets or lazy proxies that break the
-        // JSON serialization, and with it the caller's whole transaction.
-        throw new IllegalArgumentException(
-                "The audit event " + path + " must hold plain values, maps or lists");
-    }
-
-    /**
-     * Tells whether a value serializes as a plain JSON scalar.
-     *
-     * @param value non-null value of a snapshot entry
-     * @return true for text, numbers, booleans, enums, UUIDs and dates
-     */
-    private boolean isPlainValue(Object value) {
-        return value instanceof CharSequence || value instanceof Number || value instanceof Boolean
-                || value instanceof Enum<?> || value instanceof UUID || value instanceof TemporalAccessor;
-    }
-
-    /**
-     * Tells whether a key names a secret, ignoring case and separators.
-     *
-     * @param key key of a snapshot entry
-     * @return true when its value must be masked
-     */
-    private boolean isSensitive(String key) {
-        String normalized = key.replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
-        return SENSITIVE_KEY_FRAGMENTS.stream().anyMatch(normalized::contains);
-    }
 }

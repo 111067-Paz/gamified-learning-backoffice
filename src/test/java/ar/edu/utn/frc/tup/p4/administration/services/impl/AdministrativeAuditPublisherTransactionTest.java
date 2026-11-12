@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditProperties;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxStatus;
@@ -32,12 +33,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * JPA tests of the administrative audit publisher (S2 2.3) over the real
- * outbox: the row shares the caller's transaction and lands on identity.audit.events.
+ * Tests the publisher against the real transactional outbox.
+ * The row shares its caller's transaction and uses identity.audit.events.
  */
 @Tag("integration")
 @DataJpaTest
 @Import({DomainEventOutboxImpl.class, AdministrativeAuditPublisherImpl.class, AuditProperties.class,
+        AuditSnapshotSanitizer.class,
         AdministrativeAuditPublisherTransactionTest.JsonConfig.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @DisplayName("JPA tests for AdministrativeAuditPublisherImpl")
