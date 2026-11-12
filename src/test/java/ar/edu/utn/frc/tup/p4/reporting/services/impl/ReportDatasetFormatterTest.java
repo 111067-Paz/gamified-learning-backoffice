@@ -558,6 +558,19 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
+    @DisplayName("getRows for an organization summary is refused: its rows come from the job filters")
+    void getRows_organizationSummary_throwsUnsupported() {
+        // GIVEN / WHEN
+        Executable action = () -> formatter.getRows(ExportType.ORGANIZATION_SUMMARY, "C-1", GENERATED_AT,
+                AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
+
+        // THEN
+        UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, action);
+        assertEquals("ORGANIZATION_SUMMARY rows come from the job filters, not from the reporting read model",
+                ex.getMessage());
+    }
+
+    @Test
     @DisplayName("getDynamicTable hands the definition and the scope to the dynamic rows")
     void getDynamicTable_definition_delegatesToTheDynamicRows() {
         // GIVEN
@@ -705,8 +718,9 @@ class ReportDatasetFormatterTest {
 
     @ParameterizedTest(name = "{0}")
     // DYNAMIC_METRICS has no rows by type: DynamicReportRowsTest covers its cells.
+    // ORGANIZATION_SUMMARY rows come from the job filters: OrganizationSummaryRowsTest covers them.
     @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE,
-            names = {"AI_CONSUMPTION_METRICS", "DYNAMIC_METRICS"})
+            names = {"AI_CONSUMPTION_METRICS", "DYNAMIC_METRICS", "ORGANIZATION_SUMMARY"})
     @DisplayName("getRows never writes an identifier in any cell")
     void getRows_everyExportType_neverContainsAnUuid(ExportType type) {
         // GIVEN: the identifiers are UUIDs and no name is known
