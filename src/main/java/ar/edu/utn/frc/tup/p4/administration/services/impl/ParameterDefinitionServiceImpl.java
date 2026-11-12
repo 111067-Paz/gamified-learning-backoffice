@@ -333,7 +333,8 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .updatedAt(nowUtc)
                 .build();
         parameterChangeRecorder.record(changeEvent, null, organizationId);
-        // Consumers such as Courses learn of the new key only from this event (its cache is per organization).
+        // Consumers such as Courses learn of the new key only from this event
+        // (its cache is per organization).
         appendDefinitionCreatedEvent(validationDefinition, organizationId);
         administrativeAuditPublisher.publish(AdministrativeAuditEventDto.builder()
                 .action(AuditActions.PARAMETER_DEFINITION_CREATED)
@@ -492,7 +493,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
      * creation transaction, keyed by the parameter key.
      *
      * @param saved definition just persisted
-     * @param organizationId owning organization of an organization definition, or null for a platform one
+     * @param organizationId owning organization, or null for a platform one
      */
     private void appendDefinitionCreatedEvent(ParameterDefinition saved, UUID organizationId) {
         ParameterDefinitionCreatedPayloadDto payload = ParameterDefinitionCreatedPayloadDto.builder()

@@ -97,10 +97,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
         return scopeFor(caller, courseId, organizationId);
     }
 
-    /**
-     * Scope by permission: the organization-wide code reads any course of the
-     * organization, the plain report code only assigned courses. A GESTOR without an ADMIN or
-     * PROFESSOR role always needs an active management assignment, even with a broad grant.
+    /** Scope by permission; a GESTOR without ADMIN/PROFESSOR needs assignment.
      * @param caller the authenticated caller
      * @param courseId requested course, empty for the platform
      * @param organizationId trusted organization scope
@@ -131,7 +128,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     }
 
     /**
-     * Scope of course staff; T02 must confirm a GESTOR management assignment when required.
+     * Scope of course staff; T02 must confirm a GESTOR assignment if required.
      * @param caller the authenticated caller
      * @param courseId requested course
      * @param orgId trusted organization scope

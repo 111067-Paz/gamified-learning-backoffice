@@ -49,7 +49,7 @@ public class ReportRunServiceImpl implements ReportRunService {
     /** Fills and limits the period of the report (400 and 422). */
     private final ReportPeriodResolver periodResolver;
 
-    /** Authorizes the report before its read transaction and identifies template owners. */
+    /** Authorizes the report before its read transaction; identifies owners. */
     private final ReportScopeGuard scopeGuard;
 
     /** Applies the already authorized scope and reads inside one transaction. */

@@ -50,7 +50,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     /** Resolves and validates explicit template periods against SYS-05 limits. */
     private final ObjectProvider<ReportPeriodResolver> periodResolverProvider;
 
-    /** Opens short read-only transactions without holding a connection during authorization. */
+    /** Opens short read-only transactions without holding a connection. */
     private final PlatformTransactionManager transactionManager;
 
     /**

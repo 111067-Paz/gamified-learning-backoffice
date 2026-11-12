@@ -59,7 +59,10 @@ public class ExportRequestDto {
     @JsonProperty("organization_id")
     private UUID organizationId;
 
-    /** Period and courses of an ORGANIZATION_SUMMARY export; refused for any other type. */
+    /**
+     * Period and courses of an ORGANIZATION_SUMMARY export; refused for any
+     * other type.
+     */
     @JsonProperty("organization_summary")
     @Valid
     private OrganizationSummaryFiltersDto organizationSummary;
