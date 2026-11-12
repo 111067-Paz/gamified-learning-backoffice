@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Rules of the system settings SYS-01..07 (HU19 CA2), one per key. Each rule
+ * Rules of the system settings SYS-01..09 (HU19 CA2), one per key. Each rule
  * checks the value as it arrives on the wire and answers the text stored in
  * {@code system_setting.value}.
  */
@@ -51,6 +51,9 @@ final class SystemSettingRules {
     /** Organization favicon shown in the browser tab; null if none. */
     static final String ORGANIZATION_FAVICON = "SYS-08";
 
+    /** Default chart type for accessible charts across the platform. */
+    static final String DEFAULT_CHART_TYPE = "SYS-09";
+
     /** Largest organization logo accepted, in decoded bytes (512 KiB). */
     static final int MAX_LOGO_BYTES = 512 * 1024;
 
@@ -74,6 +77,9 @@ final class SystemSettingRules {
 
     /** Languages the front ships dictionaries for. */
     private static final Set<String> LANGUAGES = Set.of("es", "en", "pt");
+
+    /** Chart visualization types accepted by the accessible chart component. */
+    private static final Set<String> CHART_TYPES = Set.of("donut", "bar", "bar-horizontal", "table");
 
     /** Longest date and time pattern accepted. */
     private static final int MAX_PATTERN_LENGTH = 40;
@@ -156,7 +162,8 @@ final class SystemSettingRules {
             REPORT_LIMITS, SystemSettingRules::checkReportLimits,
             INSTITUTIONAL_DOMAIN, SystemSettingRules::checkInstitutionalDomain,
             ORGANIZATION_LOGO, SystemSettingRules::checkOrganizationLogo,
-            ORGANIZATION_FAVICON, SystemSettingRules::checkOrganizationFavicon);
+            ORGANIZATION_FAVICON, SystemSettingRules::checkOrganizationFavicon,
+            DEFAULT_CHART_TYPE, SystemSettingRules::checkDefaultChartType);
 
     /** Constants and static rules only: it must not be instantiated. */
     private SystemSettingRules() {
@@ -166,7 +173,7 @@ final class SystemSettingRules {
      * Whether the key is one of the system settings.
      *
      * @param key setting key
-     * @return true for SYS-01..07
+     * @return true for SYS-01..09
      */
     static boolean isKnown(String key) {
         return RULES.containsKey(key);
@@ -294,6 +301,15 @@ final class SystemSettingRules {
         String text = requireText(key, value);
         if (!LANGUAGES.contains(text)) {
             throw new InvalidParameterValueException(VALUE_FOR + key + " must be es, en or pt");
+        }
+        return text;
+    }
+
+    private static String checkDefaultChartType(String key, Object value) {
+        String text = requireText(key, value);
+        if (!CHART_TYPES.contains(text)) {
+            throw new InvalidParameterValueException(
+                    VALUE_FOR + key + " must be donut, bar, bar-horizontal or table");
         }
         return text;
     }
