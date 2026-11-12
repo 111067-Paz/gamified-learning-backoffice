@@ -46,7 +46,7 @@ public class ReportExportController {
     /** Service handling report exports and secure downloads. */
     private final ReportExportService reportExportService;
 
-    /** Organization summary, for an organization or a platform admin. */
+    /** Organization summary of the session's organization. */
     private final OrganizationSummaryExportService organizationSummaryExportService;
 
     /**
@@ -74,7 +74,8 @@ public class ReportExportController {
                     + "`ORGANIZATION_SUMMARY` (PDF only) lists the courses of one organization in a period: send "
                     + "`organization_summary` (`from`, `to`, `courses`, at most 200). An organization session needs "
                     + "`backoffice.org-reports.read` and exports its own organization (`organization_id` may only "
-                    + "repeat it); a platform session needs ADMIN and names it in `organization_id`. Each course that "
+                    + "repeat it); a platform session uses POST /platform/organizations/{organizationId}/"
+                    + "summary-exports instead and is refused here with 403. Each course that "
                     + "falls in the period is read from course-service under that organization: one that is not "
                     + "there is refused with 403 `ORGANIZATION_MISMATCH`, and the PDF prints the name, status and "
                     + "dates course-service answers, not the ones sent. With "
@@ -93,14 +94,14 @@ public class ReportExportController {
                             + "definition that breaks the report rules (unknown metric or dimension, none computable, "
                             + "both or neither of config and template_id, a period that ends before it starts, a "
                             + "course_id that differs from the definition); an ORGANIZATION_SUMMARY that is not a PDF, "
-                            + "without organization_summary, with an invalid period or more than 200 courses, or a "
-                            + "platform session without organization_id",
+                            + "without organization_summary, or with an invalid period or more than 200 courses",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
                     description = "Forbidden - caller lacks access to the requested scope; "
                             + "PARAMETERS_AUDIT is ADMIN-only; a DYNAMIC_METRICS course the caller may not read; "
-                            + "ORGANIZATION_SUMMARY without backoffice.org-reports.read, or `ORGANIZATION_MISMATCH` "
+                            + "ORGANIZATION_SUMMARY from a platform session or without backoffice.org-reports.read, "
+                            + "or `ORGANIZATION_MISMATCH` "
                             + "when organization_id is not the session's or a course is not of the organization",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(

@@ -55,6 +55,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Longest message a failed job can store: the size of its error_message column. */
     private static final int ERROR_MESSAGE_MAX_LENGTH = 500;
 
+    /** Legacy role the requester is rechecked with. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
 
@@ -179,18 +182,26 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     // The worker has no JWT of the person: it asks the evaluator with the actor
     // and the organization the job persisted, in sensitive mode, so a stale
     // cache grace or a Users outage denies instead of allowing. The organization
-    // summary is rechecked with the permission it was requested with.
+    // summary is rechecked with the permission it was requested with: one from
+    // the platform has no organization, as the session that asked for it.
     private void revalidateRequester(final ExportJob job) {
         UUID requesterId = parseUuid(job.getRequesterId());
+        if (OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE.equals(job.getRequesterRole())) {
+            AuthzIdentity platform = new AuthzIdentity(requesterId, null, Set.of(ADMIN_ROLE), false,
+                    requesterId != null, null, null, null);
+            permissionEvaluator.require(platform, BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ,
+                    new String[] {ADMIN_ROLE}, true);
+            return;
+        }
         AuthzIdentity identity = new AuthzIdentity(requesterId, job.getOrganizationId(),
                 job.getRequesterRole() == null ? Set.of() : Set.of(job.getRequesterRole()), false, requesterId != null, null, null, null);
         if (job.getExportType() == ExportType.ORGANIZATION_SUMMARY) {
             permissionEvaluator.require(identity, BackofficePermissions.ORGANIZATION_REPORTS_READ,
-                    new String[] {"ADMIN"}, true);
+                    new String[] {ADMIN_ROLE}, true);
             return;
         }
         permissionEvaluator.require(identity, BackofficePermissions.REPORTS_WRITE,
-                new String[] {"ADMIN", "PROFESSOR"}, true);
+                new String[] {ADMIN_ROLE, "PROFESSOR"}, true);
     }
 
     private static UUID parseUuid(final String value) {

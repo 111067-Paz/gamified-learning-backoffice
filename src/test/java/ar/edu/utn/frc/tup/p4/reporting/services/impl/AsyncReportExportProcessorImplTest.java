@@ -670,6 +670,33 @@ class AsyncReportExportProcessorImplTest {
     }
 
     @Test
+    @DisplayName("processExportAsync rechecks a platform summary with the platform permission and no organization")
+    void processExportAsync_platformSummary_revalidatesPlatformPermissionWithoutOrganization() {
+        // GIVEN: the platform administrator lost the platform permission after asking
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = pendingJobOfRequester(jobId);
+        job.setRequesterRole(OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE);
+        job.setCourseId(null);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setFormat(ExportFormat.PDF);
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(AuthzIdentity.class), any(String.class), any(String[].class), eq(true));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        ArgumentCaptor<AuthzIdentity> identity = ArgumentCaptor.forClass(AuthzIdentity.class);
+        verify(permissionEvaluator).require(identity.capture(),
+                eq(BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ), eq(new String[] {"ADMIN"}), eq(true));
+        assertEquals(UUID.fromString(job.getRequesterId()), identity.getValue().userId());
+        assertEquals(null, identity.getValue().organizationId());
+        verify(permissionEvaluator, never()).require(any(AuthzIdentity.class),
+                eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), any(String[].class), eq(true));
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+    }
+
+    @Test
     @DisplayName("processExportAsync fails closed when Users cannot confirm the permission of the requester")
     void processExportAsync_usersUnavailable_failsWithoutFileNorEvent() {
         // GIVEN

@@ -35,4 +35,24 @@ public interface ReportExportService {
      * @return download DTO with binary content and headers
      */
     ExportDownloadDto downloadExport(UUID jobId);
+
+    /**
+     * Status of an organization summary the caller requested from the platform.
+     * Any other job of the organization is not found.
+     *
+     * @param organizationId organization of the route
+     * @param jobId unique job identifier
+     * @return export job metadata
+     */
+    ExportJobResponseDto getPlatformSummaryJob(UUID organizationId, UUID jobId);
+
+    /**
+     * File of an organization summary the caller requested from the platform.
+     * Any other job of the organization is not found.
+     *
+     * @param organizationId organization of the route
+     * @param jobId unique job identifier
+     * @return download DTO with binary content and headers
+     */
+    ExportDownloadDto downloadPlatformSummary(UUID organizationId, UUID jobId);
 }
