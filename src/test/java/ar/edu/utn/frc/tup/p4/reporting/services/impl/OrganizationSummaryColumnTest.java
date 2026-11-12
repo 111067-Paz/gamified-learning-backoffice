@@ -1,0 +1,109 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+@Tag("unit")
+@DisplayName("OrganizationSummaryColumn")
+class OrganizationSummaryColumnTest {
+
+    private static final LocalDate FROM = LocalDate.of(2026, 10, 8);
+    private static final LocalDate TO = LocalDate.of(2026, 11, 7);
+
+    @Test
+    @DisplayName("a round trip keeps the period and the courses")
+    void toColumn_roundTrip_keepsPeriodAndCourses() {
+        // GIVEN
+        final OrganizationSummaryFiltersDto original = filters(List.of(
+                CourseSummaryItemDto.builder().id("a").name("Bases de Datos").cohort(null).status("ARCHIVED")
+                        .startDate(LocalDate.of(2026, 10, 9)).endDate(null).build()));
+
+        // WHEN
+        final OrganizationSummaryFiltersDto restored =
+                OrganizationSummaryColumn.fromColumn(OrganizationSummaryColumn.toColumn(original));
+
+        // THEN
+        assertEquals(FROM, restored.getFrom());
+        assertEquals(TO, restored.getTo());
+        assertEquals(1, restored.getCourses().size());
+        assertEquals("a", restored.getCourses().get(0).getId());
+        assertEquals("Bases de Datos", restored.getCourses().get(0).getName());
+        assertEquals("ARCHIVED", restored.getCourses().get(0).getStatus());
+        assertEquals(LocalDate.of(2026, 10, 9), restored.getCourses().get(0).getStartDate());
+        assertNull(restored.getCourses().get(0).getCohort());
+        assertNull(restored.getCourses().get(0).getEndDate());
+    }
+
+    @Test
+    @DisplayName("toColumn leaves out the absent course fields")
+    void toColumn_absentFields_areNotStored() {
+        // GIVEN
+        final OrganizationSummaryFiltersDto filters = filters(List.of(
+                CourseSummaryItemDto.builder().id("a").name("Curso").build()));
+
+        // WHEN
+        final Map<String, Object> column = OrganizationSummaryColumn.toColumn(filters);
+
+        // THEN
+        final Map<?, ?> item = (Map<?, ?>) ((List<?>) column.get("courses")).get(0);
+        assertEquals(Map.of("id", "a", "name", "Curso"), item);
+        assertFalse(item.containsKey("cohort"));
+    }
+
+    @Test
+    @DisplayName("toColumn stores an empty course list when there are no courses")
+    void toColumn_nullCourses_storesEmptyList() {
+        // GIVEN
+        final OrganizationSummaryFiltersDto filters = filters(null);
+
+        // WHEN
+        final Map<String, Object> column = OrganizationSummaryColumn.toColumn(filters);
+
+        // THEN
+        assertEquals(List.of(), column.get("courses"));
+        assertEquals(List.of(), OrganizationSummaryColumn.fromColumn(column).getCourses());
+    }
+
+    @Test
+    @DisplayName("fromColumn skips stored items that are not courses")
+    void fromColumn_nonMapItems_areSkipped() {
+        // GIVEN
+        final Map<String, Object> column = Map.of("from", FROM.toString(), "to", TO.toString(),
+                "courses", List.of("not a course", Map.of("id", "b", "name", "Curso", "start_date", "")));
+
+        // WHEN
+        final OrganizationSummaryFiltersDto restored = OrganizationSummaryColumn.fromColumn(column);
+
+        // THEN
+        assertEquals(1, restored.getCourses().size());
+        assertEquals("b", restored.getCourses().get(0).getId());
+        assertNull(restored.getCourses().get(0).getStartDate());
+    }
+
+    @Test
+    @DisplayName("fromColumn refuses a column that does not hold a summary")
+    void fromColumn_notAMap_throwsIllegalState() {
+        // GIVEN / WHEN
+        final IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> OrganizationSummaryColumn.fromColumn("not a map"));
+
+        // THEN
+        assertEquals("organization summary job has no filters", ex.getMessage());
+    }
+
+    private static OrganizationSummaryFiltersDto filters(final List<CourseSummaryItemDto> courses) {
+        return OrganizationSummaryFiltersDto.builder().from(FROM).to(TO).courses(courses).build();
+    }
+}

@@ -233,7 +233,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         if (job.getExportType() == ExportType.ORGANIZATION_SUMMARY) {
             // Built from the job's filters: its courses were verified when it
             // was requested, so nothing is read from the reporting schema.
-            final OrganizationSummaryFiltersDto summary = OrganizationSummaryRows.fromColumn(job.getFilters());
+            final OrganizationSummaryFiltersDto summary = OrganizationSummaryColumn.fromColumn(job.getFilters());
             final List<List<String>> rows = OrganizationSummaryRows.toRows(OrganizationSummaryRows.select(summary));
             return ExportTable.of(OrganizationSummaryRows.HEADERS, rows)
                     .withMeta(reportMetaFactory.build(job, generatedAt, rows.size(), organization));
