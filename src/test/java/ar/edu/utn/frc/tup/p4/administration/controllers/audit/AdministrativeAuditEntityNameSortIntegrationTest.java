@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.audit;
 
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.jayway.jsonpath.JsonPath;
@@ -118,8 +119,13 @@ class AdministrativeAuditEntityNameSortIntegrationTest {
                 organization, key, String.valueOf(version * 10), version, Timestamp.valueOf(at));
     }
 
+    /**
+     * Asks only for the change history: the seeded definitions exist to give the rows their names, and
+     * without the filter /audit would also list their creations (PARAMETER_DEFINITION_CREATED).
+     */
     private MockHttpServletRequestBuilder admin(final String query) {
-        return get(AUDIT + "?" + query).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+        return get(AUDIT + "?" + query).param("eventType", AuditActions.PARAMETER_CHANGED)
+                .header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
                 .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user");
     }
