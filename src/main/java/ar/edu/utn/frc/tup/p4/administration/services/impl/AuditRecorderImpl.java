@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
@@ -39,6 +40,9 @@ public class AuditRecorderImpl implements AuditRecorder {
     /** Trusted Gateway correlation context. */
     private final AuditCorrelationResolver correlationResolver;
 
+    /** Pre-resolved identity; never performs directory work in a transaction. */
+    private final AuditActorContext actorContext;
+
     /** Joins but never creates a transaction; the guard owns failure semantics.
      * @param record audit write contract
      */
@@ -56,7 +60,7 @@ public class AuditRecorderImpl implements AuditRecorder {
         entry.setEntityLabel(truncate(StringUtils.hasText(record.getEntityLabel())
                 ? record.getEntityLabel() : record.getEntityKey()));
         entry.setActorId(record.getActorId());
-        entry.setActorName(truncate(record.getActorName()));
+        entry.setActorName(truncate(resolveActorName(record)));
         entry.setActorRole(record.getActorRole());
         entry.setActorKind(record.getActorKind().name());
         entry.setOldValue(sanitizer.sanitize(record.getOldValue(), "oldValue"));
@@ -67,6 +71,18 @@ public class AuditRecorderImpl implements AuditRecorder {
         entry.setSource(StringUtils.hasText(record.getSource()) ? record.getSource() : DEFAULT_SOURCE);
         entry.setSourceEventId(record.getSourceEventId());
         repository.save(entry);
+    }
+
+    /** Applies explicit-name precedence and prevents cross-actor attribution.
+     * @param record audit write contract
+     * @return explicit or matching request name, otherwise null
+     */
+    private String resolveActorName(AuditRecord record) {
+        if (record.getActorName() != null) {
+            return record.getActorName();
+        }
+        return record.getActorId() != null && record.getActorId().equals(actorContext.getActorId())
+                ? actorContext.getActorName() : null;
     }
 
     /** Rejects missing transactions before the repository can open its own. */

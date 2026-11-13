@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
@@ -56,6 +57,10 @@ class AuditRecorderImplTest {
     @Mock
     private AuditCorrelationResolver correlationResolver;
 
+    /** Pre-resolved request identity. */
+    @Mock
+    private AuditActorContext actorContext;
+
     /** Unit under test, with all collaborators mocked. */
     @InjectMocks
     private AuditRecorderImpl recorder;
@@ -101,6 +106,49 @@ class AuditRecorderImplTest {
         ArgumentCaptor<AuditEntry> captor = ArgumentCaptor.forClass(AuditEntry.class);
         verify(repository).save(captor.capture());
         return captor.getValue();
+    }
+
+    /** Verifies explicit names win over request state. */
+    @Test
+    @DisplayName("An explicit actor name wins without consulting request state")
+    void record_explicitName_ignoresContext() {
+        // GIVEN
+        AuditRecord record = validRecord().actorId("actor-1").actorName("Explicit").build();
+        // WHEN
+        recorder.record(record);
+        // THEN
+        assertEquals("Explicit", capturedEntry().getActorName());
+        verifyNoInteractions(actorContext);
+    }
+
+    /** Verifies matching names and their storage boundary.
+     * @param length name length
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {199, 200, 201})
+    @DisplayName("A matching request actor supplies a bounded historical name")
+    void record_matchingActor_usesContextName(int length) {
+        // GIVEN
+        when(actorContext.getActorId()).thenReturn("actor-1");
+        when(actorContext.getActorName()).thenReturn("x".repeat(length));
+        AuditRecord record = validRecord().actorId("actor-1").build();
+        // WHEN
+        recorder.record(record);
+        // THEN
+        assertEquals("x".repeat(Math.min(length, 200)), capturedEntry().getActorName());
+    }
+
+    /** Verifies mismatched identity never attributes another person's name. */
+    @Test
+    @DisplayName("A different request actor cannot supply the historical name")
+    void record_differentActor_ignoresContextName() {
+        // GIVEN
+        when(actorContext.getActorId()).thenReturn("other-actor");
+        AuditRecord record = validRecord().actorId("actor-1").build();
+        // WHEN
+        recorder.record(record);
+        // THEN
+        assertNull(capturedEntry().getActorName());
     }
 
     /** Verifies record nullRecord rejectsInput. */

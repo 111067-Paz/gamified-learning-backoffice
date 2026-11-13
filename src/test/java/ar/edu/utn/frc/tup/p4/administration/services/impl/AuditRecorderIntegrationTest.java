@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
@@ -359,7 +360,8 @@ class AuditRecorderIntegrationTest {
     @EnableAutoConfiguration
     @EntityScan(basePackageClasses = AuditEntry.class)
     @EnableJpaRepositories(basePackageClasses = AuditEntryRepository.class)
-    @Import({AuditRecorderImpl.class, AuditSnapshotSanitizer.class, AuditCorrelationResolver.class})
+    @Import({AuditRecorderImpl.class, AuditSnapshotSanitizer.class, AuditCorrelationResolver.class,
+            AuditActorContext.class})
     static class AuditConfiguration {
     }
 }
