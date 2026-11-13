@@ -7,9 +7,14 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.llm.LlmCredentialAuditor;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,10 +24,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.slf4j.LoggerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,8 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -46,6 +56,10 @@ public class LlmProviderServiceImplTest {
 
     @Mock
     private LlmProviderClient client;
+
+    /** Credential audit collaborator. */
+    @Mock
+    private LlmCredentialAuditor auditor;
 
     @InjectMocks
     private LlmProviderServiceImpl service;
@@ -301,7 +315,9 @@ public class LlmProviderServiceImplTest {
         assertNotNull(actual);
         assertEquals(credentialId, actual.getCredentialId());
         assertEquals("anthropic", actual.getProviderKey());
-        verify(client).createProviderCredential(request);
+        InOrder order = inOrder(client, auditor);
+        order.verify(client).createProviderCredential(request);
+        order.verify(auditor).created(expected);
     }
 
     @Test
@@ -314,7 +330,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -331,7 +347,7 @@ public class LlmProviderServiceImplTest {
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("provider_key cannot be blank", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -348,7 +364,7 @@ public class LlmProviderServiceImplTest {
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("display_name cannot be blank", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -362,7 +378,10 @@ public class LlmProviderServiceImplTest {
         service.disableCredential(credentialId);
 
         // THEN
-        verify(client).disableProviderCredential(credentialId);
+        InOrder order = inOrder(client, auditor);
+        order.verify(client).listProviderCredentials();
+        order.verify(client).disableProviderCredential(credentialId);
+        order.verify(auditor).deleted(credentialId, null);
     }
 
     @Test
@@ -376,7 +395,7 @@ public class LlmProviderServiceImplTest {
                 service.disableCredential(credentialId));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("credential_id cannot be null", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -397,6 +416,7 @@ public class LlmProviderServiceImplTest {
         assertEquals(1, actual.size());
         assertEquals("claude-3-7-sonnet", actual.get(0).getModelId());
         verify(client).discoverProviderModels(credentialId);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -413,6 +433,7 @@ public class LlmProviderServiceImplTest {
         assertNotNull(actual);
         assertTrue(actual.isEmpty());
         verify(client).discoverProviderModels(credentialId);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -426,7 +447,7 @@ public class LlmProviderServiceImplTest {
                 service.discoverModels(credentialId));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("credential_id cannot be null", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -454,6 +475,7 @@ public class LlmProviderServiceImplTest {
         assertTrue(actual.isSuccess());
         assertEquals(240L, actual.getLatencyMs());
         verify(client).testProviderModel(credentialId, request);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -468,7 +490,7 @@ public class LlmProviderServiceImplTest {
                 service.testModel(credentialId, request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("credential_id cannot be null", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -483,7 +505,7 @@ public class LlmProviderServiceImplTest {
                 service.testModel(credentialId, request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("model_id cannot be blank", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -521,7 +543,7 @@ public class LlmProviderServiceImplTest {
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("provider_key cannot be blank", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -538,7 +560,7 @@ public class LlmProviderServiceImplTest {
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("display_name cannot be blank", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -552,7 +574,7 @@ public class LlmProviderServiceImplTest {
                 service.testModel(credentialId, null));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("model_id cannot be blank", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
     }
 
     @Test
@@ -567,6 +589,150 @@ public class LlmProviderServiceImplTest {
                 service.testModel(credentialId, request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("model_id cannot be blank", exception.getReason());
-        verifyNoInteractions(client);
+        verifyNoInteractions(client, auditor);
+    }
+
+    /** Upstream create failures must leave no audit record. */
+    @Test
+    @DisplayName("Create errors never reach the auditor")
+    void createCredential_upstreamError_doesNotAudit() {
+        // GIVEN
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("openai").displayName("Primary").build();
+        LlmProviderException failure = new LlmProviderException(HttpStatus.BAD_GATEWAY, "Upstream failure");
+        when(client.createProviderCredential(request)).thenThrow(failure);
+        // WHEN
+        LlmProviderException thrown = assertThrows(LlmProviderException.class,
+                () -> service.createCredential(request));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(auditor);
+    }
+
+    /** Pre-read metadata is passed only after successful disabling. */
+    @Test
+    @DisplayName("Disable audits matching metadata after upstream success")
+    void disableCredential_matchingSummary_auditsAfterSuccess() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        ProviderCredentialSummaryDto summary = ProviderCredentialSummaryDto.builder()
+                .credentialId(id).providerKey("openai").displayName("Primary").status("ACTIVE").build();
+        when(client.listProviderCredentials()).thenReturn(List.of(
+                ProviderCredentialSummaryDto.builder().credentialId(UUID.randomUUID()).build(), summary));
+        // WHEN
+        service.disableCredential(id);
+        // THEN
+        InOrder order = inOrder(client, auditor);
+        order.verify(client).listProviderCredentials();
+        order.verify(client).disableProviderCredential(id);
+        order.verify(auditor).deleted(id, summary);
+    }
+
+    /** Empty remote catalogues still allow the fallback audit identity. */
+    @Test
+    @DisplayName("Disable without matching metadata uses the fallback")
+    void disableCredential_emptyCatalogue_auditsWithFallback() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        when(client.listProviderCredentials()).thenReturn(List.of());
+        // WHEN
+        service.disableCredential(id);
+        // THEN
+        verify(client).disableProviderCredential(id);
+        verify(auditor).deleted(id, null);
+    }
+
+    /** Repeated disable calls must not produce duplicate rows. */
+    @Test
+    @DisplayName("Already disabled credentials are not audited again")
+    void disableCredential_alreadyDisabled_doesNotAudit() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        when(client.listProviderCredentials()).thenReturn(List.of(ProviderCredentialSummaryDto.builder()
+                .credentialId(id).status("DISABLED").build()));
+        // WHEN
+        service.disableCredential(id);
+        // THEN
+        verify(client).disableProviderCredential(id);
+        verifyNoInteractions(auditor);
+    }
+
+    /** Covers not-found and remote failure paths. */
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"NOT_FOUND", "BAD_GATEWAY"})
+    @DisplayName("Disable errors never reach the auditor")
+    void disableCredential_upstreamError_doesNotAudit(HttpStatus status) {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        LlmProviderException failure = new LlmProviderException(status, "Upstream failure");
+        doThrow(failure).when(client).disableProviderCredential(id);
+        // WHEN
+        LlmProviderException thrown = assertThrows(LlmProviderException.class, () -> service.disableCredential(id));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(auditor);
+    }
+
+    /** Metadata failures cannot block disabling or leak sensitive diagnostics. */
+    @Test
+    @DisplayName("Metadata errors still disable and audit with a safe warning")
+    void disableCredential_metadataError_disablesAndAuditsWithoutMetadata() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        LlmProviderException failure = new LlmProviderException(HttpStatus.BAD_GATEWAY, "sk-SECRET-123 " + id);
+        when(client.listProviderCredentials()).thenThrow(failure);
+        Logger logger = (Logger) LoggerFactory.getLogger(LlmProviderServiceImpl.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            // WHEN
+            service.disableCredential(id);
+            // THEN
+            InOrder order = inOrder(client, auditor);
+            order.verify(client).listProviderCredentials();
+            order.verify(client).disableProviderCredential(id);
+            order.verify(auditor).deleted(id, null);
+            assertEquals(1, logs.list.size());
+            ILoggingEvent event = logs.list.getFirst();
+            assertEquals(Level.WARN, event.getLevel());
+            assertEquals("Credential audit metadata unavailable; proceeding with disable", event.getFormattedMessage());
+            assertNull(event.getArgumentArray());
+            assertNull(event.getThrowableProxy());
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
+    /** Discovery is not a credential lifecycle mutation. */
+    @Test
+    @DisplayName("Discovery errors never reach the credential auditor")
+    void discoverModels_upstreamError_doesNotAudit() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        LlmProviderException failure = new LlmProviderException(HttpStatus.BAD_GATEWAY, "Upstream failure");
+        when(client.discoverProviderModels(id)).thenThrow(failure);
+        // WHEN
+        LlmProviderException thrown = assertThrows(LlmProviderException.class, () -> service.discoverModels(id));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(auditor);
+    }
+
+    /** Connectivity testing is not a credential lifecycle mutation. */
+    @Test
+    @DisplayName("Model test errors never reach the credential auditor")
+    void testModel_upstreamError_doesNotAudit() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        TestModelRequestDto request = TestModelRequestDto.builder().modelId("model").build();
+        LlmProviderException failure = new LlmProviderException(HttpStatus.BAD_GATEWAY, "Upstream failure");
+        when(client.testProviderModel(id, request)).thenThrow(failure);
+        // WHEN
+        LlmProviderException thrown = assertThrows(LlmProviderException.class, () -> service.testModel(id, request));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(auditor);
     }
 }
