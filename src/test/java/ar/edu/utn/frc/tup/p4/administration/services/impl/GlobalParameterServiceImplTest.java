@@ -25,6 +25,10 @@ import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublishe
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
@@ -34,6 +38,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -106,6 +112,10 @@ class GlobalParameterServiceImplTest {
     @Mock
     private AdministrativeAuditPublisher administrativeAuditPublisher;
 
+    /** Transactional audit entry boundary. */
+    @Mock
+    private AuditRecorder auditRecorder;
+
     @Mock
     private ParameterValidationService parameterValidationService;
 
@@ -122,6 +132,110 @@ class GlobalParameterServiceImplTest {
     private GlobalParameterServiceImpl globalParameterService;
 
     private GlobalParameter sampleParameter;
+
+    /** Verifies raw snapshots, reason normalization and actor classification.
+     * @param actorId legacy actor identifier
+     * @param principalType trusted Gateway principal type
+     * @param kind expected origin
+     */
+    @ParameterizedTest
+    @CsvSource(value = {"admin-1,user,PERSON", "service-1,service,SERVICE",
+            "SYSTEM,user,SYSTEM", "SYSTEM_SEED,user,SYSTEM", "SYSTEM_JOB_1,user,SYSTEM",
+            "NULL,user,SYSTEM", "'   ',user,SYSTEM", "SYSTEMATIC,user,PERSON"}, nullValues = "NULL")
+    @DisplayName("Organization updates record raw values, trimmed reason and actor origin")
+    void update_organizationAction_recordsAuditEntry(String actorId, String principalType, AuditActorKind kind) {
+        // GIVEN
+        MockHttpServletRequest http = new MockHttpServletRequest();
+        http.addHeader("X-Organization-Id", ORGANIZATION_ID.toString());
+        http.addHeader("X-Principal-Type", principalType);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(http));
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("  tune  ").build();
+
+        // WHEN
+        globalParameterService.update("PAR-13", request, null, actorId);
+
+        // THEN
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        AuditRecord entry = record.getValue();
+        assertEquals(ORGANIZATION_ID, entry.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_CHANGED, entry.getEventType());
+        assertEquals(AuditEntityTypes.GLOBAL_PARAMETER, entry.getEntityType());
+        assertEquals("PAR-13", entry.getEntityKey());
+        assertEquals(sampleParameter.getName(), entry.getEntityLabel());
+        assertEquals(3, entry.getOldValue());
+        assertEquals(5, entry.getNewValue());
+        assertEquals("tune", entry.getReason());
+        assertEquals(actorId, entry.getActorId());
+        assertEquals("ADMIN", entry.getActorRole());
+        assertEquals(kind, entry.getActorKind());
+        assertNull(entry.getActorName());
+    }
+
+    /** Verifies the name after organization metadata synchronization. */
+    @Test
+    @DisplayName("Organization definition names win over catalogue names after an update")
+    void update_organizationDefinition_recordsUpdatedLabel() {
+        // GIVEN
+        OrganizationParameterDefinition definition = new OrganizationParameterDefinition();
+        definition.setParamKey("PAR-13");
+        definition.setStatus("ACTIVE");
+        definition.setName("Previous name");
+        definition.setValueType("INTEGER");
+        when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-13"))
+                .thenReturn(Optional.of(definition));
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        globalParameterService.update("PAR-13", UpdateParameterRequestDto.builder()
+                .value(5).name("  Current name  ").build(), null, "admin-1");
+
+        // THEN
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        assertEquals("Current name", record.getValue().getEntityLabel());
+    }
+
+    /** Verifies definition deletion uses null rather than the Kafka snapshot. */
+    @Test
+    @DisplayName("Deprecating an organization definition records the removed value and null")
+    void deleteByKey_organizationDefinition_recordsDeprecation() {
+        // GIVEN
+        String key = "org.limit";
+        OrganizationParameterDefinition definition = new OrganizationParameterDefinition();
+        definition.setParamKey(key);
+        definition.setStatus("ACTIVE");
+        definition.setName("Course limit");
+        definition.setValueType("INTEGER");
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(key).value(8).version(1).build();
+        when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(definition));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.of(override));
+        when(organizationParameterHistoryRepository.save(any(OrganizationParameterHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.deleteByKey(key, "admin-1");
+
+        // THEN
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        AuditRecord entry = record.getValue();
+        assertEquals(ORGANIZATION_ID, entry.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_DELETED, entry.getEventType());
+        assertEquals(AuditEntityTypes.PARAMETER_DEFINITION, entry.getEntityType());
+        assertEquals(key, entry.getEntityKey());
+        assertEquals("Course limit", entry.getEntityLabel());
+        assertEquals(8, entry.getOldValue());
+        assertNull(entry.getNewValue());
+        assertEquals("ORGANIZATION_PARAMETER_DELETED", entry.getReason());
+        assertEquals("admin-1", entry.getActorId());
+        assertEquals("ADMIN", entry.getActorRole());
+        assertEquals(AuditActorKind.PERSON, entry.getActorKind());
+        assertNull(entry.getActorName());
+    }
 
     @BeforeEach
     void setUp() {
@@ -687,6 +801,9 @@ class GlobalParameterServiceImplTest {
         ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
         verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
         assertEquals("", historyCaptor.getValue().getReason());
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        assertNull(record.getValue().getReason());
     }
 
     @Test
@@ -707,6 +824,9 @@ class GlobalParameterServiceImplTest {
         ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
         verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
         assertEquals("", historyCaptor.getValue().getReason());
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        assertNull(record.getValue().getReason());
     }
 
     @Test
@@ -1621,6 +1741,7 @@ class GlobalParameterServiceImplTest {
         verify(globalParameterRepository).saveAndFlush(param);
         verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
         verify(parameterChangeRecorder).record(param, 30, null);
+        verifyNoInteractions(auditRecorder);
     }
 
     @Test
@@ -1889,6 +2010,21 @@ class GlobalParameterServiceImplTest {
         assertEquals(AuditActions.PARAMETER_DELETED, auditCaptor.getValue().getAction());
         assertEquals("OrganizationParameter", auditCaptor.getValue().getTarget());
         assertEquals(Map.of("value", 8), auditCaptor.getValue().getOldValue());
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        AuditRecord entry = record.getValue();
+        assertEquals(ORGANIZATION_ID, entry.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_DELETED, entry.getEventType());
+        assertEquals(AuditEntityTypes.GLOBAL_PARAMETER, entry.getEntityType());
+        assertEquals(key, entry.getEntityKey());
+        assertEquals("Test param", entry.getEntityLabel());
+        assertEquals(8, entry.getOldValue());
+        assertEquals(3, entry.getNewValue());
+        assertEquals("OVERRIDE_REMOVED", entry.getReason());
+        assertEquals("admin-1", entry.getActorId());
+        assertEquals("ADMIN", entry.getActorRole());
+        assertEquals(AuditActorKind.PERSON, entry.getActorKind());
+        assertNull(entry.getActorName());
     }
 
     @Test

@@ -24,6 +24,11 @@ import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublishe
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import jakarta.persistence.EntityManager;
@@ -46,11 +51,13 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -98,6 +105,10 @@ class ParameterDefinitionServiceImplTest {
     @Mock
     private AdministrativeAuditPublisher administrativeAuditPublisher;
 
+    /** Transactional audit entry boundary. */
+    @Mock
+    private AuditRecorder auditRecorder;
+
     @Mock
     private EntityManager entityManager;
 
@@ -117,13 +128,15 @@ class ParameterDefinitionServiceImplTest {
                 parameterValidationService,
                 domainEventOutbox,
                 parameterChangeRecorder,
-                administrativeAuditPublisher
+                administrativeAuditPublisher,
+                auditRecorder
         );
     }
 
     @Test
     @DisplayName("createDefinition creates an organization-owned org key without a client owner")
     void createDefinition_organizationRequest_createsScopedDefinition() {
+        // GIVEN
         MockHttpServletRequest http = new MockHttpServletRequest();
         http.addHeader("X-Organization-Id", "10000000-0000-4000-8000-000000000001");
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(http));
@@ -138,8 +151,10 @@ class ParameterDefinitionServiceImplTest {
             when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(any(),
                     eq("org.course.label"))).thenReturn(Optional.empty());
 
+            // WHEN
             ParameterDefinitionResponseDto response = service.createDefinition(request, "admin-user");
 
+            // THEN
             assertEquals("ORGANIZATION", response.getScope());
             assertEquals("T12_BACKOFFICE", response.getOwnerMicroservice());
             verify(organizationParameterDefinitionRepository).save(any(OrganizationParameterDefinition.class));
@@ -147,6 +162,31 @@ class ParameterDefinitionServiceImplTest {
             verify(organizationParameterHistoryRepository).save(any(OrganizationParameterHistory.class));
             verify(parameterChangeRecorder).record(any(GlobalParameter.class), eq(null), any());
             verify(administrativeAuditPublisher).publish(any(), any());
+            ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+            verify(auditRecorder).record(record.capture());
+            AuditRecord entry = record.getValue();
+            assertEquals(http.getHeader("X-Organization-Id"), entry.getOrganizationId().toString());
+            assertEquals(AuditActions.PARAMETER_DEFINITION_CREATED, entry.getEventType());
+            assertEquals(AuditEntityTypes.PARAMETER_DEFINITION, entry.getEntityType());
+            assertEquals("org.course.label", entry.getEntityKey());
+            assertEquals("Course label", entry.getEntityLabel());
+            assertEquals("admin-user", entry.getActorId());
+            assertEquals("ADMIN", entry.getActorRole());
+            assertEquals(AuditActorKind.PERSON, entry.getActorKind());
+            assertNull(entry.getActorName());
+            assertNull(entry.getOldValue());
+            Map<String, Object> expected = new LinkedHashMap<>();
+            expected.put("param_key", "org.course.label");
+            expected.put("name", "Course label");
+            expected.put("description", null);
+            expected.put("owner_microservice", "T12_BACKOFFICE");
+            expected.put("parameter_type", "COURSE");
+            expected.put("value_type", "STRING");
+            expected.put("validation_rules", null);
+            expected.put("default_value", "Intro");
+            expected.put("status", "ACTIVE");
+            assertEquals(expected, entry.getNewValue());
+            assertEquals("Initial organization parameter definition creation", entry.getReason());
         } finally {
             RequestContextHolder.resetRequestAttributes();
         }

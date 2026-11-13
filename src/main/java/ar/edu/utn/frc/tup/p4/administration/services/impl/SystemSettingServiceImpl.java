@@ -14,6 +14,9 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
@@ -79,6 +82,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
     /** Reads the JSON values stored as text. */
     private final ObjectMapper objectMapper;
+
+    /** Append-only audit entries sharing the caller transaction. */
+    private final AuditRecorder auditRecorder;
 
     /**
      * Lists every system setting in key order.
@@ -146,6 +152,15 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         }
 
         publishAuditEvent(key, previousValue, readValue(setting, savedOverride.getValue()), actor, organizationId);
+        auditRecorder.record(AuditRecord.builder()
+                .organizationId(organizationId)
+                .eventType(AuditActions.SYSTEM_SETTING_CHANGED)
+                .entityType(AuditEntityTypes.SYSTEM_SETTING)
+                .entityKey(key).entityLabel(setting.getName())
+                .actorId(actor).actorRole(ACTOR_ROLE)
+                .actorKind(AdministrativeAuditActorKind.resolve(actor))
+                .oldValue(previousValue).newValue(readValue(setting, savedOverride.getValue()))
+                .build());
         return toDto(setting, savedOverride);
     }
 

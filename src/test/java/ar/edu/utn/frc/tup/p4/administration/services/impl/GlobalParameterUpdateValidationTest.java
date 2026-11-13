@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRe
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.impl.ArrayValidationStrategy;
@@ -101,6 +102,10 @@ class GlobalParameterUpdateValidationTest {
     @Mock
     private GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
+    /** Transactional audit entry boundary. */
+    @Mock
+    private AuditRecorder auditRecorder;
+
     private GlobalParameterServiceImpl service;
 
     @BeforeEach
@@ -121,7 +126,8 @@ class GlobalParameterUpdateValidationTest {
                 organizationParameterHistoryRepository,
                 organizationParameterDefinitionRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
                 administrativeAuditPublisher, validation,
-                parameterDefinitionRepository, parameterCapabilityRepository, globalParameterHistoryRepository);
+                parameterDefinitionRepository, parameterCapabilityRepository, globalParameterHistoryRepository,
+                auditRecorder);
         org.mockito.Mockito.lenient().when(idempotencyKeyGuard.findCached(org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.eq(ORGANIZATION_ID))).thenReturn(Optional.empty());
         lenient().when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))

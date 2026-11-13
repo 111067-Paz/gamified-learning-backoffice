@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepo
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
@@ -86,6 +87,9 @@ class GlobalParameterServiceImplOutboxTest {
 
     @Mock
     private GlobalParameterMapper parameterMapper;
+
+    @Mock
+    private AuditRecorder auditRecorder;
 
     @InjectMocks
     private GlobalParameterServiceImpl globalParameterService;
