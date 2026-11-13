@@ -5,13 +5,18 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmFunction;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelStatus;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.llm.LlmModelAuditor;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -27,25 +32,43 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.when;
 
 /**
  * Unit tests of {@link LlmModelServiceImpl}: null-safe listing and pure
- * delegation to the LLM admin client, including error propagation.
+ * delegation and audit coordination, including error propagation.
  */
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
 @DisplayName("LlmModelServiceImpl")
 class LlmModelServiceImplTest {
 
+    /** Stable remote model identifier. */
     private static final UUID MODEL_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
+    /** Remote administration client. */
     @Mock
     private LlmAdminClient client;
 
+    /** Successful remote action auditor. */
+    @Mock
+    private LlmModelAuditor auditor;
+
+    /** Service under test. */
     @InjectMocks
     private LlmModelServiceImpl service;
 
+    /** Rejects extra audit calls, including any audit from read-only methods. */
+    @AfterEach
+    void verifyAuditInteractions() {
+        verifyNoMoreInteractions(auditor);
+    }
+
+    /** Verifies getModels delegation and its observable result. */
     @Test
     @DisplayName("getModels returns the client list in T07 order inside the envelope with default size 10")
     void getModels_clientReturnsList_returnsEnvelopeKeepingOrder() {
@@ -67,6 +90,7 @@ class LlmModelServiceImplTest {
         verify(client).listEvaluatorModels();
     }
 
+    /** Verifies getModels delegation and its observable result. */
     @Test
     @DisplayName("getModels slices the client list with the requested page and size")
     void getModels_pageAndSizeRequested_returnsRequestedSlice() {
@@ -84,6 +108,7 @@ class LlmModelServiceImplTest {
         assertEquals(2, result.getTotalPages());
     }
 
+    /** Verifies getModels delegation and its observable result. */
     @Test
     @DisplayName("getModels returns an empty envelope when the client returns null")
     void getModels_clientReturnsNull_returnsEmptyEnvelope() {
@@ -99,6 +124,7 @@ class LlmModelServiceImplTest {
         assertEquals(0, result.getTotalPages());
     }
 
+    /** Verifies getModels delegation and its observable result. */
     @Test
     @DisplayName("getModels returns an empty envelope when the client returns an empty list")
     void getModels_clientReturnsEmptyList_returnsEmptyEnvelope() {
@@ -113,6 +139,7 @@ class LlmModelServiceImplTest {
         assertEquals(0L, result.getTotalElements());
     }
 
+    /** Verifies getModels delegation and its observable result. */
     @Test
     @DisplayName("getModels propagates the upstream error even with valid paging")
     void getModels_clientThrows_propagatesException() {
@@ -128,6 +155,7 @@ class LlmModelServiceImplTest {
         assertSame(failure, thrown);
     }
 
+    /** Verifies getActiveModel delegation and its observable result. */
     @Test
     @DisplayName("getActiveModel returns the active model reported by the client")
     void getActiveModel_clientHasActiveModel_returnsIt() {
@@ -142,6 +170,7 @@ class LlmModelServiceImplTest {
         assertEquals(Optional.of(active), result);
     }
 
+    /** Verifies getActiveModel delegation and its observable result. */
     @Test
     @DisplayName("getActiveModel returns empty when the client reports no active model")
     void getActiveModel_clientHasNoActiveModel_returnsEmpty() {
@@ -155,6 +184,7 @@ class LlmModelServiceImplTest {
         assertTrue(result.isEmpty());
     }
 
+    /** Verifies activateModel delegation and its observable result. */
     @Test
     @DisplayName("activateModel delegates the id and returns the client result")
     void activateModel_validId_returnsClientResult() {
@@ -168,34 +198,42 @@ class LlmModelServiceImplTest {
         // THEN
         assertSame(activated, result);
         verify(client).activateModel(MODEL_ID);
+        verify(auditor).activated(MODEL_ID, null, null, activated);
     }
 
-    @Test
+    /** Failed remote transitions never reach the auditor. */
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "NOT_FOUND", "CONFLICT", "SERVICE_UNAVAILABLE"})
     @DisplayName("activateModel propagates the client exception with its status and message")
-    void activateModel_clientRejectsTransition_propagatesException() {
+    void activateModel_clientRejectsTransition_propagatesException(HttpStatus status) {
         // GIVEN
         String message = "Model " + MODEL_ID + " is not approved and cannot be activated";
-        when(client.activateModel(MODEL_ID)).thenThrow(new LlmModelException(HttpStatus.CONFLICT, message));
+        when(client.activateModel(MODEL_ID)).thenThrow(new LlmModelException(status, message));
 
         // WHEN
         LlmModelException exception = assertThrows(LlmModelException.class,
                 () -> service.activateModel(MODEL_ID));
 
         // THEN
-        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertEquals(status, exception.getStatusCode());
         assertEquals(message, exception.getReason());
+        verifyNoInteractions(auditor);
     }
 
+    /** Verifies deleteModel delegation and its observable result. */
     @Test
     @DisplayName("deleteModel delegates the id to the client")
     void deleteModel_validId_delegatesToClient() {
-        // GIVEN / WHEN
+        // GIVEN
+        // WHEN
         service.deleteModel(MODEL_ID);
 
         // THEN
         verify(client).deleteModel(MODEL_ID);
+        verify(auditor).deleted(MODEL_ID, null);
     }
 
+    /** Verifies deployModel delegation and its observable result. */
     @Test
     @DisplayName("deployModel delegates the request and returns the client result")
     void deployModel_validRequest_returnsClientResult() {
@@ -217,8 +255,172 @@ class LlmModelServiceImplTest {
         // THEN
         assertSame(deployed, result);
         verify(client).deployModel(request);
+        verify(auditor).created(deployed, request.getCredentialId());
     }
 
+    /** Pre-read failures never prevent the remote mutation. */
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"NOT_FOUND", "SERVICE_UNAVAILABLE"})
+    @DisplayName("activateModel tolerates a failed pre-read")
+    void activateModel_preReadFails_stillMutatesAndAudits(HttpStatus status) {
+        // GIVEN
+        when(client.listEvaluatorModels()).thenThrow(new LlmModelException(status, "Unavailable"));
+        LlmModelDto after = sampleModel(LlmModelStatus.ACTIVE);
+        when(client.activateModel(MODEL_ID)).thenReturn(after);
+        // WHEN
+        service.activateModel(MODEL_ID);
+        // THEN
+        verify(client).activateModel(MODEL_ID);
+        verify(auditor).activated(MODEL_ID, null, null, after);
+    }
+
+    /** Pre-read failures never prevent the remote mutation. */
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"NOT_FOUND", "SERVICE_UNAVAILABLE"})
+    @DisplayName("deleteModel tolerates a failed pre-read")
+    void deleteModel_preReadFails_stillMutatesAndAudits(HttpStatus status) {
+        // GIVEN
+        when(client.listEvaluatorModels()).thenThrow(new LlmModelException(status, "Unavailable"));
+
+        // WHEN
+        service.deleteModel(MODEL_ID);
+        // THEN
+        verify(client).deleteModel(MODEL_ID);
+        verify(auditor).deleted(MODEL_ID, null);
+    }
+
+    /** Metadata must be captured before T07 changes the active model. */
+    @Test
+    @DisplayName("Activation audits only after remote success")
+    void activateModel_knownModels_auditsPriorMetadata() {
+        // GIVEN
+        LlmModelDto before = sampleModel(LlmModelStatus.APPROVED);
+        LlmModelDto previous = sampleModel(LlmModelStatus.ACTIVE);
+        previous.setId(UUID.randomUUID());
+        LlmModelDto after = sampleModel(LlmModelStatus.ACTIVE);
+        when(client.listEvaluatorModels()).thenReturn(List.of(previous, before));
+        when(client.activateModel(MODEL_ID)).thenReturn(after);
+        // WHEN
+        service.activateModel(MODEL_ID);
+        // THEN
+        InOrder order = inOrder(client, auditor);
+        order.verify(client).listEvaluatorModels();
+        order.verify(client).activateModel(MODEL_ID);
+        order.verify(auditor).activated(MODEL_ID, before, previous, after);
+        order.verifyNoMoreInteractions();
+    }
+
+    /** Replaying an active model must not create an audit entry. */
+    @Test
+    @DisplayName("Activation replay does not record a no-op")
+    void activateModel_alreadyActive_doesNotAudit() {
+        // GIVEN
+        LlmModelDto active = sampleModel(LlmModelStatus.ACTIVE);
+        when(client.listEvaluatorModels()).thenReturn(List.of(active));
+        when(client.activateModel(MODEL_ID)).thenReturn(active);
+        // WHEN
+        service.activateModel(MODEL_ID);
+        // THEN
+        verify(client).activateModel(MODEL_ID);
+        verifyNoInteractions(auditor);
+    }
+
+    /** Successful deletion retains the prior model metadata. */
+    @Test
+    @DisplayName("Deletion audits only after remote success")
+    void deleteModel_knownModel_auditsPriorMetadata() {
+        // GIVEN
+        LlmModelDto before = sampleModel(LlmModelStatus.APPROVED);
+        when(client.listEvaluatorModels()).thenReturn(List.of(before));
+        // WHEN
+        service.deleteModel(MODEL_ID);
+        // THEN
+        InOrder order = inOrder(client, auditor);
+        order.verify(client).listEvaluatorModels();
+        order.verify(client).deleteModel(MODEL_ID);
+        order.verify(auditor).deleted(MODEL_ID, before);
+        order.verifyNoMoreInteractions();
+    }
+
+    /** Missing remote resources leave no audit entry. */
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "NOT_FOUND", "CONFLICT", "SERVICE_UNAVAILABLE"})
+    @DisplayName("Deletion errors propagate without audit")
+    void deleteModel_remoteNotFound_doesNotAudit(HttpStatus status) {
+        // GIVEN
+        LlmModelException failure = new LlmModelException(status, "Deletion rejected");
+        doThrow(failure).when(client).deleteModel(MODEL_ID);
+        // WHEN
+        LlmModelException thrown = assertThrows(LlmModelException.class, () -> service.deleteModel(MODEL_ID));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(auditor);
+    }
+
+    /** Rejected deployments must not record a creation. */
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class, names = {"BAD_REQUEST", "NOT_FOUND", "CONFLICT", "SERVICE_UNAVAILABLE"})
+    @DisplayName("Deployment errors propagate without audit")
+    void deployModel_remoteError_doesNotAudit(HttpStatus status) {
+        // GIVEN
+        DeployModelRequestDto request = DeployModelRequestDto.builder().build();
+        LlmModelException failure = new LlmModelException(status, "Deployment rejected");
+        when(client.deployModel(request)).thenThrow(failure);
+        // WHEN
+        LlmModelException thrown = assertThrows(LlmModelException.class, () -> service.deployModel(request));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(auditor);
+    }
+
+    /** A non-active target must be audited even without a prior active model. */
+    @Test
+    @DisplayName("Activation without a previous active model records the target")
+    void activateModel_noPreviousActive_auditsTarget() {
+        // GIVEN
+        LlmModelDto before = sampleModel(LlmModelStatus.APPROVED);
+        LlmModelDto after = sampleModel(LlmModelStatus.ACTIVE);
+        when(client.listEvaluatorModels()).thenReturn(List.of(before));
+        when(client.activateModel(MODEL_ID)).thenReturn(after);
+        // WHEN
+        service.activateModel(MODEL_ID);
+        // THEN
+        verify(auditor).activated(MODEL_ID, before, null, after);
+    }
+
+    /** Unknown target metadata does not veto a successful activation. */
+    @Test
+    @DisplayName("Activation with an unrelated model uses only available metadata")
+    void activateModel_targetNotListed_auditsRemoteSuccess() {
+        // GIVEN
+        LlmModelDto other = sampleModel(LlmModelStatus.APPROVED);
+        other.setId(UUID.randomUUID());
+        LlmModelDto after = sampleModel(LlmModelStatus.ACTIVE);
+        when(client.listEvaluatorModels()).thenReturn(List.of(other));
+        when(client.activateModel(MODEL_ID)).thenReturn(after);
+        // WHEN
+        service.activateModel(MODEL_ID);
+        // THEN
+        verify(auditor).activated(MODEL_ID, null, null, after);
+    }
+
+    /** A null pre-read is treated as unavailable optional metadata. */
+    @Test
+    @DisplayName("Deletion accepts a null pre-read result")
+    void deleteModel_nullPreRead_auditsKnownId() {
+        // GIVEN
+        when(client.listEvaluatorModels()).thenReturn(null);
+        // WHEN
+        service.deleteModel(MODEL_ID);
+        // THEN
+        verify(client).deleteModel(MODEL_ID);
+        verify(auditor).deleted(MODEL_ID, null);
+    }
+
+    /** Builds the remote model fixture.
+     * @param status lifecycle state
+     * @return model fixture
+     */
     private LlmModelDto sampleModel(LlmModelStatus status) {
         return LlmModelDto.builder()
                 .id(MODEL_ID)

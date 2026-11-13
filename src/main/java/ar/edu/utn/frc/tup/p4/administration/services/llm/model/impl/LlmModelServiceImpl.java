@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.model.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelStatus;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.llm.LlmModelAuditor;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
@@ -10,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,6 +31,9 @@ public class LlmModelServiceImpl implements LlmModelService {
 
     /** Outbound client to the LLM service admin endpoints. */
     private final LlmAdminClient client;
+
+    /** Safe audit records written only after successful remote mutations. */
+    private final LlmModelAuditor auditor;
 
     /**
      * {@inheritDoc}
@@ -51,7 +57,16 @@ public class LlmModelServiceImpl implements LlmModelService {
      */
     @Override
     public LlmModelDto activateModel(UUID modelId) {
-        return client.activateModel(modelId);
+        List<LlmModelDto> models = modelsBeforeMutation();
+        LlmModelDto before = findModel(models, modelId);
+        LlmModelDto previousActive = models.stream()
+                .filter(model -> model.getStatus() == LlmModelStatus.ACTIVE)
+                .findFirst().orElse(null);
+        LlmModelDto activated = client.activateModel(modelId);
+        if (before == null || before.getStatus() != LlmModelStatus.ACTIVE) {
+            auditor.activated(modelId, before, previousActive, activated);
+        }
+        return activated;
     }
 
     /**
@@ -59,7 +74,9 @@ public class LlmModelServiceImpl implements LlmModelService {
      */
     @Override
     public void deleteModel(UUID modelId) {
+        LlmModelDto before = findModel(modelsBeforeMutation(), modelId);
         client.deleteModel(modelId);
+        auditor.deleted(modelId, before);
     }
 
     /**
@@ -67,6 +84,31 @@ public class LlmModelServiceImpl implements LlmModelService {
      */
     @Override
     public LlmModelDto deployModel(DeployModelRequestDto request) {
-        return client.deployModel(request);
+        LlmModelDto deployed = client.deployModel(request);
+        auditor.created(deployed, request.getCredentialId());
+        return deployed;
+    }
+
+    /** Reads optional audit metadata without blocking a remote mutation.
+     * @return available models, or an empty list on a failed pre-read
+     */
+    private List<LlmModelDto> modelsBeforeMutation() {
+        try {
+            List<LlmModelDto> models = client.listEvaluatorModels();
+            return models == null ? List.of() : models.stream().filter(Objects::nonNull).toList();
+        } catch (RuntimeException exception) {
+            // Only this read is best-effort; mutation errors propagate unchanged.
+            return List.of();
+        }
+    }
+
+    /** Finds optional prior metadata without treating absence as a failure.
+     * @param models available remote models
+     * @param modelId requested identifier
+     * @return matching model, or null
+     */
+    private LlmModelDto findModel(List<LlmModelDto> models, UUID modelId) {
+        return models.stream().filter(model -> Objects.equals(model.getId(), modelId))
+                .findFirst().orElse(null);
     }
 }
