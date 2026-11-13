@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.AlertAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.mockito.InOrder;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
@@ -67,6 +69,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -103,6 +106,26 @@ class AlertEvaluatorServiceImplTest {
     @Mock
     private ManualNoticeService manualNoticeService;
 
+    /** Administrative audit boundary. */
+    @Mock
+    private AlertAuditor alertAuditor;
+
+    /** Isolated mapper for audit-specific service tests. */
+    @Mock
+    private ModelMapper auditModelMapper;
+
+    /** Isolated persistence engine for success and failure ordering. */
+    @Mock
+    private AlertEvaluationEngine auditEngine;
+
+    /** Isolated notification collaborator, unused by manual resolution. */
+    @Mock
+    private AlertNotificationDispatcher auditNotificationDispatcher;
+
+    /** Fully isolated service for the new audit failure scenarios. */
+    @InjectMocks
+    private AlertEvaluatorServiceImpl auditService;
+
     private ModelMapper modelMapper;
 
     private AlertEvaluatorServiceImpl alertEvaluatorService;
@@ -127,7 +150,8 @@ class AlertEvaluatorServiceImplTest {
                 modelMapper,
                 new AlertEvaluationEngine(alertRepository, breachTracker),
                 alertSystemEvaluator,
-                alertNotificationDispatcher
+                alertNotificationDispatcher,
+                alertAuditor
         );
     }
 
@@ -344,6 +368,7 @@ class AlertEvaluatorServiceImplTest {
         assertEquals(AlertStatus.RESOLVED, existingActive.getStatus());
         assertNotNull(existingActive.getResolvedAt());
         verify(alertRepository).save(existingActive);
+        verifyNoInteractions(alertAuditor);
     }
 
     @Test
@@ -506,6 +531,7 @@ class AlertEvaluatorServiceImplTest {
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(alertAuditor);
     }
 
     @Test
@@ -520,6 +546,7 @@ class AlertEvaluatorServiceImplTest {
 
         // THEN
         assertThrows(ResourceNotFoundException.class, action);
+        verifyNoInteractions(alertAuditor);
     }
 
     @Test
@@ -541,6 +568,7 @@ class AlertEvaluatorServiceImplTest {
         assertThrows(ResourceNotFoundException.class, action);
         assertEquals(AlertStatus.ACTIVE, alert.getStatus());
         verify(alertRepository, never()).save(any(Alert.class));
+        verifyNoInteractions(alertAuditor);
     }
 
     @Test
@@ -597,6 +625,7 @@ class AlertEvaluatorServiceImplTest {
         assertNotNull(result);
         assertEquals(AlertStatus.RESOLVED, result.getStatus());
         verify(reportScopeResolver).resolve(null);
+        verifyNoInteractions(alertAuditor);
     }
 
     @Test
@@ -624,6 +653,9 @@ class AlertEvaluatorServiceImplTest {
         assertTrue(alert.getDetails().contains("Breach detected on failure rate"));
         assertTrue(alert.getDetails().contains("Alert resolved manually by administrator"));
         verify(alertRepository).save(alert);
+        InOrder auditOrder = inOrder(alertRepository, alertAuditor);
+        auditOrder.verify(alertRepository).save(alert);
+        auditOrder.verify(alertAuditor).resolved(alert, AlertStatus.ACTIVE);
     }
 
     @Test
@@ -1344,6 +1376,53 @@ class AlertEvaluatorServiceImplTest {
                 any(String.class),
                 any()
         );
+    }
+
+    /** A failed persistence operation must never leave an administrative row. */
+    @Test
+    @DisplayName("Manual resolution persistence failure prevents audit")
+    void resolveAlert_engineFailure_doesNotAudit() {
+        // GIVEN
+        Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        alert.setStatus(AlertStatus.ACTIVE);
+        when(alertRepository.findById(alert.getId())).thenReturn(Optional.of(alert));
+        IllegalStateException failure = new IllegalStateException("Alert storage unavailable");
+        when(auditEngine.resolveManually(alert)).thenThrow(failure);
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> auditService.resolveAlert(alert.getId()));
+        // THEN
+        assertEquals(failure, thrown);
+        verifyNoInteractions(alertAuditor, auditModelMapper);
+    }
+
+    /** Failing audit storage aborts the same transaction as resolution. */
+    @Test
+    @DisplayName("Manual resolution audit failure propagates without mapping a response")
+    void resolveAlert_auditFailure_propagatesException() {
+        // GIVEN
+        Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        alert.setStatus(AlertStatus.ACTIVE);
+        when(alertRepository.findById(alert.getId())).thenReturn(Optional.of(alert));
+        when(auditEngine.resolveManually(alert)).thenAnswer(invocation -> {
+            alert.setStatus(AlertStatus.RESOLVED);
+            return alert;
+        });
+        IllegalStateException failure = new IllegalStateException("Audit storage unavailable");
+        doThrow(failure).when(alertAuditor).resolved(alert, AlertStatus.ACTIVE);
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> auditService.resolveAlert(alert.getId()));
+        // THEN
+        assertEquals(failure, thrown);
+        InOrder auditOrder = inOrder(auditEngine, alertAuditor);
+        auditOrder.verify(auditEngine).resolveManually(alert);
+        auditOrder.verify(alertAuditor).resolved(alert, AlertStatus.ACTIVE);
+        verifyNoInteractions(auditModelMapper);
     }
 
     private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
