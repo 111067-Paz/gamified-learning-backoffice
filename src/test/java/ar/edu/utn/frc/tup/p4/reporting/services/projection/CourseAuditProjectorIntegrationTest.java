@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResol
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSources;
-import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNameResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNames;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.AuditRecorderImpl;
 import ar.edu.utn.frc.tup.p4.reporting.configs.CourseAuditProperties;
@@ -31,7 +30,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -44,10 +42,6 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
-import static org.mockito.Mockito.when;
 
 /** Exercises course audit projection with real migrations and transactions. */
 @Tag("integration")
@@ -98,9 +92,9 @@ class CourseAuditProjectorIntegrationTest {
     /** Transaction owned by the simulated listener. */
     private final PlatformTransactionManager transactionManager;
 
-    /** Only the remote name boundary is mocked. */
-    @MockitoBean
-    private CourseAuditNameResolver nameResolver;
+    /** Historical names resolved by the caller before transaction entry. */
+    private static final CourseAuditNames NAMES = CourseAuditNames.builder().courseName("Java")
+            .actorName("An Author").professorName("A Professor").build();
 
     /** Uses PostgreSQL and production migrations through the audit foundation.
      * @param registry dynamic test settings
@@ -131,7 +125,6 @@ class CourseAuditProjectorIntegrationTest {
     void project_newEvent_persistsExpectedColumns() {
         // GIVEN
         CourseAuditEvent event = assignment();
-        resolveNames();
         // WHEN
         CourseAuditProjectionOutcome outcome = project(event);
         // THEN
@@ -166,13 +159,12 @@ class CourseAuditProjectorIntegrationTest {
         });
     }
 
-    /** Redelivery in a later listener transaction performs no name lookup. */
+    /** Redelivery retains one audit row with pre-resolved names. */
     @Test
-    @DisplayName("Redelivery commits one row and resolves names only once")
+    @DisplayName("Redelivery commits one row using pre-resolved names")
     void project_sameEventTwice_recordsOnce() {
         // GIVEN
         CourseAuditEvent event = assignment();
-        resolveNames();
         project(event);
         // WHEN
         CourseAuditProjectionOutcome outcome = project(event);
@@ -180,7 +172,6 @@ class CourseAuditProjectorIntegrationTest {
         assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.DUPLICATE);
         assertThat(repository.count()).isEqualTo(1L);
         assertThat(processedEvents.count()).isEqualTo(1L);
-        verifyNamesOnce();
     }
 
     /** Audit source identity survives loss of the processed-event marker. */
@@ -189,7 +180,6 @@ class CourseAuditProjectorIntegrationTest {
     void project_markerLost_usesAuditBackstop() {
         // GIVEN
         CourseAuditEvent event = assignment();
-        resolveNames();
         project(event);
         jdbc.execute("TRUNCATE TABLE reporting.processed_event");
         // WHEN
@@ -198,7 +188,6 @@ class CourseAuditProjectorIntegrationTest {
         assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.DUPLICATE);
         assertThat(repository.count()).isEqualTo(1L);
         assertThat(processedEvents.count()).isEqualTo(1L);
-        verifyNamesOnce();
     }
 
     /** Both writes must roll back when the caller fails after projection. */
@@ -207,10 +196,9 @@ class CourseAuditProjectorIntegrationTest {
     void project_callerFails_rollsBackBothWrites() {
         // GIVEN
         CourseAuditEvent event = assignment();
-        resolveNames();
         // WHEN
         assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            projector.project(event, EVENT_ID, ORGANIZATION_ID);
+            projector.project(event, EVENT_ID, ORGANIZATION_ID, NAMES);
             repository.flush();
             processedEvents.flush();
             throw new IllegalStateException("Listener failed after projection");
@@ -226,20 +214,7 @@ class CourseAuditProjectorIntegrationTest {
      * @return projection result after commit
      */
     private CourseAuditProjectionOutcome project(CourseAuditEvent event) {
-        return new TransactionTemplate(transactionManager).execute(status -> projector.project(event, EVENT_ID, ORGANIZATION_ID));
-    }
-
-    /** Stubs historical names without calling a remote service. */
-    private void resolveNames() {
-        when(nameResolver.resolve(ORGANIZATION_ID, COHORT_ID, ACTOR_ID, PROFESSOR_ID))
-                .thenReturn(CourseAuditNames.builder().courseName("Java")
-                        .actorName("An Author").professorName("A Professor").build());
-    }
-
-    /** Ensures duplicates never repeat the remote name boundary. */
-    private void verifyNamesOnce() {
-        verify(nameResolver, times(1)).resolve(ORGANIZATION_ID, COHORT_ID, ACTOR_ID, PROFESSOR_ID);
-        verifyNoMoreInteractions(nameResolver);
+        return new TransactionTemplate(transactionManager).execute(status -> projector.project(event, EVENT_ID, ORGANIZATION_ID, NAMES));
     }
 
     /** Supplies already parsed professor assignment facts.

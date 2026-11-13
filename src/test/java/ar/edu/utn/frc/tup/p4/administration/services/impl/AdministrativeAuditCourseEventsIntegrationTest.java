@@ -507,8 +507,9 @@ class AdministrativeAuditCourseEventsIntegrationTest {
         when(names.resolve(ORGANIZATION, COURSES.get(course), actor, event.getProfessorId()))
                 .thenReturn(CourseAuditNames.builder().courseName(LABELS.get(course))
                         .actorName(actorName).professorName("Grace Teacher").build());
+        CourseAuditNames resolvedNames = names.resolve(ORGANIZATION, COURSES.get(course), actor, event.getProfessorId());
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                assertThat(projector.project(event, eventId.toString(), ORGANIZATION))
+                assertThat(projector.project(event, eventId.toString(), ORGANIZATION, resolvedNames))
                         .isEqualTo(CourseAuditProjectionOutcome.RECORDED));
         rows.add(ExpectedRow.builder().id(storedId(eventId)).type(TYPES.get(type)).entityType(COURSE_TYPE)
                 .key(CourseAuditEventParser.buildEntityKey(COURSES.get(course))).label(LABELS.get(course))

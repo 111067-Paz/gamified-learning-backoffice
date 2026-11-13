@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNameResolver;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNames;
 import ar.edu.utn.frc.tup.p4.reporting.configs.CourseAuditProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
@@ -42,10 +44,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -56,6 +63,8 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -152,6 +161,14 @@ class CourseEventConsumerTest {
     @Mock
     private ObjectMapper objectMapper;
 
+    /** Best-effort directory boundary before transaction entry. */
+    @Mock
+    private CourseAuditNameResolver courseAuditNameResolver;
+
+    /** Explicit listener transaction boundary. */
+    @Mock
+    private TransactionTemplate transactionTemplate;
+
     /** Listener with every collaborator injected as a Mockito mock. */
     @InjectMocks
     private CourseEventConsumer courseEventConsumer;
@@ -161,6 +178,16 @@ class CourseEventConsumerTest {
      */
     @BeforeEach
     void setUp() throws JsonProcessingException {
+        lenient().doAnswer(invocation -> {
+            Consumer<TransactionStatus> callback = invocation.getArgument(0);
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            try {
+                callback.accept(null);
+            } finally {
+                TransactionSynchronizationManager.setActualTransactionActive(false);
+            }
+            return null;
+        }).when(transactionTemplate).executeWithoutResult(any());
         lenient().when(objectMapper.readTree(anyString()))
                 .thenAnswer(invocation -> OBJECT_MAPPER.readTree(invocation.getArgument(0, String.class)));
         lenient().when(objectMapper.constructType(any(TypeReference.class)))
@@ -170,7 +197,10 @@ class CourseEventConsumerTest {
                         invocation.getArgument(1, JavaType.class)));
         lenient().when(organizationResolver.resolve(any(), any()))
                 .thenReturn(TestOrganizations.ORGANIZATION_ID);
-        lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(true);
+        lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            return true;
+        });
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -298,7 +328,7 @@ class CourseEventConsumerTest {
         // GIVEN
         UUID organizationB = UUID.fromString("20000000-0000-4000-8000-000000000002");
         when(organizationResolver.resolve(any(), any())).thenReturn(organizationB);
-        when(courseOrganizationGuard.registerCourse("cur-2026-2w2", organizationB)).thenReturn(false);
+        doReturn(false).when(courseOrganizationGuard).registerCourse("cur-2026-2w2", organizationB);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
@@ -805,8 +835,34 @@ class CourseEventConsumerTest {
         // WHEN
         courseEventConsumer.onCourseEvent(auditRecord(eventType));
         // THEN
-        verify(courseAuditProjector).project(eq(event), anyString(), eq(TestOrganizations.ORGANIZATION_ID));
+        verify(courseAuditProjector).project(eq(event), anyString(), eq(TestOrganizations.ORGANIZATION_ID), any());
         verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    /** Directory I/O precedes the transaction even for redelivery. */
+    @ParameterizedTest
+    @ValueSource(strings = {"RECORDED", "DUPLICATE"})
+    @DisplayName("Names resolve outside the transaction and projection runs inside it")
+    void onCourseEvent_auditDelivery_resolvesBeforeTransaction(String outcomeName) {
+        // GIVEN
+        CourseAuditEvent event = enableAudit("COURSE_COHORT_ARCHIVED",
+                CourseAuditProjectionOutcome.valueOf(outcomeName));
+        CourseAuditNames names = CourseAuditNames.builder().courseName("Java").build();
+        when(courseAuditNameResolver.resolve(any(), any(), any(), any())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return names;
+        });
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            return CourseAuditProjectionOutcome.valueOf(outcomeName);
+        }).when(courseAuditProjector).project(eq(event), anyString(), any(), eq(names));
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED"));
+        // THEN
+        verify(courseAuditNameResolver).resolve(TestOrganizations.ORGANIZATION_ID,
+                event.getCohortId(), event.getActorId(), event.getProfessorId());
+        verify(courseAuditProjector).project(eq(event), anyString(), any(), eq(names));
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
     }
 
     /** Unsupported parsing leaves the existing lifecycle path untouched. */
@@ -815,7 +871,7 @@ class CourseEventConsumerTest {
     void onCourseEvent_unsupportedAudit_skipsProjection() {
         // GIVEN
         when(courseAuditProperties.isEnabled()).thenReturn(true);
-        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.unsupported());
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.unsupported());
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
         // WHEN
@@ -831,7 +887,7 @@ class CourseEventConsumerTest {
     void onCourseEvent_invalidAudit_deadLettersWithoutReservation() {
         // GIVEN
         when(courseAuditProperties.isEnabled()).thenReturn(true);
-        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.invalid("actor_id must be a UUID"));
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.invalid("actor_id must be a UUID"));
         // WHEN
         courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ACTIVATED"));
         // THEN
@@ -840,13 +896,28 @@ class CourseEventConsumerTest {
         verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
     }
 
+    /** The listener proxy must not open a transaction around preparation.
+     * @throws NoSuchMethodException if the listener signature changes
+     */
+    @Test
+    @DisplayName("The listener entry point has no declarative transaction")
+    void onCourseEvent_entryPoint_hasNoTransactionalAnnotation() throws NoSuchMethodException {
+        // GIVEN
+        // WHEN
+        Transactional annotation = CourseEventConsumer.class.getMethod("onCourseEvent", ConsumerRecord.class)
+                .getAnnotation(Transactional.class);
+        // THEN
+        assertThat(annotation).isNull();
+        assertThat(CourseEventConsumer.class.getAnnotation(Transactional.class)).isNull();
+    }
+
     /** The key is the ownership-checked identity, not an arbitrary payload. */
     @Test
     @DisplayName("A payload cohort different from the key never reaches projection")
     void onCourseEvent_auditKeyMismatch_deadLetters() {
         // GIVEN
         when(courseAuditProperties.isEnabled()).thenReturn(true);
-        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.parsed(
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.parsed(
                 CourseAuditEvent.builder().cohortId(UUID.randomUUID()).build()));
         // WHEN
         courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ACTIVATED"));
@@ -896,14 +967,15 @@ class CourseEventConsumerTest {
         CourseAuditEvent event = CourseAuditEvent.builder()
                 .cohortId(TestOrganizations.ORGANIZATION_ID).build();
         when(courseAuditProperties.isEnabled()).thenReturn(true);
-        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.parsed(event));
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.parsed(event));
         doThrow(new IllegalStateException("Projection unavailable")).when(courseAuditProjector)
-                .project(eq(event), anyString(), any());
+                .project(eq(event), anyString(), any(), any());
         // WHEN
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED")));
         // THEN
         assertThat(failure).hasMessage("Projection unavailable");
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
     }
 
@@ -939,13 +1011,14 @@ class CourseEventConsumerTest {
     void onCourseEvent_headerOrganization_preservesCorrelation() {
         // GIVEN
         when(courseAuditProperties.isEnabled()).thenReturn(true);
-        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.unsupported());
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.unsupported());
         String value = ROSTER_UPDATED_ENVELOPE.replaceFirst("\\{", "{\"correlation_id\":\"request-1\",");
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", value));
         // THEN
-        verify(courseAuditParser).parse(argThat(json -> json.contains("\"organization_id\":\""
-                + TestOrganizations.ORGANIZATION_ID + "\"") && json.contains("\"correlation_id\":\"request-1\"")));
+        verify(courseAuditParser).parse(argThat((JsonNode json) -> json.path("organization_id").asText()
+                .equals(TestOrganizations.ORGANIZATION_ID.toString())
+                && json.path("correlation_id").asText().equals("request-1")));
         verifyNoInteractions(courseAuditProjector);
     }
 
@@ -958,8 +1031,8 @@ class CourseEventConsumerTest {
         CourseAuditEvent event = CourseAuditEvent.builder().eventType(eventType)
                 .cohortId(TestOrganizations.ORGANIZATION_ID).build();
         when(courseAuditProperties.isEnabled()).thenReturn(true);
-        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.parsed(event));
-        when(courseAuditProjector.project(eq(event), anyString(), any())).thenReturn(outcome);
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.parsed(event));
+        lenient().when(courseAuditProjector.project(eq(event), anyString(), any(), any())).thenReturn(outcome);
         if (!"COURSE_COHORT_ARCHIVED".equals(eventType)) {
             when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                     .thenReturn(true);

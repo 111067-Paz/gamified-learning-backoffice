@@ -30,6 +30,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
@@ -143,8 +144,11 @@ class CourseEventConsumerAuditIntegrationTest {
                 + "VALUES (?, 'ACTIVE', now())", ORGANIZATION);
         auditProperties.setEnabled(true);
         ingestionProperties.setT02CohortArchivedEnabled(false);
-        when(names.resolve(any(), any(), any(), any())).thenReturn(CourseAuditNames.builder()
-                .courseName("Java").actorName("Author").professorName("Professor").build());
+        when(names.resolve(any(), any(), any(), any())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return CourseAuditNames.builder().courseName("Java")
+                    .actorName("Author").professorName("Professor").build();
+        });
     }
 
     /** All supported payload contracts cross the real listener boundary. */
@@ -180,7 +184,7 @@ class CourseEventConsumerAuditIntegrationTest {
         await().atMost(TIMEOUT).untilAsserted(() -> assertThat(counter("duplicates_discarded")).isEqualTo(1));
         assertThat(count("administration.audit_entry", "source_event_id", id(event))).isEqualTo(1);
         assertThat(counter("events_processed")).isEqualTo(1);
-        verify(names, times(1)).resolve(any(), any(), any(), any());
+        verify(names, times(2)).resolve(any(), any(), any(), any());
     }
 
     /** Counts remain independently replayable while disabled. */
@@ -200,7 +204,7 @@ class CourseEventConsumerAuditIntegrationTest {
         assertThat(marker(CourseEventConsumer.CONSUMER_NAME, event)).isEqualTo(countsEnabled ? 1 : 0);
     }
 
-    /** Trusted organization gates must precede audit parsing and projection. */
+    /** Trusted organization gates must precede all persistent projection. */
     @ParameterizedTest
     @ValueSource(strings = {"missing", "unknown", "suspended", "header-conflict", "owner-conflict"})
     @DisplayName("Invalid organization context dead-letters without audit")
@@ -228,7 +232,11 @@ class CourseEventConsumerAuditIntegrationTest {
         awaitFailure(event, "ORGANIZATION_MISMATCH");
         assertNoProjection(event);
         assertDlt(event.toString());
-        verifyNoInteractions(names);
+        if ("owner-conflict".equals(scenario)) {
+            verify(names).resolve(any(), any(), any(), any());
+        } else {
+            verifyNoInteractions(names);
+        }
     }
 
     /** Header-only organization resolution is supported by the audit adapter. */
@@ -301,7 +309,7 @@ class CourseEventConsumerAuditIntegrationTest {
         doAnswer(invocation -> {
             invocation.callRealMethod();
             throw new IllegalStateException("Projection unavailable");
-        }).when(target).project(any(CourseAuditEvent.class), anyString(), any(UUID.class));
+        }).when(target).project(any(CourseAuditEvent.class), anyString(), any(UUID.class), any(CourseAuditNames.class));
         // WHEN
         publish(COHORT, event);
         // THEN
@@ -310,9 +318,9 @@ class CourseEventConsumerAuditIntegrationTest {
         assertThat(count("reporting.ingested_event", "event_id", id(event))).isZero();
         assertThat(jdbc.queryForObject("SELECT attempts FROM reporting.ingestion_failure WHERE event_id = ?",
                 Integer.class, id(event))).isEqualTo(DELIVERIES);
-        verify(target, times(DELIVERIES)).project(any(), anyString(), any());
+        verify(target, times(DELIVERIES)).project(any(), anyString(), any(), any());
         assertDlt(event.toString());
-        doCallRealMethod().when(target).project(any(), anyString(), any());
+        doCallRealMethod().when(target).project(any(), anyString(), any(), any());
         publish(COHORT, event);
         awaitAudit(event);
     }

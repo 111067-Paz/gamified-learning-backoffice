@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSources;
-import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNameResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNames;
 import ar.edu.utn.frc.tup.p4.reporting.configs.CourseAuditProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
@@ -41,9 +40,6 @@ public class CourseAuditProjector {
     /** Durable replay protection even when processed-event history is lost. */
     private final AuditEntryRepository repository;
 
-    /** Names captured once, only after both deduplication checks. */
-    private final CourseAuditNameResolver nameResolver;
-
     /** Append-only audit boundary sharing the caller's transaction. */
     private final AuditRecorder recorder;
 
@@ -54,8 +50,10 @@ public class CourseAuditProjector {
      * @param event parsed course governance facts
      * @param eventId trusted event identity resolved by the consumer
      * @param organizationId trusted organization resolved by the consumer
+     * @param names historical names resolved before the transaction
      * @return recorded, duplicate or disabled outcome */
-    public CourseAuditProjectionOutcome project(CourseAuditEvent event, String eventId, UUID organizationId) {
+    public CourseAuditProjectionOutcome project(CourseAuditEvent event, String eventId, UUID organizationId,
+                                                 CourseAuditNames names) {
         if (!properties.isEnabled()) {
             return CourseAuditProjectionOutcome.DISABLED;
         }
@@ -65,8 +63,6 @@ public class CourseAuditProjector {
         if (repository.existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, eventId)) {
             return CourseAuditProjectionOutcome.DUPLICATE;
         }
-        CourseAuditNames names = nameResolver.resolve(organizationId, event.getCohortId(),
-                event.getActorId(), event.getProfessorId());
         boolean person = event.getActorId() != null;
         boolean professorEvent = AuditActions.PROFESSOR_ASSIGNED.equals(event.getEventType())
                 || AuditActions.PROFESSOR_UNASSIGNED.equals(event.getEventType());

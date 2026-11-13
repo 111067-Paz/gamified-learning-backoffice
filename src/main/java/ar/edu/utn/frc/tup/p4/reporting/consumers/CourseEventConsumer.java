@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNameResolver;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNames;
 import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.configs.CourseAuditProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
@@ -35,7 +37,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Optional;
 import java.util.Set;
@@ -69,7 +71,6 @@ public class CourseEventConsumer {
     /** Log line of an event that is going to be processed. */
     private static final String RECEIVED_LOG =
             "Received courses.events eventType={} eventId={} eventVersion={}";
-
     /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "courses-lifecycle-consumer";
 
@@ -128,16 +129,22 @@ public class CourseEventConsumer {
     /** Independent course audit kill switch. */
     private final CourseAuditProperties courseAuditProperties;
 
-    // Same single transaction as ChallengeEventConsumer#onChallengeEvent.
+    /** Best-effort directory boundary used before transaction entry. */
+    private final CourseAuditNameResolver courseAuditNameResolver;
+
+    /** Single read-write boundary for all ingestion and projection writes. */
+    private final TransactionTemplate transactionTemplate;
+
     /**
      * Handles a raw Kafka record from {@code courses.events}.
+     * Names resolve before the transaction, including on duplicate redelivery;
+     * this accepted lookup cost keeps directory I/O outside database locks.
      *
      * @param record the Kafka record (key = courseId, value = envelope)
      */
     @KafkaListener(
             topics = "${ingestion.topics.courses-events}",
             groupId = "${ingestion.consumer.group-id}")
-    @Transactional
     public void onCourseEvent(ConsumerRecord<String, String> record) {
         EventEnvelope<JsonNode> envelope;
         JsonNode rawEnvelope;
@@ -148,11 +155,13 @@ public class CourseEventConsumer {
             String diagnostic = IngestionFailureDiagnostics.describe(e);
             log.error("Malformed envelope on {} partition={} offset={}: {}",
                     record.topic(), record.partition(), record.offset(), diagnostic);
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "malformed envelope: " + e.getOriginalMessage());
-            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, null, null,
-                    IngestionFailureReason.MALFORMED_ENVELOPE, diagnostic));
+            transactionTemplate.executeWithoutResult(status -> {
+                deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                        "malformed envelope: " + e.getOriginalMessage());
+                ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                        SOURCE_TEAM, CONSUMER_NAME, record, null, null,
+                        IngestionFailureReason.MALFORMED_ENVELOPE, diagnostic));
+            });
             return;
         }
 
@@ -169,14 +178,52 @@ public class CourseEventConsumer {
         } catch (IllegalArgumentException exception) {
             log.error("Invalid organization context on {} partition={} offset={}: {}",
                     record.topic(), record.partition(), record.offset(), exception.getMessage());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "event organization does not match its trusted context: " + exception.getMessage());
-            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
-                    IngestionFailureReason.ORGANIZATION_MISMATCH, "event organization does not match its trusted context"));
+            EventEnvelope<JsonNode> rejectedEnvelope = envelope;
+            transactionTemplate.executeWithoutResult(status -> {
+                deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                        "event organization does not match its trusted context: " + exception.getMessage());
+                ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                        SOURCE_TEAM, CONSUMER_NAME, record, rejectedEnvelope, null,
+                        IngestionFailureReason.ORGANIZATION_MISMATCH,
+                        "event organization does not match its trusted context"));
+            });
             return;
         }
 
+        CourseAuditParseResult audit = parseCourseAudit(envelope, rawEnvelope);
+        CourseAuditNames names = null;
+        if (audit.getOutcome() == CourseAuditParseResult.Outcome.PARSED) {
+            CourseAuditEvent event = audit.getEvent();
+            names = courseAuditNameResolver.resolve(envelope.organizationId(), event.getCohortId(),
+                    event.getActorId(), event.getProfessorId());
+        }
+        EventEnvelope<JsonNode> trustedEnvelope = envelope;
+        CourseAuditNames resolvedNames = names;
+        transactionTemplate.executeWithoutResult(status -> processCourseEvent(record, trustedEnvelope, audit, resolvedNames));
+    }
+
+    /** Parses audit facts without repeating JSON decoding.
+     * @param envelope trusted envelope
+     * @param rawEnvelope original metadata
+     * @return audit parse result or unsupported when disabled
+     */
+    private CourseAuditParseResult parseCourseAudit(EventEnvelope<JsonNode> envelope, JsonNode rawEnvelope) {
+        if (!courseAuditProperties.isEnabled()) {
+            return CourseAuditParseResult.unsupported();
+        }
+        ObjectNode auditEnvelope = rawEnvelope.deepCopy();
+        auditEnvelope.put("organization_id", envelope.organizationId().toString());
+        return courseAuditParser.parse(auditEnvelope);
+    }
+
+    /** Runs all writes in the explicit listener transaction.
+     * @param record original Kafka record
+     * @param envelope trusted envelope
+     * @param audit pre-parsed audit facts
+     * @param names pre-resolved historical names
+     */
+    private void processCourseEvent(ConsumerRecord<String, String> record, EventEnvelope<JsonNode> envelope,
+                                    CourseAuditParseResult audit, CourseAuditNames names) {
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
@@ -202,7 +249,7 @@ public class CourseEventConsumer {
             return;
         }
 
-        if (!projectCourseAudit(record, envelope, rawEnvelope)) {
+        if (!projectCourseAudit(record, envelope, audit, names)) {
             return;
         }
 
@@ -241,17 +288,13 @@ public class CourseEventConsumer {
     /** Projects audit facts before lifecycle flags and deduplication.
      * @param record original Kafka record
      * @param envelope envelope with its trusted organization
-     * @param rawEnvelope original fields, including optional correlation
+     * @param parsed audit facts parsed outside the transaction
+     * @param names historical names resolved outside the transaction
      * @return false only when audit validation dead-lettered the record
      */
     private boolean projectCourseAudit(ConsumerRecord<String, String> record,
-                                       EventEnvelope<JsonNode> envelope, JsonNode rawEnvelope) {
-        if (!courseAuditProperties.isEnabled()) {
-            return true;
-        }
-        ObjectNode auditEnvelope = rawEnvelope.deepCopy();
-        auditEnvelope.put("organization_id", envelope.organizationId().toString());
-        CourseAuditParseResult parsed = courseAuditParser.parse(auditEnvelope.toString());
+                                       EventEnvelope<JsonNode> envelope, CourseAuditParseResult parsed,
+                                       CourseAuditNames names) {
         if (parsed.getOutcome() == CourseAuditParseResult.Outcome.UNSUPPORTED) {
             return true;
         }
@@ -267,7 +310,7 @@ public class CourseEventConsumer {
             return false;
         }
         CourseAuditProjectionOutcome outcome = courseAuditProjector.project(
-                event, envelope.eventId().toString(), envelope.organizationId());
+                event, envelope.eventId().toString(), envelope.organizationId(), names);
         // Otherwise the existing lifecycle path owns the single counter update.
         if (isSwitchedOff(envelope.eventType()) && outcome != CourseAuditProjectionOutcome.DISABLED) {
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope,

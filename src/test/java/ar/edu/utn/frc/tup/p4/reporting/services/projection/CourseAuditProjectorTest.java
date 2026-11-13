@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSources;
-import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNameResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNames;
 import ar.edu.utn.frc.tup.p4.reporting.configs.CourseAuditProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
@@ -44,7 +43,6 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /** Verifies course audit projection without persistence or remote lookups. */
@@ -77,9 +75,6 @@ class CourseAuditProjectorTest {
     /** Durable replay backstop. */
     @Mock
     private AuditEntryRepository repository;
-    /** Single best-effort name boundary. */
-    @Mock
-    private CourseAuditNameResolver nameResolver;
     /** Audit persistence boundary. */
     @Mock
     private AuditRecorder recorder;
@@ -98,10 +93,10 @@ class CourseAuditProjectorTest {
     @DisplayName("Maps all five course governance actions and enriches copies")
     void project_supportedAction_recordsExpectedFields(CourseAuditEvent event) {
         // GIVEN
-        accept(event, CourseAuditNames.builder().courseName("Java")
+        CourseAuditNames names = accept(event, CourseAuditNames.builder().courseName("Java")
                 .actorName("An Author").professorName("A Professor").build());
         // WHEN
-        CourseAuditProjectionOutcome outcome = projector.project(event, EVENT_ID, ORGANIZATION_ID);
+        CourseAuditProjectionOutcome outcome = projector.project(event, EVENT_ID, ORGANIZATION_ID, names);
         // THEN
         assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.RECORDED);
         AuditRecord record = recorded();
@@ -128,11 +123,9 @@ class CourseAuditProjectorTest {
         if (event.getNewValue() != null) {
             assertThat(event.getNewValue()).doesNotContainKey("professor_name");
         }
-        InOrder order = inOrder(registry, repository, nameResolver);
+        InOrder order = inOrder(registry, repository);
         order.verify(registry).shouldProcess(ORGANIZATION_ID, EVENT_ID, event.getEventType(), TOPIC, CONSUMER);
         order.verify(repository).existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, EVENT_ID);
-        order.verify(nameResolver).resolve(ORGANIZATION_ID, COHORT_ID, ACTOR_ID, event.getProfessorId());
-        verifyNoMoreInteractions(nameResolver);
     }
 
     /** Unknown authors remain system actions even if a name is supplied.
@@ -145,9 +138,9 @@ class CourseAuditProjectorTest {
     void project_nullActor_recordsSystem(String type) {
         // GIVEN
         CourseAuditEvent event = event(type).actorId(null).build();
-        accept(event, CourseAuditNames.builder().actorName("Must not be attributed").build());
+        CourseAuditNames names = accept(event, CourseAuditNames.builder().actorName("Must not be attributed").build());
         // WHEN
-        projector.project(event, EVENT_ID, ORGANIZATION_ID);
+        projector.project(event, EVENT_ID, ORGANIZATION_ID, names);
         // THEN
         AuditRecord record = recorded();
         assertThat(record.getActorKind()).isEqualTo(AuditActorKind.SYSTEM);
@@ -166,9 +159,9 @@ class CourseAuditProjectorTest {
         // GIVEN
         CourseAuditEvent event = event(AuditActions.PROFESSOR_ASSIGNED).professorId(PROFESSOR_ID)
                 .newValue(Map.of("professor_id", PROFESSOR_ID, "role", "PROFESSOR")).build();
-        accept(event, CourseAuditNames.builder().courseName(name).build());
+        CourseAuditNames names = accept(event, CourseAuditNames.builder().courseName(name).build());
         // WHEN
-        projector.project(event, EVENT_ID, ORGANIZATION_ID);
+        projector.project(event, EVENT_ID, ORGANIZATION_ID, names);
         // THEN
         AuditRecord record = recorded();
         assertThat(record.getEntityLabel()).isEqualTo(ENTITY_KEY);
@@ -185,45 +178,47 @@ class CourseAuditProjectorTest {
         // GIVEN
         CourseAuditEvent event = event(AuditActions.COURSE_COHORT_ARCHIVED)
                 .occurredAt(null).correlationId(null).build();
-        accept(event, CourseAuditNames.builder().build());
+        CourseAuditNames names = accept(event, CourseAuditNames.builder().build());
         Instant before = Instant.now();
         // WHEN
-        projector.project(event, EVENT_ID, ORGANIZATION_ID);
+        projector.project(event, EVENT_ID, ORGANIZATION_ID, names);
         // THEN
         AuditRecord record = recorded();
         assertThat(record.getOccurredAt()).isBetween(before, Instant.now());
         assertThat(record.getCorrelationId()).isNull();
     }
 
-    /** Registry duplicates never reach persistence or name resolution. */
+    /** Registry duplicates never reach persistence. */
     @Test
     @DisplayName("Processed-event duplicates skip all remaining boundaries")
-    void project_processedDuplicate_skipsNamesAndRecorder() {
+    void project_processedDuplicate_skipsRecorder() {
         // GIVEN
         when(properties.isEnabled()).thenReturn(true);
         CourseAuditEvent event = event(AuditActions.COURSE_COHORT_ARCHIVED).build();
+        CourseAuditNames names = null;
         // WHEN
-        CourseAuditProjectionOutcome outcome = projector.project(event, EVENT_ID, ORGANIZATION_ID);
+        CourseAuditProjectionOutcome outcome = projector.project(event, EVENT_ID, ORGANIZATION_ID, names);
         // THEN
         assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.DUPLICATE);
         verify(registry).shouldProcess(ORGANIZATION_ID, EVENT_ID, event.getEventType(), TOPIC, CONSUMER);
-        verifyNoInteractions(repository, nameResolver, recorder);
+        verifyNoInteractions(repository, recorder);
     }
 
     /** Lost processed-event history does not duplicate the audit row. */
     @Test
-    @DisplayName("Existing audit source identity skips all name lookups")
-    void project_existingAuditEntry_skipsNamesAndRecorder() {
+    @DisplayName("Existing audit source identity skips the recorder")
+    void project_existingAuditEntry_skipsRecorder() {
         // GIVEN
         when(properties.isEnabled()).thenReturn(true);
         CourseAuditEvent event = event(AuditActions.COURSE_COHORT_ARCHIVED).build();
         when(registry.shouldProcess(ORGANIZATION_ID, EVENT_ID, event.getEventType(), TOPIC, CONSUMER)).thenReturn(true);
         when(repository.existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, EVENT_ID)).thenReturn(true);
+        CourseAuditNames names = null;
         // WHEN
-        CourseAuditProjectionOutcome outcome = projector.project(event, EVENT_ID, ORGANIZATION_ID);
+        CourseAuditProjectionOutcome outcome = projector.project(event, EVENT_ID, ORGANIZATION_ID, names);
         // THEN
         assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.DUPLICATE);
-        verifyNoInteractions(nameResolver, recorder);
+        verifyNoInteractions(recorder);
     }
 
     /** Disabled projection has no side effects or input access. */
@@ -233,10 +228,10 @@ class CourseAuditProjectorTest {
         // GIVEN
         when(properties.isEnabled()).thenReturn(false);
         // WHEN
-        CourseAuditProjectionOutcome outcome = projector.project(null, null, null);
+        CourseAuditProjectionOutcome outcome = projector.project(null, null, null, null);
         // THEN
         assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.DISABLED);
-        verifyNoInteractions(registry, repository, nameResolver, recorder);
+        verifyNoInteractions(registry, repository, recorder);
     }
 
     /** Recorder failures must trigger the listener's rollback and retries. */
@@ -245,12 +240,12 @@ class CourseAuditProjectorTest {
     void project_recorderFails_propagatesException() {
         // GIVEN
         CourseAuditEvent event = event(AuditActions.COURSE_COHORT_ARCHIVED).build();
-        accept(event, CourseAuditNames.builder().build());
+        CourseAuditNames names = accept(event, CourseAuditNames.builder().build());
         IllegalStateException failure = new IllegalStateException("Audit storage unavailable");
         doThrow(failure).when(recorder).record(any(AuditRecord.class));
         // WHEN
         IllegalStateException actual = assertThrows(IllegalStateException.class,
-                () -> projector.project(event, EVENT_ID, ORGANIZATION_ID));
+                () -> projector.project(event, EVENT_ID, ORGANIZATION_ID, names));
         // THEN
         assertSame(failure, actual);
     }
@@ -273,11 +268,12 @@ class CourseAuditProjectorTest {
     /** Stubs the accepted event path only.
      * @param event parsed event
      * @param names historic names
+     * @return pre-resolved names passed to projection
      */
-    private void accept(CourseAuditEvent event, CourseAuditNames names) {
+    private CourseAuditNames accept(CourseAuditEvent event, CourseAuditNames names) {
         when(properties.isEnabled()).thenReturn(true);
         when(registry.shouldProcess(ORGANIZATION_ID, EVENT_ID, event.getEventType(), TOPIC, CONSUMER)).thenReturn(true);
-        when(nameResolver.resolve(ORGANIZATION_ID, COHORT_ID, event.getActorId(), event.getProfessorId())).thenReturn(names);
+        return names;
     }
 
     /** Captures the write contract.

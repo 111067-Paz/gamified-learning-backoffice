@@ -273,8 +273,10 @@ class AuditCourseBackfillMigrationIntegrationTest {
      * @param event validated event
      */
     private void project(CourseAuditEvent event) {
+        CourseAuditNames names = nameResolver.resolve(ORGANIZATION, event.getCohortId(),
+                event.getActorId(), event.getProfessorId());
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                assertThat(projector.project(event, event.getEventId().toString(), ORGANIZATION))
+                assertThat(projector.project(event, event.getEventId().toString(), ORGANIZATION, names))
                         .isEqualTo(CourseAuditProjectionOutcome.RECORDED));
     }
 
