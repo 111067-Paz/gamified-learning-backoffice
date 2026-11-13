@@ -2,9 +2,11 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
+import ar.edu.utn.frc.tup.p4.configs.T01ClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01OrganizationClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01OrganizationRestClientFactory;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.organization.OrganizationReportProfile;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,11 +17,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestClient;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +42,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static com.github.tomakehurst.wiremock.stubbing.Scenario.STARTED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -58,6 +70,7 @@ class T01OrganizationNameAdapterTest {
 
     private WireMockServer gateway;
     private ServiceTokenProvider tokenProvider;
+    private T01ClientProperties gatewayProperties;
     private T01OrganizationClientProperties properties;
     private T01UsersClientProperties users;
     private MutableClock clock;
@@ -69,6 +82,8 @@ class T01OrganizationNameAdapterTest {
         gateway.start();
         tokenProvider = mock(ServiceTokenProvider.class);
         when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, ORGANIZATION_ID)).thenReturn("tok-1");
+        gatewayProperties = new T01ClientProperties();
+        gatewayProperties.setBaseUrl(gateway.baseUrl());
         properties = new T01OrganizationClientProperties();
         users = new T01UsersClientProperties();
         users.setRetryBackoffMs(1);
@@ -76,7 +91,8 @@ class T01OrganizationNameAdapterTest {
         clock = new MutableClock(Instant.parse("2026-11-04T12:00:00Z"));
         RestClient client = T01OrganizationRestClientFactory.create(
                 RestClient.builder(), gateway.baseUrl(), users);
-        adapter = new T01OrganizationNameAdapter(client, tokenProvider, properties, users, clock);
+        adapter = new T01OrganizationNameAdapter(
+                client, tokenProvider, properties, users, gatewayProperties, clock);
     }
 
     @AfterEach
@@ -302,6 +318,226 @@ class T01OrganizationNameAdapterTest {
         Map<?, ?> cache = (Map<?, ?>) ReflectionTestUtils.getField(adapter, "cache");
         assertEquals(1, cache.size());
         assertEquals(true, cache.containsKey(other));
+    }
+
+    @Test
+    @DisplayName("Reads logo_url from T01 response, converts image bytes to PNG data URL and caches it")
+    void logoDataUrl_directLogoUrl_downloadsConvertsAndCaches() throws IOException {
+        // GIVEN
+        String logoPath = "/api/users/public/organizations/tup/logo/28190393";
+        gateway.stubFor(get(urlEqualTo(URL)).willReturn(okJson("{\"id\":\"" + ORGANIZATION_ID
+                + "\",\"slug\":\"tup\",\"name\":\"Tecnológica\",\"display_name\":\"TUP\","
+                + "\"status\":\"ACTIVE\",\"logo_url\":\"" + logoPath + "\"}")));
+        gateway.stubFor(get(urlEqualTo(logoPath)).willReturn(aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "image/png")
+                .withBody(pngBytes(10, 5))));
+
+        // WHEN
+        Optional<String> name = adapter.displayName(ORGANIZATION_ID);
+        Optional<String> firstLogo = adapter.logoDataUrl(ORGANIZATION_ID);
+        Optional<String> secondLogo = adapter.logoDataUrl(ORGANIZATION_ID);
+        Optional<OrganizationReportProfile> profile = adapter.findProfile(ORGANIZATION_ID);
+
+        // THEN
+        assertEquals(Optional.of("TUP"), name);
+        assertTrue(firstLogo.isPresent());
+        assertTrue(firstLogo.get().startsWith("data:image/png;base64,"));
+        assertEquals(firstLogo, secondLogo);
+        assertEquals(Optional.of(new OrganizationReportProfile("TUP", "tup", "ACTIVE")), profile);
+        gateway.verify(1, getRequestedFor(urlEqualTo(URL)));
+        gateway.verify(1, getRequestedFor(urlEqualTo(logoPath)));
+    }
+
+    @Test
+    @DisplayName("Falls back to public organization endpoint by slug when private payload omits logo_url")
+    void logoDataUrl_missingInPrivatePayload_fallsBackToPublicSlug() throws IOException {
+        // GIVEN
+        String publicUrl = "/api/users/public/organizations/tup";
+        String logoPath = "/api/users/public/organizations/tup/logo/abc";
+        gateway.stubFor(get(urlEqualTo(URL)).willReturn(okJson(FULL_BODY)));
+        gateway.stubFor(get(urlEqualTo(publicUrl)).willReturn(okJson(
+                "{\"slug\":\"tup\",\"logo_url\":\"" + logoPath + "\"}")));
+        gateway.stubFor(get(urlEqualTo(logoPath)).willReturn(aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "image/png")
+                .withBody(pngBytes(8, 8))));
+
+        // WHEN
+        Optional<String> logo = adapter.logoDataUrl(ORGANIZATION_ID);
+
+        // THEN
+        assertTrue(logo.isPresent());
+        assertTrue(logo.get().startsWith("data:image/png;base64,"));
+        gateway.verify(1, getRequestedFor(urlEqualTo(publicUrl)));
+        gateway.verify(1, getRequestedFor(urlEqualTo(logoPath)));
+    }
+
+    @Test
+    @DisplayName("Accepts same-origin absolute Gateway URL for logo_url and converts JPEG bytes to PNG")
+    void logoDataUrl_sameOriginAbsoluteUrl_downloadsAndConverts() throws IOException {
+        // GIVEN
+        String logoPath = "/api/users/public/organizations/tup/logo/img.jpg";
+        ByteArrayOutputStream jpegOut = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(6, 4, BufferedImage.TYPE_INT_RGB), "jpeg", jpegOut);
+        gateway.stubFor(get(urlEqualTo(URL)).willReturn(okJson("{\"id\":\"" + ORGANIZATION_ID
+                + "\",\"slug\":\"tup\",\"display_name\":\"TUP\",\"logo_url\":\""
+                + gateway.baseUrl() + logoPath + "\"}")));
+        gateway.stubFor(get(urlEqualTo(logoPath)).willReturn(aResponse()
+                .withStatus(200)
+                .withHeader("Content-Type", "image/jpeg")
+                .withBody(jpegOut.toByteArray())));
+
+        // WHEN
+        Optional<String> logo = adapter.logoDataUrl(ORGANIZATION_ID);
+
+        // THEN
+        assertTrue(logo.isPresent());
+        assertTrue(logo.get().startsWith("data:image/png;base64,"));
+        gateway.verify(1, getRequestedFor(urlEqualTo(logoPath)));
+    }
+
+    @Test
+    @DisplayName("Rejects external hosts, traversal paths and non-users routes without issuing HTTP request")
+    void logoDataUrl_unsafeLogoUrls_rejectedBeforeFetch() {
+        // GIVEN
+        List<String> unsafeUrls = List.of(
+                "https://evil.example/api/users/logo.png",
+                "/api/users/../backoffice/secret.png",
+                "/api/backoffice/parameters/logo.png",
+                "file:///etc/passwd",
+                "//evil.example/api/users/logo.png");
+        for (int index = 0; index < unsafeUrls.size(); index++) {
+            UUID orgId = UUID.fromString("30000000-0000-4000-8000-00000000000" + (index + 1));
+            when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, orgId)).thenReturn("tok-safe-" + index);
+            gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + orgId)).willReturn(okJson("{\"id\":\""
+                    + orgId + "\",\"slug\":\"s" + index + "\",\"display_name\":\"Org\",\"logo_url\":\""
+                    + unsafeUrls.get(index) + "\"}")));
+
+            // WHEN
+            Optional<String> logo = adapter.logoDataUrl(orgId);
+
+            // THEN
+            assertFalse(logo.isPresent(), "Expected unsafe logo_url to be rejected: " + unsafeUrls.get(index));
+        }
+        assertEquals(unsafeUrls.size(), gateway.getAllServeEvents().size());
+    }
+
+    @Test
+    @DisplayName("Returns empty logo when T01 logo download fails with 404 or corrupt payload")
+    void logoDataUrl_logoEndpointFails_returnsEmptyWithoutBreakingDisplayName() {
+        // GIVEN
+        String logoPath = "/api/users/public/organizations/tup/logo/missing";
+        gateway.stubFor(get(urlEqualTo(URL)).willReturn(okJson("{\"id\":\"" + ORGANIZATION_ID
+                + "\",\"slug\":\"tup\",\"display_name\":\"TUP\",\"logo_url\":\"" + logoPath + "\"}")));
+        gateway.stubFor(get(urlEqualTo(logoPath)).willReturn(aResponse().withStatus(404)));
+
+        // WHEN
+        Optional<String> name = adapter.displayName(ORGANIZATION_ID);
+        Optional<String> logo = adapter.logoDataUrl(ORGANIZATION_ID);
+
+        // THEN
+        assertEquals(Optional.of("TUP"), name);
+        assertEquals(Optional.empty(), logo);
+    }
+
+    @Test
+    @DisplayName("Falls back to /public/organizations/{slug} and bearer-protected logo routes")
+    void logoDataUrl_privateMissingAndBearerLogo_resolvesPublicOrAuthenticatedLogo() throws IOException {
+        // GIVEN: private endpoint omits logo_url -> public lookup supplies protected logo route
+        byte[] png = pngBytes(24, 12);
+        String protectedLogoPath = "/api/users/organizations/" + ORGANIZATION_ID + "/logo?v=2";
+        gateway.stubFor(get(urlEqualTo(URL)).willReturn(okJson(
+                "{\"id\":\"" + ORGANIZATION_ID + "\",\"slug\":\"utn-frc\",\"display_name\":\"UTN\"}")));
+        gateway.stubFor(get(urlEqualTo("/api/users/public/organizations/utn-frc")).willReturn(okJson(
+                "{\"id\":\"" + ORGANIZATION_ID + "\",\"slug\":\"utn-frc\",\"logo_url\":\""
+                        + protectedLogoPath + "\"}")));
+        gateway.stubFor(get(urlEqualTo(protectedLogoPath))
+                .withHeader("Authorization", equalTo("Bearer tok-1"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "image/png").withBody(png)));
+
+        // WHEN
+        Optional<String> logo = adapter.logoDataUrl(ORGANIZATION_ID);
+
+        // THEN
+        assertTrue(logo.isPresent());
+        assertTrue(logo.get().startsWith("data:image/png;base64,"));
+        gateway.verify(1, getRequestedFor(urlEqualTo(protectedLogoPath)));
+    }
+
+    @Test
+    @DisplayName("Accepts inline data:image URLs in logo_url and rejects oversized or malformed targets")
+    void logoDataUrl_dataUrlOversizedAndMalformed_handledSafely() throws IOException {
+        // GIVEN 1: inline SVG data URL normalized directly
+        UUID dataOrg = UUID.fromString("40000000-0000-4000-8000-000000000001");
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, dataOrg)).thenReturn("tok-data");
+        String svgDataUrl = "data:image/svg+xml;base64,"
+                + Base64.getEncoder().encodeToString(
+                        "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/>"
+                                .getBytes(StandardCharsets.UTF_8));
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + dataOrg)).willReturn(okJson(
+                "{\"id\":\"" + dataOrg + "\",\"slug\":\"svg-org\",\"display_name\":\"SVG\",\"logo_url\":\""
+                        + svgDataUrl + "\"}")));
+
+        // GIVEN 2: oversized payload (> 512 KB) + public lookup error
+        UUID hugeOrg = UUID.fromString("40000000-0000-4000-8000-000000000002");
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, hugeOrg)).thenReturn("tok-huge");
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + hugeOrg)).willReturn(okJson(
+                "{\"id\":\"" + hugeOrg + "\",\"slug\":\"huge\",\"display_name\":\"Huge\",\"logo_url\":"
+                        + "\"/api/users/public/huge-logo.png\"}")));
+        gateway.stubFor(get(urlEqualTo("/api/users/public/huge-logo.png"))
+                .willReturn(aResponse().withStatus(200).withBody(new byte[513 * 1024])));
+
+        UUID failSlugOrg = UUID.fromString("40000000-0000-4000-8000-000000000003");
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, failSlugOrg)).thenReturn("tok-fail");
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + failSlugOrg)).willReturn(okJson(
+                "{\"id\":\"" + failSlugOrg + "\",\"slug\":\"broken-slug\",\"display_name\":\"Broken\"}")));
+        gateway.stubFor(get(urlEqualTo("/api/users/public/organizations/broken-slug"))
+                .willReturn(aResponse().withStatus(500)));
+
+        // WHEN
+        Optional<String> svgResult = adapter.logoDataUrl(dataOrg);
+        Optional<String> hugeResult = adapter.logoDataUrl(hugeOrg);
+        Optional<String> brokenSlugResult = adapter.logoDataUrl(failSlugOrg);
+
+        // THEN
+        assertTrue(svgResult.isPresent());
+        assertTrue(svgResult.get().startsWith("data:image/png;base64,"));
+        assertTrue(hugeResult.isEmpty());
+        assertTrue(brokenSlugResult.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Validates logo URIs for traversal, credentials, blank inputs and default ports")
+    void logoUriValidator_boundaryCases_enforced() {
+        // GIVEN
+        T01ClientProperties httpsGateway = new T01ClientProperties();
+        httpsGateway.setBaseUrl("https://api.platform.test");
+        T01ClientProperties httpGateway = new T01ClientProperties();
+        httpGateway.setBaseUrl("http://api.platform.test");
+
+        // WHEN / THEN
+        assertEquals("/organizations/1/logo?size=sm", T01LogoUriValidator.toValidatedRelativeUri(
+                "https://api.platform.test:443/api/users/organizations/1/logo?size=sm",
+                "api/users/", httpsGateway, ORGANIZATION_ID));
+        assertEquals("/organizations/1/logo", T01LogoUriValidator.toValidatedRelativeUri(
+                "http://api.platform.test:80/api/users/organizations/1/logo",
+                "/api/users", httpGateway, ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(" ", "/api/users", httpsGateway, ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(
+                "https://user:pass@api.platform.test/api/users/logo.png", "/api/users", httpsGateway, ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(
+                "https://api.platform.test/api/users/%2e%2e/logo.png", "/api/users", httpsGateway, ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(
+                "http://[invalid", "/api/users", httpsGateway, ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(
+                "https://api.platform.test/api/users/logo.png", "/api/users", new T01ClientProperties(), ORGANIZATION_ID));
+    }
+
+    private static byte[] pngBytes(final int width, final int height) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", out);
+        return out.toByteArray();
     }
 
     /** A clock the test moves by hand. */

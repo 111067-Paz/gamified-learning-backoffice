@@ -205,4 +205,61 @@ class ReportLogoPngTest {
         assertNull(ReportLogoPng.toPngDataUrl("not a data url", ORGANIZATION_ID));
         assertNull(ReportLogoPng.toPngDataUrl(null, ORGANIZATION_ID));
     }
+
+    @Test
+    @DisplayName("Raw PNG, JPEG, WebP and SVG bytes are converted to a PNG data URL")
+    void bytesToPngDataUrl_supportedFormats_returnPngDataUrl() throws IOException {
+        // GIVEN
+        final byte[] rawPng = png(12, 6);
+        final byte[] rawJpeg = jpeg(16, 8);
+        final byte[] rawWebp = Base64.getDecoder().decode(WEBP_8X4);
+        final byte[] rawSvg = SVG.getBytes(StandardCharsets.UTF_8);
+
+        // WHEN / THEN
+        final BufferedImage pngImg = decode(ReportLogoPng.bytesToPngDataUrl(rawPng, "image/png", ORGANIZATION_ID));
+        assertEquals(12, pngImg.getWidth());
+        assertEquals(6, pngImg.getHeight());
+
+        final BufferedImage jpegImg = decode(ReportLogoPng.bytesToPngDataUrl(rawJpeg, "image/jpeg", ORGANIZATION_ID));
+        assertEquals(16, jpegImg.getWidth());
+        assertEquals(8, jpegImg.getHeight());
+
+        final BufferedImage webpImg = decode(ReportLogoPng.bytesToPngDataUrl(rawWebp, "image/webp", ORGANIZATION_ID));
+        assertEquals(8, webpImg.getWidth());
+        assertEquals(4, webpImg.getHeight());
+
+        final BufferedImage svgImg = decode(
+                ReportLogoPng.bytesToPngDataUrl(rawSvg, "image/svg+xml; charset=utf-8", ORGANIZATION_ID));
+        assertEquals(640, svgImg.getWidth());
+    }
+
+    @Test
+    @DisplayName("Raw bytes that are oversized, unsafe SVG, unknown MIME or corrupt return null")
+    void bytesToPngDataUrl_invalidOrOversized_returnsNull() throws IOException {
+        // GIVEN
+        final byte[] overSize = new byte[512 * 1024 + 1];
+        final byte[] unsafeSvg = "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
+                .getBytes(StandardCharsets.UTF_8);
+        final byte[] eventHandlerSvg = "<svg onload='alert(1)' xmlns='http://www.w3.org/2000/svg'/>"
+                .getBytes(StandardCharsets.UTF_8);
+        final byte[] nonSvgXml = "<html><body>not svg</body></html>".getBytes(StandardCharsets.UTF_8);
+
+        // WHEN / THEN
+        assertNull(ReportLogoPng.bytesToPngDataUrl(null, "image/png", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(new byte[0], "image/png", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(overSize, "image/png", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(png(3000, 3000), "image/png", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(jpeg(3000, 3000), "image/jpeg", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(unsafeSvg, "image/svg+xml", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(eventHandlerSvg, "image/svg+xml", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(nonSvgXml, "image/svg+xml", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(png(4, 4), "text/html", ORGANIZATION_ID));
+        assertNull(ReportLogoPng.bytesToPngDataUrl(new byte[] {1, 2, 3, 4}, "image/jpeg", ORGANIZATION_ID));
+    }
+
+    private static byte[] jpeg(final int width, final int height) throws IOException {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpeg", out);
+        return out.toByteArray();
+    }
 }

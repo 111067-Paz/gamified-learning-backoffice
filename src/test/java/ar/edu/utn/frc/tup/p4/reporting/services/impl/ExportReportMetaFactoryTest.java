@@ -374,4 +374,55 @@ class ExportReportMetaFactoryTest {
         assertEquals(640, image.getWidth());
         assertEquals(2.0, (double) image.getWidth() / image.getHeight(), 0.01);
     }
+
+    @Test
+    @DisplayName("findOrganization falls back to T01 logo when SYS-07 is empty")
+    void findOrganization_sys07Empty_fallsBackToT01Logo() {
+        // GIVEN
+        String t01Png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID)).thenReturn(Optional.empty());
+        when(organizationNamePort.displayName(ORGANIZATION_ID)).thenReturn(Optional.of("UTN FRC"));
+        when(organizationNamePort.logoDataUrl(ORGANIZATION_ID)).thenReturn(Optional.of(t01Png));
+
+        // WHEN
+        ExportReportMeta.Organization organization =
+                factory.findOrganization(job(ExportType.COHORT_SUMMARY, COURSE_ID));
+
+        // THEN
+        assertEquals("UTN FRC", organization.name());
+        assertEquals(t01Png, organization.logoDataUrl());
+    }
+
+    @Test
+    @DisplayName("findOrganization prefers SYS-07 over T01 logo when both exist")
+    void findOrganization_sys07Present_prefersSys07OverT01Logo() {
+        // GIVEN
+        String sys07Png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID)).thenReturn(Optional.of(sys07Png));
+        when(organizationNamePort.displayName(ORGANIZATION_ID)).thenReturn(Optional.of("UTN FRC"));
+
+        // WHEN
+        ExportReportMeta.Organization organization =
+                factory.findOrganization(job(ExportType.COHORT_SUMMARY, COURSE_ID));
+
+        // THEN
+        assertEquals(sys07Png, organization.logoDataUrl());
+    }
+
+    @Test
+    @DisplayName("findOrganization keeps name when T01 fallback throws")
+    void findOrganization_t01FallbackThrows_keepsNameAndDegradesLogoToNull() {
+        // GIVEN
+        when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID)).thenReturn(Optional.empty());
+        when(organizationNamePort.displayName(ORGANIZATION_ID)).thenReturn(Optional.of("UTN FRC"));
+        when(organizationNamePort.logoDataUrl(ORGANIZATION_ID)).thenThrow(new IllegalStateException("t01 error"));
+
+        // WHEN
+        ExportReportMeta.Organization organization =
+                factory.findOrganization(job(ExportType.COHORT_SUMMARY, COURSE_ID));
+
+        // THEN
+        assertEquals("UTN FRC", organization.name());
+        assertNull(organization.logoDataUrl());
+    }
 }
