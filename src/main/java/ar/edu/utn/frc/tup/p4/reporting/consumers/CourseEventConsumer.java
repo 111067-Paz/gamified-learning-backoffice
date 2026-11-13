@@ -71,6 +71,10 @@ public class CourseEventConsumer {
     /** Log line of an event that is going to be processed. */
     private static final String RECEIVED_LOG =
             "Received courses.events eventType={} eventId={} eventVersion={}";
+
+    /** Delivery count for payload validation failures before any retry. */
+    private static final int FIRST_DELIVERY = 1;
+
     /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "courses-lifecycle-consumer";
 
@@ -299,9 +303,7 @@ public class CourseEventConsumer {
             return true;
         }
         if (parsed.getOutcome() == CourseAuditParseResult.Outcome.INVALID) {
-            rejectCourseAudit(record, envelope, IngestionFailureReason.INVALID_PAYLOAD,
-                    "malformed course audit payload: " + parsed.getReason());
-            return false;
+            return handleInvalidCourseAudit(record, envelope, parsed.getReason());
         }
         CourseAuditEvent event = parsed.getEvent();
         if (!event.getCohortId().toString().equals(record.key())) {
@@ -317,6 +319,36 @@ public class CourseEventConsumer {
                     outcome == CourseAuditProjectionOutcome.DUPLICATE
                             ? IngestionOutcome.DUPLICATE : IngestionOutcome.PROCESSED);
         }
+        return true;
+    }
+
+    /** Keeps archive lifecycle ingestion independent of audit validation.
+     * @param record original Kafka record
+     * @param envelope trusted envelope
+     * @param reason safe audit validation diagnostic
+     * @return whether lifecycle processing may continue
+     */
+    private boolean handleInvalidCourseAudit(ConsumerRecord<String, String> record,
+                                            EventEnvelope<JsonNode> envelope, String reason) {
+        if (!COHORT_ARCHIVED_EVENT_TYPE.equals(envelope.eventType())) {
+            rejectCourseAudit(record, envelope, IngestionFailureReason.INVALID_PAYLOAD,
+                    "malformed course audit payload: " + reason);
+            return false;
+        }
+        JsonNode cohortId = envelope.payload() == null ? null : envelope.payload().get("course_cohort_id");
+        if (cohortId == null && envelope.payload() != null) {
+            cohortId = envelope.payload().get("courseCohortId");
+        }
+        if (cohortId != null && cohortId.isTextual() && !cohortId.textValue().trim().equals(record.key())) {
+            rejectCourseAudit(record, envelope, IngestionFailureReason.ORGANIZATION_MISMATCH,
+                    "course audit cohort does not match the record key");
+            return false;
+        }
+        ingestionRecorder.recordFailure(new IngestionFailureReport(SOURCE_TEAM, CONSUMER_NAME,
+                record.topic(), record.partition(), record.offset(), record.key(),
+                envelope.eventId().toString(), envelope.eventType(), envelope.producer(),
+                envelope.organizationId(), IngestionFailureReason.INVALID_PAYLOAD,
+                "malformed course audit projection payload: " + reason, false, FIRST_DELIVERY));
         return true;
     }
 

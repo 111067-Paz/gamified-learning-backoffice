@@ -32,6 +32,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -894,6 +896,84 @@ class CourseEventConsumerTest {
         verifyNoInteractions(courseAuditProjector, processedEventRegistry);
         verify(deadLetterPublisher).publish(eq(TOPIC), anyString(), anyString(), anyString());
         verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    /** Audit-only validation cannot suppress valid lifecycle counts.
+     * @param reason audit-specific rejection diagnostic
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"actor_id must be a UUID", "archived_at must be an ISO-8601 instant"})
+    @DisplayName("Invalid archive audit facts report a failure but still store counts")
+    void onCourseEvent_invalidArchivedAudit_continuesCountsWithoutDlt(String reason) {
+        // GIVEN
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.invalid(reason));
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        when(cohortArchivedParser.parse(any())).thenReturn(CohortArchivedParseResult.withCounts(cohort("cur-2026-2w2")));
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", COHORT_ARCHIVED_ENVELOPE));
+        // THEN
+        verify(cohortOutcomeIngestion).record(any(CohortArchived.class));
+        verifyNoInteractions(deadLetterPublisher, courseAuditProjector, courseAuditNameResolver);
+        verify(ingestionRecorder).recordFailure(argThat(report -> !report.deadLettered()
+                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD
+                && report.detail().contains("audit projection")));
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    /** Archive key checks remain mandatory despite an invalid audit field.
+     * @param field current or legacy cohort identity field
+     * @param countsEnabled lifecycle flag position
+     * @throws JsonProcessingException if fixture decoding fails
+     */
+    @ParameterizedTest
+    @CsvSource({"course_cohort_id,true", "course_cohort_id,false", "courseCohortId,true", "courseCohortId,false"})
+    @DisplayName("Invalid archive audit fields cannot bypass the record key check")
+    void onCourseEvent_invalidArchiveWithKeyMismatch_deadLetters(String field, boolean countsEnabled)
+            throws JsonProcessingException {
+        // GIVEN
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.invalid("actor_id must be a UUID"));
+        lenient().when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(countsEnabled);
+        ObjectNode root = (ObjectNode) OBJECT_MAPPER.readTree(COHORT_ARCHIVED_ENVELOPE);
+        ObjectNode payload = (ObjectNode) root.path("payload");
+        payload.remove("course_cohort_id");
+        payload.put(field, "another-cohort");
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", root.toString()));
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), anyString(), anyString(), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.deadLettered()
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH));
+        verifyNoInteractions(courseAuditProjector, courseAuditNameResolver, cohortArchivedParser,
+                cohortOutcomeIngestion, processedEventRegistry);
+    }
+
+    /** An absent audit cohort does not require dereferencing a missing tree.
+     * @param payloadJson malformed audit payload
+     * @throws JsonProcessingException if fixture decoding fails
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "null", "{}", "[]", "{\"course_cohort_id\":null}", "{\"course_cohort_id\":42}"})
+    @DisplayName("Invalid archive structure with counts disabled reports only an audit failure")
+    void onCourseEvent_invalidArchiveStructure_reportsAuditFailure(String payloadJson) throws JsonProcessingException {
+        // GIVEN
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.invalid("payload is invalid"));
+        ObjectNode root = (ObjectNode) OBJECT_MAPPER.readTree(COHORT_ARCHIVED_ENVELOPE);
+        if ("missing".equals(payloadJson)) {
+            root.remove("payload");
+        } else {
+            root.set("payload", OBJECT_MAPPER.readTree(payloadJson));
+        }
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", root.toString()));
+        // THEN
+        verify(ingestionRecorder).recordFailure(argThat(report -> !report.deadLettered()
+                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+        verifyNoInteractions(deadLetterPublisher, cohortArchivedParser, cohortOutcomeIngestion, processedEventRegistry);
     }
 
     /** The listener proxy must not open a transaction around preparation.

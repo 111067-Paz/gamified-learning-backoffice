@@ -204,6 +204,30 @@ class CourseEventConsumerAuditIntegrationTest {
         assertThat(marker(CourseEventConsumer.CONSUMER_NAME, event)).isEqualTo(countsEnabled ? 1 : 0);
     }
 
+    /** Audit validation failures do not discard valid archived counts.
+     * @param field malformed audit-only field
+     * @throws IOException if the fixture cannot be read
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"actor_id", "archived_at"})
+    @DisplayName("Invalid archive audit fields preserve lifecycle counts without DLT")
+    void onCourseEvent_invalidArchivedAudit_keepsCounts(String field) throws IOException {
+        // GIVEN
+        ingestionProperties.setT02CohortArchivedEnabled(true);
+        ObjectNode event = fixture("cohort-archived");
+        event.remove("timestamp");
+        ((ObjectNode) event.path("payload")).put(field, "invalid");
+        // WHEN
+        publish(COHORT, event);
+        // THEN
+        awaitLifecycle(event);
+        assertNoProjection(event);
+        assertThat(count("reporting.cohort_academic_outcome", "course_id", COHORT)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT dead_lettered FROM reporting.ingestion_failure "
+                + "WHERE event_id = ? AND reason_code = 'INVALID_PAYLOAD'", Boolean.class, id(event))).isFalse();
+        verifyNoInteractions(names);
+    }
+
     /** Trusted organization gates must precede all persistent projection. */
     @ParameterizedTest
     @ValueSource(strings = {"missing", "unknown", "suspended", "header-conflict", "owner-conflict"})
