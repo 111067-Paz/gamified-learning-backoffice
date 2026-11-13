@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.ingestion;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -29,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /** Unit tests for the five course governance wire contracts. */
 @ExtendWith(MockitoExtension.class)
@@ -437,6 +439,57 @@ class CourseAuditEventParserTest {
         // WHEN
         // THEN
         assertThrows(UnsupportedOperationException.class, () -> event.getNewValue().put("status", "OTHER"));
+    }
+
+    /** Tree parsing must avoid another JSON decode.
+     * @param fixtureName supported wire fixture
+     * @throws IOException if the fixture cannot be loaded
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"cohort-activated", "cohort-archived", "professor-assigned",
+            "professor-unassigned", "ai-toggled", "professor-assigned-legacy"})
+    @DisplayName("A decoded envelope is parsed without using the JSON codec")
+    void parse_decodedEnvelope_returnsFactsWithoutDecoding(String fixtureName) throws IOException {
+        // GIVEN
+        ObjectNode root = envelope(fixtureName);
+        ObjectNode original = root.deepCopy();
+        // WHEN
+        CourseAuditParseResult result = parser.parse(root);
+        // THEN
+        assertEquals(CourseAuditParseResult.Outcome.PARSED, result.getOutcome());
+        assertEquals(COHORT, result.getEvent().getCohortId());
+        assertEquals(original, root);
+        verifyNoInteractions(objectMapper);
+    }
+
+    /** Invalid tree structures are rejected without JSON decoding.
+     * @param json absent or non-object JSON
+     * @throws IOException if the fixture cannot be decoded
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "[]", "true", "{}"})
+    @DisplayName("Invalid decoded envelope structures return a safe failure")
+    void parse_invalidTree_returnsInvalid(String json) throws IOException {
+        // GIVEN
+        JsonNode root = READER.readTree(json);
+        // WHEN
+        CourseAuditParseResult result = parser.parse(root);
+        // THEN
+        assertInvalid(result);
+        verifyNoInteractions(objectMapper);
+    }
+
+    /** A missing decoded tree follows the same invalid-result contract. */
+    @Test
+    @DisplayName("A null decoded envelope returns a safe failure")
+    void parse_nullTree_returnsInvalid() {
+        // GIVEN
+        JsonNode root = null;
+        // WHEN
+        CourseAuditParseResult result = parser.parse(root);
+        // THEN
+        assertInvalid(result);
+        verifyNoInteractions(objectMapper);
     }
 
     /** Reads fixture JSON and asserts a successful parse. */

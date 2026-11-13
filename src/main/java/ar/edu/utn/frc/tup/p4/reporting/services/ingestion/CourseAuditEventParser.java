@@ -64,15 +64,25 @@ public final class CourseAuditEventParser {
             return CourseAuditParseResult.invalid("envelope is missing");
         }
         try {
-            JsonNode envelope = objectMapper.readTree(json);
+            return parse(objectMapper.readTree(json));
+        } catch (JsonProcessingException exception) {
+            return CourseAuditParseResult.invalid("envelope is not valid JSON");
+        }
+    }
+
+    /**
+     * Reads an already decoded envelope without copying or modifying its tree.
+     * @param envelope decoded courses.events envelope
+     * @return parsed facts, unsupported, or a safe rejection reason
+     */
+    public CourseAuditParseResult parse(JsonNode envelope) {
+        try {
             requireObject(envelope, "envelope");
             String type = text(envelope, "event_type", true);
             if (!SUPPORTED.contains(type)) {
                 return CourseAuditParseResult.unsupported();
             }
             return CourseAuditParseResult.parsed(readEvent(envelope, type));
-        } catch (JsonProcessingException exception) {
-            return CourseAuditParseResult.invalid("envelope is not valid JSON");
         } catch (IllegalArgumentException exception) {
             return CourseAuditParseResult.invalid(exception.getMessage());
         }
