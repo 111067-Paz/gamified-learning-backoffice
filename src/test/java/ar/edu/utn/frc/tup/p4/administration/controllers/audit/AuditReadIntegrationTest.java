@@ -421,6 +421,8 @@ class AuditReadIntegrationTest {
         assertThat(item.path("reason").asText()).isEqualTo(first.getReason());
         assertThat(item.path("course_id").asText()).isEqualTo(first.getCourseId().toString());
         assertThat(item.path("role").asText()).isEqualTo("ADMIN");
+        assertThat(item.path("actor_kind").asText()).isEqualTo("PERSON");
+        assertThat(item.has("actorKind")).isFalse();
         assertThat(item.path("source").asText()).isEqualTo("read-test-service");
         assertThat(item.path("correlation_id").asText()).isEqualTo("read-test-trace");
         assertThat(item.path("old_value").path("before").asInt()).isEqualTo(1);

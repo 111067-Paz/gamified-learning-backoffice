@@ -83,6 +83,12 @@ public class AuditEntryDto {
     @Schema(description = "Stored reason for the audited action")
     private String reason;
 
+    /** Actor origin reported for the action. */
+    @JsonProperty("actor_kind")
+    @Schema(description = "Kind of actor that originated the action",
+            allowableValues = {"PERSON", "SERVICE", "SYSTEM"})
+    private String actorKind;
+
     /** Actor name at the time of the action. */
     @JsonProperty("actor_name")
     @Schema(description = "Historical actor name, when available")

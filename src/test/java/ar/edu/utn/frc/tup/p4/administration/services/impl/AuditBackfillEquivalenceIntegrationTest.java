@@ -214,6 +214,9 @@ class AuditBackfillEquivalenceIntegrationTest {
         assertThat(payload.has("version")).as("Legacy payload.version").isTrue();
         payload.remove("version");
         expected.set("reason", legacy.required("payload").required("reason"));
+        String actorId = legacy.required("actor_id").asText("");
+        expected.put("actor_kind", actorId.isBlank() || actorId.matches("SYSTEM(_[A-Z0-9_]+)?$")
+                ? "SYSTEM" : "PERSON");
         expected.putNull("actor_name");
         expected.putNull("course_id");
         return expected;

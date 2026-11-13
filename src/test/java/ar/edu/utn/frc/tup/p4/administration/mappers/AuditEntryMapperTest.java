@@ -2,9 +2,12 @@ package ar.edu.utn.frc.tup.p4.administration.mappers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Instant;
 import java.util.Map;
@@ -36,6 +39,7 @@ class AuditEntryMapperTest {
         row.setEntityKey("key");
         row.setEntityLabel("Historical name");
         row.setActorId("actor");
+        row.setActorKind(AuditActorKind.PERSON.name());
         row.setActorName("Actor name");
         row.setActorRole("ADMIN");
         row.setCorrelationId("trace");
@@ -54,6 +58,7 @@ class AuditEntryMapperTest {
         assertEquals(row.getEntityKey(), dto.getEntityKey());
         assertEquals(row.getEntityLabel(), dto.getSummaryLabel());
         assertEquals(row.getActorId(), dto.getActorId());
+        assertEquals(row.getActorKind(), dto.getActorKind());
         assertEquals(row.getActorName(), dto.getActorName());
         assertEquals(row.getActorRole(), dto.getRole());
         assertEquals(row.getCorrelationId(), dto.getCorrelationId());
@@ -79,6 +84,7 @@ class AuditEntryMapperTest {
         assertNull(dto.getOccurredAt());
         assertNull(dto.getReason());
         assertNull(dto.getActorName());
+        assertNull(dto.getActorKind());
         assertNull(dto.getCourseId());
         assertNull(dto.getOldValue());
         assertNull(dto.getNewValue());
@@ -86,6 +92,22 @@ class AuditEntryMapperTest {
         assertTrue(dto.getPayload().containsKey("value"));
         assertNull(dto.getPayload().get("value"));
     }
+    /** Checks every stored actor discriminator.
+     * @param kind stored actor kind
+     */
+    @ParameterizedTest
+    @EnumSource(AuditActorKind.class)
+    @DisplayName("Every actor kind maps to its enum name")
+    void toDto_eachActorKind_mapsEnumName(AuditActorKind kind) {
+        // GIVEN
+        AuditEntry row = new AuditEntry();
+        row.setActorKind(kind.name());
+        // WHEN
+        AuditEntryDto dto = mapper.toDto(row);
+        // THEN
+        assertEquals(kind.name(), dto.getActorKind());
+    }
+
     /** Keeps the mapper's null input contract explicit. */
     @Test
     @DisplayName("A null row maps to null")

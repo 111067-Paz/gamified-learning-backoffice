@@ -31,6 +31,7 @@ public class AuditEntryMapper {
                 .eventType(row.getEventType()).entityType(row.getEntityType())
                 .entityKey(row.getEntityKey()).summaryLabel(row.getEntityLabel())
                 .actorId(row.getActorId()).actorName(row.getActorName()).role(row.getActorRole())
+                .actorKind(row.getActorKind())
                 .correlationId(row.getCorrelationId()).source(row.getSource())
                 .reason(row.getReason()).courseId(row.getCourseId())
                 .oldValue(row.getOldValue()).newValue(row.getNewValue()).payload(payload).build();
