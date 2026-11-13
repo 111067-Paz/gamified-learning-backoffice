@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertThresholdService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.AlertThresholdAuditor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
@@ -21,10 +22,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -62,6 +65,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
 
     /** Invalidates pending observations on threshold changes. */
     private final AlertBreachTracker breachTracker;
+
+    /** Records successful changes in this service's transaction. */
+    private final AlertThresholdAuditor auditor;
 
     /**
      * {@inheritDoc}
@@ -105,6 +111,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                     "A threshold already exists for indicator " + request.getIndicator()
                             + " and course " + sanitizedCourseId, ex);
         }
+        auditor.created(saved);
         log.info("Created alert threshold: id={}, indicator={}, courseId={}",
                 saved.getId(), saved.getIndicator(), saved.getCourseId());
         return modelMapper.map(saved, AlertThresholdResponseDto.class);
@@ -133,6 +140,8 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         validateCourseOrganization(sanitizedCourseId, OrganizationContext.requireOrganizationId());
         alertThresholdValidator.validateUpdate(threshold, request, sanitizedCourseId);
 
+        final boolean changed = !isUnchanged(threshold, request);
+        final Map<String, Object> before = AlertThresholdAuditor.snapshot(threshold);
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
         // An absent field keeps the duration: only an explicit null clears it.
@@ -150,6 +159,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         }
 
         final AlertThreshold updated = alertThresholdRepository.save(threshold);
+        if (changed) {
+            auditor.updated(updated, before);
+        }
         log.info("Updated alert threshold: id={}, indicator={}, courseId={}",
                 updated.getId(), updated.getIndicator(), updated.getCourseId());
         return modelMapper.map(updated, AlertThresholdResponseDto.class);
@@ -172,11 +184,13 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                         THRESHOLD_NOT_FOUND + id));
         validateThresholdOrganization(threshold, OrganizationContext.requireOrganizationId());
 
+        final Map<String, Object> before = AlertThresholdAuditor.snapshot(threshold);
         threshold.setEnabled(false);
         breachTracker.reset(threshold.getId());
         threshold.setDeletedAt(OffsetDateTime.now(ZoneOffset.UTC));
         alertThresholdRepository.save(threshold);
         resolveActiveAlerts(threshold.getId(), "Resolved because threshold was deactivated");
+        auditor.deleted(threshold, before);
         log.info("Deactivated alert threshold (soft delete): id={}", id);
     }
 
@@ -224,6 +238,28 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         return entities.stream()
                 .map(entity -> modelMapper.map(entity, AlertThresholdResponseDto.class))
                 .collect(Collectors.toList());
+    }
+
+    /** Checks configurable fields using numerical boundary equality.
+     * @param threshold current threshold
+     * @param request validated update
+     * @return true when the effective update changes nothing
+     */
+    private boolean isUnchanged(AlertThreshold threshold, AlertThresholdRequestDto request) {
+        return sameBoundary(threshold.getMinValue(), request.getMinValue())
+                && sameBoundary(threshold.getMaxValue(), request.getMaxValue())
+                && (request.getEnabled() == null || threshold.isEnabled() == request.getEnabled())
+                && (!request.isDurationMinutesPresent()
+                || Objects.equals(threshold.getDurationMinutes(), request.getDurationMinutes()));
+    }
+
+    /** Compares optional decimals without treating scale as a change.
+     * @param previous stored boundary
+     * @param requested requested boundary
+     * @return true for equal numbers or two absent boundaries
+     */
+    private boolean sameBoundary(BigDecimal previous, BigDecimal requested) {
+        return previous == null ? requested == null : requested != null && previous.compareTo(requested) == 0;
     }
 
     private void applyAdminScope() {
