@@ -103,6 +103,79 @@ class OrganizationSummaryColumnTest {
         assertEquals("organization summary job has no filters", ex.getMessage());
     }
 
+    @Test
+    @DisplayName("a round trip preserves enriched operational fields alongside legacy keys")
+    void toColumn_roundTrip_preservesEnrichedOperationalFields() {
+        // GIVEN
+        final OrganizationSummaryFiltersDto original = filters(List.of(
+                CourseSummaryItemDto.builder()
+                        .id("c1")
+                        .name("Comision A")
+                        .subjectName("Programacion IV")
+                        .cohortLabel("2W2")
+                        .status("ACTIVE")
+                        .startDate(LocalDate.of(2026, 8, 1))
+                        .endDate(LocalDate.of(2026, 12, 1))
+                        .modality("VIRTUAL")
+                        .visibility("INVITE_ONLY")
+                        .enrollmentStartDate(LocalDate.of(2026, 7, 1))
+                        .enrollmentDeadline(LocalDate.of(2026, 7, 25))
+                        .maxStudents(60)
+                        .enrolledStudents(0)
+                        .aiEnabled(Boolean.TRUE)
+                        .authoringEnabled(Boolean.TRUE)
+                        .calibrationStatus("APPROVED")
+                        .gitOrganization("utn-p4-2w2")
+                        .build()));
+
+        // WHEN
+        final OrganizationSummaryFiltersDto restored =
+                OrganizationSummaryColumn.fromColumn(OrganizationSummaryColumn.toColumn(original));
+
+        // THEN
+        final CourseSummaryItemDto item = restored.getCourses().get(0);
+        assertEquals("Programacion IV", item.getSubjectName());
+        assertEquals("2W2", item.getCohortLabel());
+        assertEquals("VIRTUAL", item.getModality());
+        assertEquals("INVITE_ONLY", item.getVisibility());
+        assertEquals(LocalDate.of(2026, 7, 1), item.getEnrollmentStartDate());
+        assertEquals(LocalDate.of(2026, 7, 25), item.getEnrollmentDeadline());
+        assertEquals(60, item.getMaxStudents());
+        assertEquals(0, item.getEnrolledStudents());
+        assertEquals(Boolean.TRUE, item.getAiEnabled());
+        assertEquals(Boolean.TRUE, item.getAuthoringEnabled());
+        assertEquals("APPROVED", item.getCalibrationStatus());
+        assertEquals("utn-p4-2w2", item.getGitOrganization());
+    }
+
+    @Test
+    @DisplayName("fromColumn reads legacy six-field maps without requiring operational attributes")
+    void fromColumn_legacySixFieldMap_readsGracefully() {
+        // GIVEN
+        final Map<String, Object> legacy = Map.of(
+                "from", FROM.toString(),
+                "to", TO.toString(),
+                "courses", List.of(Map.of(
+                        "id", "legacy-1",
+                        "name", "Base de Datos",
+                        "cohort", "2026-A",
+                        "status", "DRAFT",
+                        "start_date", "2026-08-01",
+                        "end_date", "2026-12-01")));
+
+        // WHEN
+        final CourseSummaryItemDto item = OrganizationSummaryColumn.fromColumn(legacy).getCourses().get(0);
+
+        // THEN
+        assertEquals("legacy-1", item.getId());
+        assertEquals("Base de Datos", item.getName());
+        assertEquals("2026-A", item.getCohort());
+        assertEquals("DRAFT", item.getStatus());
+        assertNull(item.getSubjectName());
+        assertNull(item.getMaxStudents());
+        assertNull(item.getAiEnabled());
+    }
+
     private static OrganizationSummaryFiltersDto filters(final List<CourseSummaryItemDto> courses) {
         return OrganizationSummaryFiltersDto.builder().from(FROM).to(TO).courses(courses).build();
     }

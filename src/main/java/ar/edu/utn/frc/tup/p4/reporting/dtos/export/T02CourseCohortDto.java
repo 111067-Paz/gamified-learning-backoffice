@@ -23,6 +23,10 @@ public class T02CourseCohortDto {
     /** Cohort identifier. */
     private String id;
 
+    /** Base course identifier in course-service. */
+    @JsonProperty("course_base_id")
+    private String courseBaseId;
+
     /** Name of the course the cohort is an edition of. */
     @JsonProperty("course_base_name")
     private String courseBaseName;
@@ -37,6 +41,18 @@ public class T02CourseCohortDto {
     /** Planned end date. */
     @JsonProperty("end_date")
     private LocalDate endDate;
+
+    /** Whether AI tutoring is enabled on the cohort. */
+    @JsonProperty("ai_enabled")
+    private Boolean aiEnabled;
+
+    /** Whether teacher authoring is enabled on the cohort. */
+    @JsonProperty("authoring_enabled")
+    private Boolean authoringEnabled;
+
+    /** Calibration status reported by T02/T07. */
+    @JsonProperty("calibration_status")
+    private String calibrationStatus;
 
     /** Free settings of the cohort; its display name lives here. */
     private Map<String, Object> settings;

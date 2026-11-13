@@ -21,7 +21,7 @@ import java.time.LocalDate;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-@Builder
+@Builder(toBuilder = true)
 public class CourseSummaryItemDto {
 
     /** Maximum length of the cohort identifier. */
@@ -58,4 +58,50 @@ public class CourseSummaryItemDto {
     /** Planned end date. */
     @JsonProperty("end_date")
     private LocalDate endDate;
+
+    /** Base subject name resolved from {@code course_base_name}. */
+    @JsonProperty("subject_name")
+    private String subjectName;
+
+    /** Cohort label resolved from cohort settings display name. */
+    @JsonProperty("cohort_label")
+    private String cohortLabel;
+
+    /** Course delivery modality (e.g. VIRTUAL, HYBRID, IN_PERSON). */
+    private String modality;
+
+    /** Course visibility (e.g. PUBLIC, PRIVATE, INVITE_ONLY). */
+    private String visibility;
+
+    /** Enrollment opening date. */
+    @JsonProperty("enrollment_start_date")
+    private LocalDate enrollmentStartDate;
+
+    /** Enrollment closing deadline. */
+    @JsonProperty("enrollment_deadline")
+    private LocalDate enrollmentDeadline;
+
+    /** Configured maximum student capacity, or null when unrestricted. */
+    @JsonProperty("max_students")
+    private Integer maxStudents;
+
+    /** Enrolled students read from {@code reporting.cohort_roster}. */
+    @JsonProperty("enrolled_students")
+    private Integer enrolledStudents;
+
+    /** Whether AI features are active on the cohort. */
+    @JsonProperty("ai_enabled")
+    private Boolean aiEnabled;
+
+    /** Whether authoring is enabled on the cohort. */
+    @JsonProperty("authoring_enabled")
+    private Boolean authoringEnabled;
+
+    /** Calibration status (e.g. APPROVED, PENDING, REJECTED). */
+    @JsonProperty("calibration_status")
+    private String calibrationStatus;
+
+    /** GitHub organization slug configured in cohort settings. */
+    @JsonProperty("git_organization")
+    private String gitOrganization;
 }

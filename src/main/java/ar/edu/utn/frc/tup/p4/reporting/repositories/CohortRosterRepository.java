@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -67,4 +68,18 @@ public interface CohortRosterRepository extends JpaRepository<CohortRoster, Coho
      */
     @Query("select distinct e.organizationId from CohortRoster e where e.courseId = :courseId")
     List<UUID> findDistinctOrganizationIdsByCourseId(@Param("courseId") String courseId);
+
+    /**
+     * Counts distinct enrolled students per course for an organization.
+     *
+     * @param organizationId organization owning the rosters
+     * @param courseIds      target course identifiers
+     * @return pairs of {@code [courseId, count]}
+     */
+    @Query("select r.courseId, count(distinct r.studentId) from CohortRoster r "
+            + "where r.organizationId = :organizationId and r.courseId in :courseIds "
+            + "group by r.courseId")
+    List<Object[]> countStudentsByOrganizationAndCourseIds(
+            @Param("organizationId") UUID organizationId,
+            @Param("courseIds") Collection<String> courseIds);
 }
