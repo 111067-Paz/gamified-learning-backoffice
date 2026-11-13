@@ -18,6 +18,49 @@ public final class AuditActions {
     /** A system setting (SYS-01..07) got a new value. */
     public static final String SYSTEM_SETTING_CHANGED = "SYSTEM_SETTING_CHANGED";
 
+    /** An ADMIN created an evaluator model through T07. */
+    public static final String LLM_MODEL_CREATED = "LLM_MODEL_CREATED";
+
+    /** An ADMIN activated an evaluator model through T07. */
+    public static final String LLM_MODEL_ACTIVATED = "LLM_MODEL_ACTIVATED";
+
+    /** An ADMIN deleted an evaluator model through T07. */
+    public static final String LLM_MODEL_DELETED = "LLM_MODEL_DELETED";
+
+    /** An ADMIN created a provider credential through T07. */
+    public static final String LLM_CREDENTIAL_CREATED = "LLM_CREDENTIAL_CREATED";
+
+    /** An ADMIN removed a provider credential through T07. */
+    public static final String LLM_CREDENTIAL_DELETED = "LLM_CREDENTIAL_DELETED";
+
+    /** An ADMIN created an alert threshold. */
+    public static final String ALERT_THRESHOLD_CREATED = "ALERT_THRESHOLD_CREATED";
+
+    /** An ADMIN changed an alert threshold. */
+    public static final String ALERT_THRESHOLD_UPDATED = "ALERT_THRESHOLD_UPDATED";
+
+    /** An ADMIN removed an alert threshold. */
+    public static final String ALERT_THRESHOLD_DELETED = "ALERT_THRESHOLD_DELETED";
+
+    /** A person requested or generated a report export. */
+    public static final String REPORT_EXPORTED = "REPORT_EXPORTED";
+
+    /** An ADMIN changed the organization's Git integration. */
+    public static final String GIT_INTEGRATION_CHANGED = "GIT_INTEGRATION_CHANGED";
+
+    /** A person manually resolved an alert. */
+    public static final String ALERT_RESOLVED = "ALERT_RESOLVED";
+
+    /** A person removed an alert. */
+    public static final String ALERT_DELETED = "ALERT_DELETED";
+
+    /** A person created a manual alert. */
+    public static final String MANUAL_ALERT_CREATED = "MANUAL_ALERT_CREATED";
+
+    /** A person removed a manual alert. */
+    public static final String MANUAL_ALERT_DELETED = "MANUAL_ALERT_DELETED";
+
+    /** Prevents instantiation of the shared vocabulary. */
     private AuditActions() {
     }
 }
