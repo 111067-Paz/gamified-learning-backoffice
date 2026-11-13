@@ -1,7 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.audit;
 
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
-import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActor;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCourseIds;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditKeys;
@@ -10,9 +11,6 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -23,11 +21,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AlertThresholdAuditor {
 
-    /** Prefix used by the trusted Gateway authentication filter. */
-    private static final String ROLE_PREFIX = "ROLE_";
-
     /** Only persistence boundary; reporting never accesses audit repositories. */
     private final AuditRecorder recorder;
+
+    /** Shared trusted actor identity policy. */
+    private final AuditActorResolver actorResolver;
 
     /** Records a persisted creation.
      * @param threshold saved threshold
@@ -76,20 +74,15 @@ public class AlertThresholdAuditor {
      */
     private void record(String eventType, AlertThreshold threshold,
                         Map<String, Object> before, Map<String, Object> after) {
-        Authentication actor = SecurityContextHolder.getContext().getAuthentication();
-        String role = actor == null ? null : actor.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .filter(authority -> authority.startsWith(ROLE_PREFIX))
-                .sorted().map(authority -> authority.substring(ROLE_PREFIX.length()))
-                .findFirst().orElse(null);
+        AuditActor actor = actorResolver.current();
         recorder.record(AuditRecord.builder()
                 .organizationId(OrganizationContext.requireOrganizationId())
                 .eventType(eventType).entityType(AuditEntityTypes.ALERT_THRESHOLD)
                 .entityKey(AuditKeys.threshold(threshold.getIndicator().name(), threshold.getCourseId()))
                 .entityLabel(threshold.getIndicator().name())
                 .courseId(AuditCourseIds.parseOrNull(threshold.getCourseId()))
-                .actorId(actor == null ? null : actor.getName()).actorRole(role)
-                .actorKind("MS".equals(role) ? AuditActorKind.SERVICE : AuditActorKind.PERSON)
+                .actorId(actor.getActorId()).actorRole(actor.getActorRole())
+                .actorKind(actor.getActorKind())
                 .oldValue(before).newValue(after).build());
     }
 }

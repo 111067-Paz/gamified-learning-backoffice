@@ -1,11 +1,12 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.audit;
 
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActor;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
-import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
@@ -24,15 +25,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -58,30 +55,32 @@ class AlertAuditorTest {
     /** Recorder participating in the caller transaction. */
     @Mock
     private AuditRecorder recorder;
+    /** Shared identity policy, isolated from thread-local authentication. */
+    @Mock
+    private AuditActorResolver actorResolver;
     /** Trusted correlation resolver. */
     @Mock
     private AuditCorrelationResolver correlationResolver;
     /** Component under test. */
     @InjectMocks
     private AlertAuditor auditor;
-    /** Request carrying trusted organization and principal context. */
+    /** Request carrying trusted organization context. */
     private MockHttpServletRequest request;
 
-    /** Installs a trusted organization and an administrator principal. */
+    /** Installs an organization request and a resolved administrator. */
     @BeforeEach
     void setUp() {
+        mockActor("admin-id", "ADMIN", AuditActorKind.PERSON);
         request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                "admin-id", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+
     }
 
     /** Prevents thread-local context leaking into other tests. */
     @AfterEach
     void tearDown() {
         RequestContextHolder.resetRequestAttributes();
-        SecurityContextHolder.clearContext();
     }
 
     /** Verifies the resolution contract, including status before mutation. */
@@ -117,9 +116,7 @@ class AlertAuditorTest {
     @DisplayName("Deletion records the prior lifecycle and service principal")
     void deleted_servicePrincipal_recordsDeletionSnapshot() {
         // GIVEN
-        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
-        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                "service-id", null, List.of(new SimpleGrantedAuthority("ROLE_MS"))));
+        mockActor("service-id", "MS", AuditActorKind.SERVICE);
         // WHEN
         auditor.deleted(alert(COURSE_ID.toString()));
         // THEN
@@ -158,7 +155,7 @@ class AlertAuditorTest {
     @DisplayName("Missing authentication does not fabricate a person")
     void deleted_missingAuthentication_recordsSystemOrigin() {
         // GIVEN
-        SecurityContextHolder.clearContext();
+        mockActor(null, null, AuditActorKind.SYSTEM);
         // WHEN
         auditor.deleted(alert(null));
         // THEN
@@ -170,18 +167,16 @@ class AlertAuditorTest {
 
     /** Service principals need not carry a role authority. */
     @Test
-    @DisplayName("A scope-only service remains a service without an actor role")
+    @DisplayName("A scope-only service records the shared service role")
     void deleted_scopeOnlyService_recordsServiceOrigin() {
         // GIVEN
-        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
-        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                "service-id", null, List.of(new SimpleGrantedAuthority("SCOPE_READ_PARAMS"))));
+        mockActor("service-id", "MS", AuditActorKind.SERVICE);
         // WHEN
         auditor.deleted(alert(null));
         // THEN
         AuditRecord record = recorded();
         assertEquals(AuditActorKind.SERVICE, record.getActorKind());
-        assertNull(record.getActorRole());
+        assertEquals("MS", record.getActorRole());
     }
 
     /** Failures must reach the local transaction rather than being swallowed. */
@@ -209,6 +204,16 @@ class AlertAuditorTest {
                 () -> auditor.deleted(alert(null)));
         // THEN
         verifyNoInteractions(recorder);
+    }
+
+    /** Supplies the shared identity without reading authentication context.
+     * @param actorId principal identifier
+     * @param role trusted role
+     * @param kind origin of the action
+     */
+    private void mockActor(String actorId, String role, AuditActorKind kind) {
+        when(actorResolver.current()).thenReturn(AuditActor.builder()
+                .actorId(actorId).actorRole(role).actorKind(kind).build());
     }
 
     /** Creates an alert with no relationships or personal details.

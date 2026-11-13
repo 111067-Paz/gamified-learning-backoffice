@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.audit;
 
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActor;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
@@ -19,9 +21,6 @@ import org.mockito.InjectMocks;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.Mock;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.AuthorityUtils;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -36,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /** Verifies plain threshold snapshots and authenticated audit identity. */
 @Tag("unit")
@@ -49,6 +49,9 @@ class AlertThresholdAuditorTest {
     /** Append-only audit boundary. */
     @Mock
     private AuditRecorder recorder;
+    /** Shared identity policy, isolated from thread-local authentication. */
+    @Mock
+    private AuditActorResolver actorResolver;
 
     /** Subject under test. */
     @InjectMocks
@@ -57,15 +60,15 @@ class AlertThresholdAuditorTest {
     /** Establishes the organization used by the action's transaction. */
     @BeforeEach
     void setUp() {
+        mockActor(null, null, AuditActorKind.SYSTEM);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, COURSE.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
-    /** Removes the principal between test cases. */
+    /** Removes request context between test cases. */
     @AfterEach
     void cleanUp() {
-        SecurityContextHolder.clearContext();
         RequestContextHolder.resetRequestAttributes();
     }
 
@@ -74,10 +77,8 @@ class AlertThresholdAuditorTest {
     @DisplayName("Creation records the full course snapshot and authenticated actor")
     void created_courseThreshold_recordsSnapshot() {
         // GIVEN
+        mockActor("admin-id", "ADMIN", AuditActorKind.PERSON);
         AlertThreshold threshold = threshold(COURSE.toString());
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("admin-id", null,
-                        AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
         // WHEN
         auditor.created(threshold);
         // THEN
@@ -119,7 +120,7 @@ class AlertThresholdAuditorTest {
         assertNull(record.getCourseId());
         assertNull(record.getActorId());
         assertNull(record.getActorRole());
-        assertEquals(AuditActorKind.PERSON, record.getActorKind());
+        assertEquals(AuditActorKind.SYSTEM, record.getActorKind());
     }
 
     /** Checks independent before and after values. */
@@ -182,9 +183,7 @@ class AlertThresholdAuditorTest {
         // GIVEN
         AlertThreshold threshold = threshold(null);
         threshold.setId(null);
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("service-id", null,
-                        AuthorityUtils.createAuthorityList("ROLE_MS")));
+        mockActor("service-id", "MS", AuditActorKind.SERVICE);
         // WHEN
         auditor.created(threshold);
         // THEN
@@ -200,14 +199,22 @@ class AlertThresholdAuditorTest {
     @DisplayName("Non-role authorities are not stored as an actor role")
     void created_noRoleAuthority_recordsNoRole() {
         // GIVEN
+        mockActor("admin-id", null, AuditActorKind.PERSON);
         AlertThreshold threshold = threshold(null);
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("admin-id", null,
-                        AuthorityUtils.createAuthorityList("backoffice.alerts.write")));
         // WHEN
         auditor.created(threshold);
         // THEN
         assertNull(capturedRecord().getActorRole());
+    }
+
+    /** Supplies the shared identity without reading authentication context.
+     * @param actorId principal identifier
+     * @param role trusted role
+     * @param kind origin of the action
+     */
+    private void mockActor(String actorId, String role, AuditActorKind kind) {
+        when(actorResolver.current()).thenReturn(AuditActor.builder()
+                .actorId(actorId).actorRole(role).actorKind(kind).build());
     }
 
     /** Returns the single audit write.
