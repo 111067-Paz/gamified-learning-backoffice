@@ -36,7 +36,7 @@ class AuditGoldenFilesTest {
         // GIVEN
         String path = "/audit/golden/" + name + ".json";
         try (InputStream input = AuditGoldenFilesTest.class.getResourceAsStream(path)) {
-            assertThat(input).as("Missing golden resource %s; run the opt-in capture first", path).isNotNull();
+            assertThat(input).as("Missing frozen golden resource %s", path).isNotNull();
 
             // WHEN
             JsonNode golden = objectMapper.readTree(input);
