@@ -45,20 +45,16 @@ public class AdministrativeAuditController {
      */
     @Operation(
             summary = "Administrative audit history",
-            description = "Returns one page of the administrative actions of the Backoffice, newest first: "
-                    + "today every global parameter change (PARAMETER_CHANGED), seeds included, and the "
-                    + "creation of a parameter definition from the catalogue (PARAMETER_DEFINITION_CREATED). "
-                    + "Optional filters by resource (parameter key), actor, event type (one or several, "
-                    + "comma separated) and time range (ISO-8601 instants, both ends included). q matches in part, "
-                    + "ignoring case but not accents, the key, the name and the author. sort is occurred_at, "
-                    + "entity_key, entity_name (the name the row shows: the organization's own definition, "
-                    + "else the catalogue's, else the key; the name order ignores case) or actor_id with an "
-                    + "optional ,asc or ,desc, "
-                    + "ordering the whole history before paging (newest first by default). limit goes "
-                    + "from 1 to 100 (50 by default). Each entry names its entity (entity_type, entity_key, "
-                    + "summary_label) and carries the value before and after the change (old_value, "
-                    + "new_value; old_value is null for a creation and for the first version of a seed). "
-                    + "Role: ADMIN only (permission backoffice.audit.read, organization scope).")
+            description = "Reads administration.audit_entry for the current organization. Filters combine with AND: "
+                    + "resource (exact entity key), actorId, eventType and entityType (repeatable or comma separated), "
+                    + "courseId (UUID), and inclusive from/to instants. q matches literal partial text in the key, "
+                    + "historical entity label, actor name and reason, ignoring case but not accents. "
+                    + "sort accepts occurred_at, entity_key, entity_name, actor_name, event_type and entity_type "
+                    + "with optional ,asc or ,desc; default occurred_at,desc. Names ignore case; actor nulls "
+                    + "are last in both directions. Ties use occurred_at desc, id desc. All sorting, filtering "
+                    + "and paging happen in the database; sort_applied is always true. "
+                    + "limit is 1..100 (default 50). Entries include stored before/after snapshots, reason, "
+                    + "actor_name, course_id, role and correlation_id. ADMIN only, organization scope.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Page of the history {items, total, next_offset}"),
             @ApiResponse(

@@ -9,7 +9,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,23 +59,6 @@ public interface OrganizationParameterHistoryRepository extends JpaRepository<Or
      */
     Optional<OrganizationParameterHistory> findTopByOrganizationIdAndParamKeyOrderByVersionDesc(
             UUID organizationId, String paramKey);
-
-    /**
-     * Reads the version right before each given row, in the scope of the same
-     * organization and parameter, so a page of the audit grows one query only.
-     *
-     * @param organizationId owning organization identifier
-     * @param rowIds ids of the history rows of one page
-     * @return the previous version of each row that has one
-     */
-    @Query("SELECT DISTINCT prior FROM OrganizationParameterHistory prior, OrganizationParameterHistory changed "
-            + "WHERE changed.id IN :rowIds AND prior.organizationId = :organizationId "
-            + "AND changed.organizationId = :organizationId AND prior.paramKey = changed.paramKey "
-            + "AND prior.version = (SELECT MAX(earlier.version) FROM OrganizationParameterHistory earlier "
-            + "WHERE earlier.organizationId = :organizationId AND earlier.paramKey = changed.paramKey "
-            + "AND earlier.version < changed.version)")
-    List<OrganizationParameterHistory> findPreviousVersionsOf(@Param("organizationId") UUID organizationId,
-                                                              @Param("rowIds") Collection<UUID> rowIds);
 
     /**
      * Reads the latest history row of every parameter an organization ever

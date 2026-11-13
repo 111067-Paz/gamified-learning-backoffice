@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
-import ar.edu.utn.frc.tup.p4.administration.services.impl.AuditHistorySpecifications;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -70,14 +70,14 @@ public class ParameterAuditRows {
     public List<List<String>> build(final AuditHistoryFilter filter, final UUID organizationId) {
         Objects.requireNonNull(organizationId, "A parameter audit export needs the organization of the job");
         final AuditHistoryFilter effective = filter == null ? AuditHistoryFilter.NONE : filter;
-        if (!effective.canMatch()) {
+        if (!asksForChanges(effective)) {
             // The history holds only changes and creations.
             return List.of();
         }
         final List<GlobalParameterHistory> histories = new ArrayList<>();
-        if (effective.asksForChanges()) {
+        if (asksForChanges(effective)) {
             organizationHistoryRepository.findAll(
-                    AuditHistorySpecifications.ofOrganization(effective, organizationId), NEWEST_FIRST)
+                    ParameterAuditSpecifications.ofOrganization(effective, organizationId), NEWEST_FIRST)
                     .forEach(row -> histories.add(asHistory(row)));
         }
         histories.sort(Comparator
@@ -103,9 +103,18 @@ public class ParameterAuditRows {
     public boolean hasRows(final AuditHistoryFilter filter, final UUID organizationId) {
         Objects.requireNonNull(organizationId, "A parameter audit export needs the organization of the job");
         final AuditHistoryFilter effective = filter == null ? AuditHistoryFilter.NONE : filter;
-        return effective.canMatch() && effective.asksForChanges()
+        return asksForChanges(effective)
                 && organizationHistoryRepository.exists(
-                        AuditHistorySpecifications.ofOrganization(effective, organizationId));
+                        ParameterAuditSpecifications.ofOrganization(effective, organizationId));
+    }
+
+    /** Keeps legacy export selection until its WU-6 rewrite.
+     * @param filter export selection
+     * @return whether parameter changes are included
+     */
+    private static boolean asksForChanges(AuditHistoryFilter filter) {
+        return filter.eventTypes().isEmpty()
+                || filter.eventTypes().contains(AuditActions.PARAMETER_CHANGED);
     }
 
     private static GlobalParameterHistory asHistory(final OrganizationParameterHistory row) {
