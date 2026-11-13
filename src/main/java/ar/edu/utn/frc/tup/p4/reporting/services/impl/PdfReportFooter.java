@@ -7,16 +7,19 @@ import com.lowagie.text.Element;
 import com.lowagie.text.ExceptionConverter;
 import com.lowagie.text.pdf.BaseFont;
 import com.lowagie.text.pdf.PdfContentByte;
+import com.lowagie.text.pdf.PdfGState;
 import com.lowagie.text.pdf.PdfPageEventHelper;
 import com.lowagie.text.pdf.PdfTemplate;
 import com.lowagie.text.pdf.PdfWriter;
 
 import java.io.IOException;
+import java.util.Locale;
 
 /**
  * Draws the footer of every page of a PDF report: the title at the left,
- * the generation date and "Pág. N de M" at the right. M is known only when
- * the document closes, so it is written into a template placed on every
+ * the generation date and "Pág. N de M" at the right, plus the subtle diagonal
+ * organization-name watermark behind content on every page. M is known only
+ * when the document closes, so it is written into a template placed on every
  * page.
  */
 final class PdfReportFooter extends PdfPageEventHelper {
@@ -39,6 +42,27 @@ final class PdfReportFooter extends PdfPageEventHelper {
     /** Gap between "de" and the total number of pages, in points. */
     private static final float TOTAL_GAP = 2f;
 
+    /** Default font size of the diagonal organization watermark, in points. */
+    private static final float WATERMARK_FONT_SIZE = 21f;
+
+    /** Minimum scaled font size for very long organization names, in points. */
+    private static final float WATERMARK_MIN_FONT_SIZE = 9f;
+
+    /** Fill opacity of the diagonal organization watermark. */
+    private static final float WATERMARK_OPACITY = 0.07f;
+
+    /** Counter-clockwise rotation of the diagonal watermark, in degrees. */
+    private static final float WATERMARK_ANGLE_DEG = 20f;
+
+    /** Maximum width of the watermark relative to printable page width. */
+    private static final float WATERMARK_WIDTH_RATIO = 0.80f;
+
+    /** Vertical center of the watermark on page 1, away from cover cards. */
+    private static final float WATERMARK_FIRST_PAGE_Y_RATIO = 0.35f;
+
+    /** Half divisor used to compute page center coordinates. */
+    private static final float CENTER_DIVISOR = 2f;
+
     /** What the report says about itself: title and generation date. */
     private final ExportReportMeta meta;
 
@@ -47,6 +71,9 @@ final class PdfReportFooter extends PdfPageEventHelper {
 
     /** Font of the footer text. */
     private BaseFont baseFont;
+
+    /** Bold font of the diagonal organization watermark. */
+    private BaseFont watermarkFont;
 
     PdfReportFooter(final ExportReportMeta reportMeta) {
         this.meta = reportMeta;
@@ -58,6 +85,8 @@ final class PdfReportFooter extends PdfPageEventHelper {
         try {
             baseFont = BaseFont.createFont(BaseFont.HELVETICA,
                     BaseFont.WINANSI, BaseFont.NOT_EMBEDDED);
+            watermarkFont = BaseFont.createFont(BaseFont.HELVETICA_BOLD,
+                    BaseFont.WINANSI, BaseFont.NOT_EMBEDDED);
         } catch (DocumentException | IOException e) {
             throw new ExceptionConverter(e);
         }
@@ -67,6 +96,7 @@ final class PdfReportFooter extends PdfPageEventHelper {
 
     @Override
     public void onEndPage(final PdfWriter writer, final Document document) {
+        drawWatermark(writer, document);
         final PdfContentByte canvas = writer.getDirectContent();
         canvas.saveState();
         canvas.setColorStroke(PdfStyle.RULE_COLOR);
@@ -84,6 +114,41 @@ final class PdfReportFooter extends PdfPageEventHelper {
         canvas.endText();
         canvas.addTemplate(totalPages, totalX + TOTAL_GAP, TEXT_Y);
         canvas.restoreState();
+    }
+
+    private void drawWatermark(final PdfWriter writer, final Document document) {
+        if (meta == null || meta.organization() == null
+                || meta.organization().name() == null
+                || meta.organization().name().isBlank()) {
+            return;
+        }
+        final String text = meta.organization().name().trim().toUpperCase(Locale.ROOT);
+        final float availableWidth = (document.right() - document.left()) * WATERMARK_WIDTH_RATIO;
+        final float fontSize = fitWatermarkFontSize(text, availableWidth);
+        final float centerX = (document.left() + document.right()) / CENTER_DIVISOR;
+        final float centerY = writer.getPageNumber() == 1
+                ? document.bottom() + (document.top() - document.bottom()) * WATERMARK_FIRST_PAGE_Y_RATIO
+                : (document.bottom() + document.top()) / CENTER_DIVISOR;
+        final PdfContentByte underCanvas = writer.getDirectContentUnder();
+        underCanvas.saveState();
+        final PdfGState state = new PdfGState();
+        state.setFillOpacity(WATERMARK_OPACITY);
+        underCanvas.setGState(state);
+        underCanvas.setColorFill(PdfStyle.RULE_COLOR);
+        underCanvas.beginText();
+        underCanvas.setFontAndSize(watermarkFont, fontSize);
+        underCanvas.showTextAligned(Element.ALIGN_CENTER, text, centerX, centerY, WATERMARK_ANGLE_DEG);
+        underCanvas.endText();
+        underCanvas.restoreState();
+    }
+
+    private float fitWatermarkFontSize(final String text, final float availableWidth) {
+        final float defaultWidth = watermarkFont.getWidthPoint(text, WATERMARK_FONT_SIZE);
+        if (defaultWidth <= availableWidth || defaultWidth <= 0f) {
+            return WATERMARK_FONT_SIZE;
+        }
+        final float scaled = WATERMARK_FONT_SIZE * (availableWidth / defaultWidth);
+        return Math.max(WATERMARK_MIN_FONT_SIZE, scaled);
     }
 
     @Override

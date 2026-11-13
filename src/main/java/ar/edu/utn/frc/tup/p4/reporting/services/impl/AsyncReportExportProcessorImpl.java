@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
@@ -22,6 +23,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryReportAssembler.ExternalContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -30,10 +32,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -93,6 +98,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Builds the title, logo and facts a report file shows around its table. */
     private final ExportReportMetaFactory reportMetaFactory;
+
+    /** Enriches ORGANIZATION_SUMMARY exports with institutional KPIs and roster counts. */
+    private final OrganizationSummaryReportAssembler organizationSummaryAssembler;
 
     /**
      * {@inheritDoc}
@@ -231,12 +239,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         final ExportReportMeta.Organization organization =
                 reportMetaFactory.findOrganization(job);
         if (job.getExportType() == ExportType.ORGANIZATION_SUMMARY) {
-            // Built from the job's filters: its courses were verified when it
-            // was requested, so nothing is read from the reporting schema.
-            final OrganizationSummaryFiltersDto summary = OrganizationSummaryColumn.fromColumn(job.getFilters());
-            final List<List<String>> rows = OrganizationSummaryRows.toRows(OrganizationSummaryRows.select(summary));
-            return ExportTable.of(OrganizationSummaryRows.HEADERS, rows)
-                    .withMeta(reportMetaFactory.build(job, generatedAt, rows.size(), organization));
+            return readOrganizationSummaryTable(job, generatedAt, organization,
+                    readTx, scope);
         }
         return readTx.execute(status -> {
             tenantContext.apply(scope);
@@ -249,6 +253,57 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             return table.withMeta(reportMetaFactory.build(job, generatedAt, table.rows().size(),
                     organization));
         });
+    }
+
+    private ExportTable readOrganizationSummaryTable(
+            final ExportJob job,
+            final OffsetDateTime generatedAt,
+            final ExportReportMeta.Organization organization,
+            final TransactionTemplate readTx,
+            final ReportScope scope) {
+        final OrganizationSummaryFiltersDto summary =
+                OrganizationSummaryColumn.fromColumn(job.getFilters());
+        final List<CourseSummaryItemDto> selected =
+                OrganizationSummaryRows.select(summary);
+        final ExternalContext context = organizationSummaryAssembler
+                .loadExternalContext(job.getOrganizationId());
+        final ZoneId zone = organizationSummaryAssembler.resolveZone(context);
+
+        Map<String, Integer> enrolled = Map.of();
+        boolean rosterAvailable = false;
+        try {
+            enrolled = readTx.execute(status -> {
+                tenantContext.apply(scope);
+                return organizationSummaryAssembler.countEnrolledByCourse(
+                        job.getOrganizationId(), selected);
+            });
+            rosterAvailable = true;
+        } catch (RuntimeException ex) {
+            log.warn("Could not query cohort_roster for organization {}: {}",
+                    job.getOrganizationId(), ex.getMessage());
+        }
+
+        final List<CourseSummaryItemDto> enrichedCourses =
+                organizationSummaryAssembler.mergeEnrollment(
+                        selected, enrolled, rosterAvailable);
+        final OffsetDateTime effectiveTime = generatedAt != null
+                ? generatedAt : OffsetDateTime.now(ZoneOffset.UTC);
+        final LocalDate today = effectiveTime.atZoneSameInstant(zone)
+                .toLocalDate();
+        final List<List<String>> rows = OrganizationSummaryRows.toRows(
+                enrichedCourses, today);
+        final ExportReportMeta baseMeta = reportMetaFactory.build(
+                job, generatedAt, enrichedCourses.size(), organization);
+        final OrganizationSummaryFiltersDto selectedSummary =
+                OrganizationSummaryFiltersDto.builder()
+                        .from(summary.getFrom())
+                        .to(summary.getTo())
+                        .courses(enrichedCourses)
+                        .build();
+        final ExportReportMeta enrichedMeta = organizationSummaryAssembler
+                .enrichMeta(baseMeta, selectedSummary, context, generatedAt);
+        return ExportTable.of(OrganizationSummaryRows.HEADERS, rows)
+                .withMeta(enrichedMeta);
     }
 
     private void publishExportReadyEvent(final ExportJob job) {

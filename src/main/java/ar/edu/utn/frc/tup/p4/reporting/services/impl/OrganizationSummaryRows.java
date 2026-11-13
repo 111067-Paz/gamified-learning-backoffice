@@ -7,7 +7,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,19 +14,18 @@ import java.util.List;
 
 /**
  * Rules of an ORGANIZATION_SUMMARY export: checks the period and courses,
- * selects the courses inside the period and prints them. Pure functions,
- * so the worker reads the rows the request was checked with.
+ * selects the courses inside the period and prints ten operational columns.
  */
 public final class OrganizationSummaryRows {
 
-    /** Headers of the course table, in Spanish like the rest of the reports. */
-    public static final List<String> HEADERS = List.of("Curso", "Cohorte", "Estado", "Inicio", "Fin");
+    /** Ten operational Day-0/Day-1 headers of the course table in Spanish. */
+    public static final List<String> HEADERS = List.of(
+            "Materia", "Cohorte", "Estado", "Cursado", "Modalidad",
+            "Visibilidad", "Inscripción", "Inscriptos / Cupo",
+            "IA / Calib.", "Org. Git");
 
-    /** Time zone in which the period days are read. */
+    /** Time zone in which the period days are read by default. */
     public static final ZoneId ZONE = ZoneId.of("America/Argentina/Buenos_Aires");
-
-    /** Format of the days printed in the table. */
-    private static final DateTimeFormatter DAY_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private OrganizationSummaryRows() {
     }
@@ -36,17 +34,19 @@ public final class OrganizationSummaryRows {
      * Refuses a period or a course list the summary cannot print.
      *
      * @param filters period and courses of the request
-     * @param today the current day in {@link #ZONE}
+     * @param today   the current day in {@link #ZONE}
      * @throws ResponseStatusException 400 for an invalid period or course list
      */
-    public static void validate(final OrganizationSummaryFiltersDto filters, final LocalDate today) {
+    public static void validate(
+            final OrganizationSummaryFiltersDto filters, final LocalDate today) {
         if (filters.getFrom() == null || filters.getTo() == null) {
             throw badRequest("period.from and period.to are mandatory");
         }
         if (filters.getFrom().isAfter(filters.getTo())) {
             throw badRequest("period.from must not be after period.to");
         }
-        if (ChronoUnit.DAYS.between(filters.getFrom(), filters.getTo()) + 1 > OrganizationSummaryFiltersDto.MAX_PERIOD_DAYS) {
+        if (ChronoUnit.DAYS.between(filters.getFrom(), filters.getTo()) + 1
+                > OrganizationSummaryFiltersDto.MAX_PERIOD_DAYS) {
             throw badRequest("period must not cover more than 366 days");
         }
         if (filters.getTo().isAfter(today)) {
@@ -62,18 +62,20 @@ public final class OrganizationSummaryRows {
             }
             if (course.getStartDate() != null && course.getEndDate() != null
                     && course.getStartDate().isAfter(course.getEndDate())) {
-                throw badRequest("courses[].start_date must not be after courses[].end_date");
+                throw badRequest(
+                        "courses[].start_date must not be after courses[].end_date");
             }
         }
     }
 
     /**
-     * Selects the courses that start or end inside the period, the latest start first.
+     * Selects courses that start or end inside the period, latest start first.
      *
      * @param filters period and courses, already validated
      * @return the courses to print; may be empty
      */
-    public static List<CourseSummaryItemDto> select(final OrganizationSummaryFiltersDto filters) {
+    public static List<CourseSummaryItemDto> select(
+            final OrganizationSummaryFiltersDto filters) {
         final List<CourseSummaryItemDto> selected = new ArrayList<>();
         for (final CourseSummaryItemDto course : coursesOf(filters)) {
             if (course != null && (inPeriod(course.getStartDate(), filters)
@@ -87,50 +89,42 @@ public final class OrganizationSummaryRows {
     }
 
     /**
-     * Turns the selected courses into the cells of the course table.
+     * Turns the selected courses into rows using today in {@link #ZONE}.
      *
      * @param courses courses already selected
      * @return one row per course, in the order of {@link #HEADERS}
      */
     public static List<List<String>> toRows(final List<CourseSummaryItemDto> courses) {
+        return toRows(courses, LocalDate.now(ZONE));
+    }
+
+    /**
+     * Turns selected courses into ten-column Spanish operational rows.
+     *
+     * @param courses courses already selected
+     * @param today   reference day for enrollment window labels
+     * @return one row per course, in the order of {@link #HEADERS}
+     */
+    public static List<List<String>> toRows(
+            final List<CourseSummaryItemDto> courses, final LocalDate today) {
         final List<List<String>> rows = new ArrayList<>();
+        final LocalDate refDay = today != null ? today : LocalDate.now(ZONE);
         for (final CourseSummaryItemDto course : courses) {
-            rows.add(List.of(
-                    nullToEmpty(course.getName()),
-                    nullToEmpty(course.getCohort()),
-                    statusLabel(course.getStatus()),
-                    day(course.getStartDate()),
-                    day(course.getEndDate())));
+            rows.add(OrganizationSummaryCellFormatter.formatRow(course, refDay));
         }
         return rows;
     }
 
-    private static List<CourseSummaryItemDto> coursesOf(final OrganizationSummaryFiltersDto filters) {
+    private static List<CourseSummaryItemDto> coursesOf(
+            final OrganizationSummaryFiltersDto filters) {
         return filters.getCourses() == null ? List.of() : filters.getCourses();
     }
 
-    private static boolean inPeriod(final LocalDate day, final OrganizationSummaryFiltersDto filters) {
-        return day != null && !day.isBefore(filters.getFrom()) && !day.isAfter(filters.getTo());
-    }
-
-    private static String statusLabel(final String status) {
-        if (status == null) {
-            return "";
-        }
-        return switch (status) {
-            case "ACTIVE" -> "Activo";
-            case "DRAFT" -> "Borrador";
-            case "ARCHIVED" -> "Archivado";
-            default -> "";
-        };
-    }
-
-    private static String day(final LocalDate value) {
-        return value == null ? "" : value.format(DAY_FORMAT);
-    }
-
-    private static String nullToEmpty(final String value) {
-        return value == null ? "" : value;
+    private static boolean inPeriod(
+            final LocalDate day, final OrganizationSummaryFiltersDto filters) {
+        return day != null
+                && !day.isBefore(filters.getFrom())
+                && !day.isAfter(filters.getTo());
     }
 
     private static ResponseStatusException badRequest(final String message) {

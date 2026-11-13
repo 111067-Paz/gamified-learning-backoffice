@@ -2,8 +2,6 @@ package ar.edu.utn.frc.tup.p4.reporting.dtos.export;
 
 import java.util.List;
 import java.util.Objects;
-import lombok.AccessLevel;
-import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
@@ -17,7 +15,6 @@ import lombok.experimental.Accessors;
 @Accessors(fluent = true)
 @EqualsAndHashCode
 @ToString
-@AllArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ExportReportMeta {
 
     /** Name of the report. */
@@ -44,8 +41,39 @@ public final class ExportReportMeta {
     /** Language of the texts around the table: es, en or pt. */
     private final String language;
 
+    /** Optional institutional subtitle below description, or empty. */
+    private final String subtitle;
+
+    /** Optional second row of KPI cards below {@link #info}, or empty. */
+    private final List<Item> secondaryInfo;
+
+    /** Optional relative PDF column weights, or empty. */
+    private final List<Float> columnWidths;
+
+    /** Unbroken token length before soft breaks in PDF cells, or 0. */
+    private final int wrapTokensAt;
+
+    /** Whether status/AI cells use semantic emphasis in PDF output. */
+    private final boolean semanticAccents;
+
+    private ExportReportMeta(final Spec spec) {
+        this.title = spec.title;
+        this.description = spec.description;
+        this.organization = spec.organization;
+        this.generatedAt = spec.generatedAt;
+        this.info = spec.info;
+        this.sheetName = spec.sheetName;
+        this.note = spec.note;
+        this.language = spec.language;
+        this.subtitle = spec.subtitle;
+        this.secondaryInfo = spec.secondaryInfo;
+        this.columnWidths = spec.columnWidths;
+        this.wrapTokensAt = spec.wrapTokensAt;
+        this.semanticAccents = spec.semanticAccents;
+    }
+
     /**
-     * Missing parts become empty, so a writer never sees a null.
+     * Builds initial report metadata, defaulting optional parts to empty.
      * @param reportTitle name of the report
      * @param reportDescription one sentence on what the report holds
      * @param reportOrganization name and logo of the organization
@@ -57,35 +85,166 @@ public final class ExportReportMeta {
                             final Organization reportOrganization,
                             final String generated,
                             final List<Item> facts) {
-        this(orEmpty(reportTitle), orEmpty(reportDescription),
+        this(new Spec(
+                orEmpty(reportTitle),
+                orEmpty(reportDescription),
                 Objects.requireNonNullElse(reportOrganization,
                         Organization.NONE),
                 orEmpty(generated),
-                List.copyOf(Objects.requireNonNullElse(facts, List.of())),
-                "", "", "es");
+                List.copyOf(Objects.requireNonNullElse(facts, List.of()))));
     }
 
     /**
      * The same report with the sheet name and the note of a spreadsheet.
+     *
      * @param sheet short name of the sheet, or null
      * @param footnote note under the table, "Label: text", or null
      * @return a copy that carries them
      */
     public ExportReportMeta withSheet(final String sheet,
                                       final String footnote) {
-        return new ExportReportMeta(title, description, organization,
-                generatedAt, info, orEmpty(sheet), orEmpty(footnote),
-                language);
+        final Spec copy = toSpec();
+        copy.sheetName = orEmpty(sheet);
+        copy.note = orEmpty(footnote);
+        return new ExportReportMeta(copy);
     }
 
     /**
      * The same report with the language of the texts around its table.
+     *
      * @param lang es, en or pt
      * @return a copy that carries it
      */
     public ExportReportMeta withLanguage(final String lang) {
-        return new ExportReportMeta(title, description, organization,
-                generatedAt, info, sheetName, note, lang);
+        final Spec copy = toSpec();
+        copy.language = lang;
+        return new ExportReportMeta(copy);
+    }
+
+    /**
+     * Replaces the primary KPI card list shown on the cover.
+     *
+     * @param facts labelled KPI items for the first row
+     * @return a copy with updated primary cards
+     */
+    public ExportReportMeta withInfo(final List<Item> facts) {
+        final Spec copy = toSpec();
+        copy.info = List.copyOf(Objects.requireNonNullElse(facts, List.of()));
+        return new ExportReportMeta(copy);
+    }
+
+    /**
+     * Attaches an institutional subtitle rendered under description.
+     *
+     * @param contextSubtitle contextual line, or empty when absent
+     * @return a copy with subtitle set
+     */
+    public ExportReportMeta withSubtitle(final String contextSubtitle) {
+        final Spec copy = toSpec();
+        copy.subtitle = orEmpty(contextSubtitle);
+        return new ExportReportMeta(copy);
+    }
+
+    /**
+     * Attaches a second row of KPI cards under the primary row.
+     *
+     * @param cards labelled KPI items for the second row
+     * @return a copy with secondary cards set
+     */
+    public ExportReportMeta withSecondaryInfo(final List<Item> cards) {
+        final Spec copy = toSpec();
+        copy.secondaryInfo = List.copyOf(
+                Objects.requireNonNullElse(cards, List.of()));
+        return new ExportReportMeta(copy);
+    }
+
+    /**
+     * Configures optional PDF column weights, wrapping and accents.
+     *
+     * @param widths relative column weights, or empty
+     * @param maxTokenLength soft-wrap threshold for long tokens, or 0
+     * @param useSemanticAccents true to tint status/AI text in PDF
+     * @return a copy with table formatting configured
+     */
+    public ExportReportMeta withTableFormatting(
+            final List<Float> widths,
+            final int maxTokenLength,
+            final boolean useSemanticAccents) {
+        final Spec copy = toSpec();
+        copy.columnWidths = List.copyOf(
+                Objects.requireNonNullElse(widths, List.of()));
+        copy.wrapTokensAt = Math.max(maxTokenLength, 0);
+        copy.semanticAccents = useSemanticAccents;
+        return new ExportReportMeta(copy);
+    }
+
+    private Spec toSpec() {
+        final Spec copy = new Spec(title, description, organization,
+                generatedAt, info);
+        copy.sheetName = sheetName;
+        copy.note = note;
+        copy.language = language;
+        copy.subtitle = subtitle;
+        copy.secondaryInfo = secondaryInfo;
+        copy.columnWidths = columnWidths;
+        copy.wrapTokensAt = wrapTokensAt;
+        copy.semanticAccents = semanticAccents;
+        return copy;
+    }
+
+    /** Mutable spec copying fields into immutable {@link ExportReportMeta}. */
+    private static final class Spec {
+
+        /** Name of the report. */
+        private final String title;
+
+        /** One sentence on what the report holds. */
+        private final String description;
+
+        /** Name and logo of the organization. */
+        private final Organization organization;
+
+        /** Formatted generation timestamp. */
+        private final String generatedAt;
+
+        /** First row KPI cards. */
+        private List<Item> info;
+
+        /** Worksheet name for spreadsheet exports. */
+        private String sheetName = "";
+
+        /** Footnote below spreadsheet table. */
+        private String note = "";
+
+        /** Selected report language code. */
+        private String language = "es";
+
+        /** Optional institutional subtitle. */
+        private String subtitle = "";
+
+        /** Optional second row KPI cards. */
+        private List<Item> secondaryInfo = List.of();
+
+        /** Optional PDF table column weights. */
+        private List<Float> columnWidths = List.of();
+
+        /** Optional unbroken token wrap limit. */
+        private int wrapTokensAt;
+
+        /** Whether PDF status/AI text gets semantic colors. */
+        private boolean semanticAccents;
+
+        private Spec(final String titleValue,
+                     final String descriptionValue,
+                     final Organization organizationValue,
+                     final String generatedAtValue,
+                     final List<Item> infoValue) {
+            this.title = titleValue;
+            this.description = descriptionValue;
+            this.organization = organizationValue;
+            this.generatedAt = generatedAtValue;
+            this.info = infoValue;
+        }
     }
 
     private static String orEmpty(final String text) {
