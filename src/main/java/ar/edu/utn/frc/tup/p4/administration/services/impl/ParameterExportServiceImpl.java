@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriter;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Builds the parameters files from {@link GlobalParameterService#findAll()},
@@ -37,6 +39,12 @@ public class ParameterExportServiceImpl implements ParameterExportService {
     /** Start of every file name. */
     private static final String FILE_PREFIX = "export_parameters_";
 
+    /** Readable type for synchronous parameter exports. */
+    private static final String EXPORT_TYPE = "PARAMETERS";
+
+    /** Language of the fixed headers and row labels. */
+    private static final String EXPORT_LANGUAGE = "es";
+
     /** Catalog of the caller's organization, or of the platform. */
     private final GlobalParameterService parameterService;
 
@@ -48,6 +56,9 @@ public class ParameterExportServiceImpl implements ParameterExportService {
 
     /** Clock of the generation timestamp in the file name. */
     private final Clock clock;
+
+    /** Commits audit metadata before returning the generated file. */
+    private final ExportAuditor exportAuditor;
 
     /**
      * {@inheritDoc}
@@ -65,6 +76,7 @@ public class ParameterExportServiceImpl implements ParameterExportService {
         final byte[] content = writer.write(
                 new ExportTable(ParameterExportRows.HEADERS, rows, ParameterExportRows.NUMERIC_COLUMNS));
         final String timestamp = OffsetDateTime.now(clock).format(FILE_TS_FORMATTER);
+        exportAuditor.recordSync(EXPORT_TYPE, writer.format(), EXPORT_LANGUAGE, null, Map.of("type", type.name()));
         log.info("parameter_export actor={} type={} format={} rows={} outcome=ok",
                 actor(), type, writer.format(), rows.size());
         return ExportDownloadDto.builder()
