@@ -519,8 +519,9 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
+        job.setFilters(Map.of("sort", "entity_name,asc", "resource", "PAR-12"));
         when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
-                eq(AuditHistoryFilter.NONE), any()))
+                eq(AuditHistoryFilter.of("PAR-12", null, null, null, null)), eq("entity_name,asc"), any()))
                 .thenReturn(List.of(List.of("Val1")));
         when(pdfStreamGenerator.generatePdfBytes(isNull(), anyList(), anyList())).thenReturn(fakePdf);
 
@@ -557,7 +558,7 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
         when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
-                eq(AuditHistoryFilter.NONE), any())).thenReturn(List.of(List.of("Val1")));
+                eq(AuditHistoryFilter.NONE), isNull(), any())).thenReturn(List.of(List.of("Val1")));
         when(reportMetaFactory.findOrganization(job)).thenReturn(organization);
         when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), eq(1), eq(organization)))
                 .thenReturn(meta);

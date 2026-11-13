@@ -30,10 +30,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import java.nio.charset.StandardCharsets;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -63,7 +61,7 @@ class ReportExportAuditFiltersIntegrationTest {
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
     private static final String ADMIN = "e5daed7a-1154-54e0-a26e-43b5a5bd94c6";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
-    private static final String AUDIT_HEADER = "Clave,Versión,Valor,Motivo,Modificado por,Fecha";
+    private static final String AUDIT_HEADER = "Evento,Entidad,Clave,Nombre,Antes,Despues,Motivo,Modificado por,Fecha";
 
     /** Marker of the history rows this class creates, so each test removes only its own. */
     private static final String HISTORY_MARKER = "it-11866";
@@ -102,9 +100,9 @@ class ReportExportAuditFiltersIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         clean();
         Instant now = Instant.now();
-        insertHistory("PAR-13", 911, HISTORY_MARKER + " recent of the author", author, now.minus(2, ChronoUnit.DAYS));
-        insertHistory("PAR-13", 912, HISTORY_MARKER + " old of the author", author, now.minus(20, ChronoUnit.DAYS));
-        insertHistory("PAR-01", 913, HISTORY_MARKER + " recent of another", otherAuthor,
+        insertAudit("PAR-13", HISTORY_MARKER + " recent of the author", author, now.minus(2, ChronoUnit.DAYS));
+        insertAudit("PAR-13", HISTORY_MARKER + " old of the author", author, now.minus(20, ChronoUnit.DAYS));
+        insertAudit("PAR-01", HISTORY_MARKER + " recent of another", otherAuthor,
                 now.minus(2, ChronoUnit.DAYS));
     }
 
@@ -115,8 +113,7 @@ class ReportExportAuditFiltersIntegrationTest {
 
     private void clean() {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
-        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
-                HISTORY_MARKER + "%");
+        jdbcTemplate.execute("TRUNCATE TABLE administration.audit_entry");
     }
 
     @Test
@@ -132,7 +129,7 @@ class ReportExportAuditFiltersIntegrationTest {
         // THEN only the recent row of the author is in the file, under the usual headers
         assertThat(lines.get(0)).isEqualTo(AUDIT_HEADER);
         assertThat(lines.subList(1, lines.size())).singleElement().asString()
-                .startsWith("PAR-13,911,").contains("recent of the author");
+                .startsWith("PARAMETER_CHANGED,GLOBAL_PARAMETER,PAR-13,").contains("recent of the author");
     }
 
     @Test
@@ -145,7 +142,7 @@ class ReportExportAuditFiltersIntegrationTest {
         List<String> lines = linesOf(exportAndDownload(filters, "CSV"));
 
         // THEN only its row is there
-        assertThat(lines.subList(1, lines.size())).singleElement().asString().startsWith("PAR-01,913,");
+        assertThat(lines.subList(1, lines.size())).singleElement().asString().startsWith("PARAMETER_CHANGED,GLOBAL_PARAMETER,PAR-01,");
     }
 
     @Test
@@ -284,14 +281,15 @@ class ReportExportAuditFiltersIntegrationTest {
                 String.class, jobId);
     }
 
-    private void insertHistory(String key, int version, String reason, String updatedBy, Instant updatedAt) {
-        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
-                        + "(organization_id, param_key, value, version, reason, updated_by, updated_at) "
-                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, CAST(? AS jsonb), ?, ?, ?, ?)",
-                key, "7", version, reason, updatedBy,
-                Timestamp.valueOf(LocalDateTime.ofInstant(updatedAt, ZoneOffset.UTC)));
+    /** Writes an audit entry directly, independent of history backfills. */
+    private void insertAudit(String key, String reason, String actorId, Instant occurredAt) {
+        jdbcTemplate.update("INSERT INTO administration.audit_entry "
+                        + "(organization_id,occurred_at,event_type,entity_type,entity_key,entity_label,"
+                        + "actor_id,actor_kind,new_value,reason,source) "
+                        + "VALUES (?,?,'PARAMETER_CHANGED','GLOBAL_PARAMETER',?,?,?,'PERSON','7'::jsonb,?,?)",
+                TestOrganizations.ORGANIZATION_ID, occurredAt.atOffset(ZoneOffset.UTC), key, key,
+                actorId, reason, "export-filter-test");
     }
-
     /** An instant some days ago, at whole seconds, as ISO-8601 in UTC. */
     private static String daysAgo(int days) {
         return Instant.now().truncatedTo(ChronoUnit.HOURS).minus(days, ChronoUnit.DAYS).toString();

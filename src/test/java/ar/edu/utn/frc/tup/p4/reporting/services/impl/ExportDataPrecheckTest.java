@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
@@ -260,4 +262,18 @@ class ExportDataPrecheckTest {
         assertThrows(UnsupportedOperationException.class, () -> precheck.requireData(
                 ExportType.AI_CONSUMPTION_METRICS, null, ORGANIZATION_ID, null, null));
     }
-}
+    /** New predicates must reach the same existence query used by export rows. */
+    @Test
+    @DisplayName("Audit precheck forwards entity, course and text filters without loading rows")
+    void requireData_auditWithNewFilters_delegatesExistence() {
+        // GIVEN
+        AuditHistoryFilter filter = AuditHistoryFilter.of(AuditQueryDto.builder()
+                .entityType(List.of("GLOBAL_PARAMETER")).eventType(List.of("PARAMETER_DELETED"))
+                .courseId(ORGANIZATION_ID).q("PAR-12").build());
+        when(parameterAuditRows.hasRows(filter, ORGANIZATION_ID)).thenReturn(true);
+        // WHEN
+        precheck.requireData(ExportType.PARAMETERS_AUDIT, null, ORGANIZATION_ID, filter, null);
+        // THEN
+        verify(parameterAuditRows).hasRows(filter, ORGANIZATION_ID);
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
+    }}

@@ -129,13 +129,19 @@ public class ReportDatasetFormatter {
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
                                       final AuditHistoryFilter auditFilter, final UUID organizationId) {
+        return getRows(type, courseId, generatedAt, auditFilter, null, organizationId);
+    }
+
+    // Builds rows with the persisted audit ordering (same package only).
+    final List<List<String>> getRows(final ExportType type, final String courseId,
+            final OffsetDateTime generatedAt, final AuditHistoryFilter auditFilter, final String auditSort, final UUID organizationId) {
         if (type == null) {
             return List.of();
         }
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false, organizationId);
             case STUDENTS_AT_RISK -> buildCohortRows(courseId, true, organizationId);
-            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, organizationId);
+            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, auditSort, organizationId);
             case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
             case DYNAMIC_METRICS -> throw new UnsupportedOperationException(DYNAMIC_NEEDS_DEFINITION);
             case ORGANIZATION_SUMMARY -> throw new UnsupportedOperationException(

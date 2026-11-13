@@ -59,9 +59,10 @@ public class ReportExportController {
             summary = "Request report export",
             description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY. "
                     + "`AI_CONSUMPTION_METRICS` is rejected with 501 until T07 consumption data is integrated. "
-                    + "`PARAMETERS_AUDIT` ignores course_id (platform-wide); its author column shows a neutral "
-                    + "label until a user-name adapter is available. It takes the optional `filters` of GET /audit "
-                    + "(resource, actor_id, event_type, from, to) and holds the same rows the audit screen shows; "
+                    + "`PARAMETERS_AUDIT` reads the organization's audit_entry with the same filters and order "
+                    + "as GET /audit. Its author prefers the historical name, then the directory, then a neutral label. "
+                    + "Optional filters: resource, actor_id, event_type, entity_type, course_id, q, sort, from, to; "
+                    + "course_id inside filters narrows the audit; the top-level course_id is ignored. "
                     + "`filters` on any other type is rejected with 400. "
                     + "`DYNAMIC_METRICS` runs a dynamic report (POST /reports/run) and writes all its rows: send "
                     + "exactly one of `config` (the definition) or `template_id` (a template of the caller). The "

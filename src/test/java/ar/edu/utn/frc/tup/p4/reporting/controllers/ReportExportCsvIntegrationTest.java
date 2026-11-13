@@ -100,7 +100,7 @@ class ReportExportCsvIntegrationTest {
     private static final String PERIOD_CELL = "01/10/2026 – 28/10/2026";
     private static final Map<String, String> RISK_LABELS =
             Map.of("RED", "Riesgo alto", "YELLOW", "Riesgo medio", "GREEN", "Riesgo bajo");
-    private static final String AUDIT_HEADER = "Clave,Versión,Valor,Motivo,Modificado por,Fecha";
+    private static final String AUDIT_HEADER = "Evento,Entidad,Clave,Nombre,Antes,Despues,Motivo,Modificado por,Fecha";
 
     /** Real PostgreSQL, same image as the project compose. */
     @Container
@@ -187,8 +187,7 @@ class ReportExportCsvIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.survey_summary");
         jdbcTemplate.update("DELETE FROM administration.organization_parameter "
                 + "WHERE organization_id = ? AND param_key = 'PAR-18'", TestOrganizations.ORGANIZATION_ID);
-        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
-                HISTORY_MARKER + "%");
+        jdbcTemplate.execute("TRUNCATE TABLE administration.audit_entry");
     }
 
     // ------------------------------------------------------------------
@@ -627,9 +626,11 @@ class ReportExportCsvIntegrationTest {
     }
 
     private void insertHistory(String key, int version, String jsonValue, String reason, String updatedBy) {
-        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
-                + "(organization_id, param_key, value, version, reason, updated_by) VALUES ('11111111-1111-4111-8111-111111111111', ?, CAST(? AS jsonb), ?, ?, ?)",
-                key, jsonValue, version, reason, updatedBy);
+        jdbcTemplate.update("INSERT INTO administration.audit_entry (organization_id, occurred_at, event_type, "
+                + "entity_type, entity_key, entity_label, actor_id, actor_kind, new_value, reason, source) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', now(), 'PARAMETER_CHANGED', "
+                + "'GLOBAL_PARAMETER', ?, ?, ?, 'PERSON', CAST(? AS jsonb), ?, 'backoffice-service')",
+                key, key, updatedBy, jsonValue, reason);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {

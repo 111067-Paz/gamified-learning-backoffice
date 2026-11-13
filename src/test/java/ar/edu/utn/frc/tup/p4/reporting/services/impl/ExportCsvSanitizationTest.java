@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -65,7 +64,7 @@ class ExportCsvSanitizationTest {
     private ExportNameResolver nameResolver;
 
     @Mock
-    private ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository organizationHistoryRepository;
+    private ParameterAuditRows parameterAuditRows;
 
     @Mock
     private DynamicReportRows dynamicReportRows;
@@ -78,7 +77,7 @@ class ExportCsvSanitizationTest {
     void setUp() {
         ReportEngineProperties engineProperties = new ReportEngineProperties();
         formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
-                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()),
+                parameterAuditRows,
                 dynamicReportRows);
     }
 

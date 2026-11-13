@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
+import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.AuditExportFiltersDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -47,6 +48,12 @@ public class AuditExportFilterCodec {
         if (filters.getFrom() != null && filters.getTo() != null && filters.getFrom().isAfter(filters.getTo())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "filters.from must not be after filters.to");
         }
+        if (filters.getSort() != null && !filters.getSort().matches(AuditQueryDto.SORT_PATTERN)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "filters.sort is not a supported audit sort");
+        }
+        if (filters.getQ() != null && filters.getQ().length() > AuditQueryDto.MAX_TEXT_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "filters.q must have at most 100 characters");
+        }
     }
 
     /**
@@ -62,6 +69,14 @@ public class AuditExportFilterCodec {
         final Map<String, Object> column = new LinkedHashMap<>();
         putText(column, "resource", filters.getResource());
         putText(column, "actor_id", filters.getActorId());
+        putText(column, "q", filters.getQ());
+        putText(column, "sort", filters.getSort());
+        if (filters.getCourseId() != null) {
+            column.put("course_id", filters.getCourseId().toString());
+        }
+        if (filters.getEntityType() != null && !filters.getEntityType().isEmpty()) {
+            column.put("entity_type", List.copyOf(filters.getEntityType()));
+        }
         if (filters.getEventType() != null && !filters.getEventType().isEmpty()) {
             column.put("event_type", List.copyOf(filters.getEventType()));
         }
@@ -81,16 +96,41 @@ public class AuditExportFilterCodec {
             return AuditHistoryFilter.NONE;
         }
         final AuditExportFiltersDto filters = objectMapper.convertValue(column, AuditExportFiltersDto.class);
-        return AuditHistoryFilter.of(filters.getResource(), filters.getActorId(), filters.getEventType(),
-                filters.getFrom(), filters.getTo());
+        check(ExportType.PARAMETERS_AUDIT, filters);
+        return AuditHistoryFilter.of(AuditQueryDto.builder().resource(filters.getResource())
+                .actorId(filters.getActorId()).eventType(filters.getEventType()).entityType(filters.getEntityType())
+                .courseId(filters.getCourseId()).q(filters.getQ()).from(filters.getFrom()).to(filters.getTo()).build());
     }
 
+    /** Reads the stored sort, preserving the default for older jobs.
+     * @param column stored filter object, or null
+     * @return public sort expression, or null for the default
+     */
+    public String toSort(final Object column) {
+        if (column == null) {
+            return null;
+        }
+        final AuditExportFiltersDto filters = objectMapper.convertValue(column, AuditExportFiltersDto.class);
+        check(ExportType.PARAMETERS_AUDIT, filters);
+        return filters.getSort();
+    }
+
+    /** Stores nonblank text using its public wire name.
+     * @param column persisted filters
+     * @param name wire field name
+     * @param value optional text
+     */
     private static void putText(final Map<String, Object> column, final String name, final String value) {
         if (StringUtils.hasText(value)) {
             column.put(name, value.trim());
         }
     }
 
+    /** Stores an optional instant in the legacy ISO-8601 representation.
+     * @param column persisted filters
+     * @param name wire field name
+     * @param value optional instant
+     */
     private static void putInstant(final Map<String, Object> column, final String name, final Instant value) {
         if (value != null) {
             column.put(name, value.toString());
