@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -449,6 +450,9 @@ class CsatKpiExportServiceImplTest {
         RequestAttributes previous = RequestContextHolder.getRequestAttributes();
         RequestContextHolder.resetRequestAttributes();
         Logger logger = (Logger) LoggerFactory.getLogger(CsatKpiExportServiceImpl.class);
+        // Other tests of the suite may raise this logger's level; pin INFO here.
+        Level previousLevel = logger.getLevel();
+        logger.setLevel(Level.INFO);
         ListAppender<ILoggingEvent> logs = new ListAppender<>();
         logs.start();
         logger.addAppender(logs);
@@ -463,6 +467,7 @@ class CsatKpiExportServiceImplTest {
         } finally {
             logger.detachAppender(logs);
             logs.stop();
+            logger.setLevel(previousLevel);
             RequestContextHolder.setRequestAttributes(previous);
         }
     }

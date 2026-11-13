@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.impl.ExcelFileWriter;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.ExcelStreamGeneratorImpl;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.PdfFileWriter;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.PdfStreamGeneratorImpl;
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -390,6 +391,9 @@ class ParameterExportServiceImplTest {
         RequestAttributes previous = RequestContextHolder.getRequestAttributes();
         RequestContextHolder.resetRequestAttributes();
         Logger logger = (Logger) LoggerFactory.getLogger(ParameterExportServiceImpl.class);
+        // Other tests of the suite may raise this logger's level; pin INFO here.
+        Level previousLevel = logger.getLevel();
+        logger.setLevel(Level.INFO);
         ListAppender<ILoggingEvent> logs = new ListAppender<>();
         logs.start();
         logger.addAppender(logs);
@@ -404,6 +408,7 @@ class ParameterExportServiceImplTest {
         } finally {
             logger.detachAppender(logs);
             logs.stop();
+            logger.setLevel(previousLevel);
             RequestContextHolder.setRequestAttributes(previous);
         }
     }
