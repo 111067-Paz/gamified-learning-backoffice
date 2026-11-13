@@ -13,7 +13,12 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import java.util.List;
 import java.util.Set;
 
-/** Resolves historical actor names before controllers enter transactions. */
+/**
+ * Calls the users directory once per person mutating request under the private
+ * path, including unaudited requests. If reporting.export.names-enabled=false,
+ * no call is made and actor_name stays null. When enabled, the
+ * users.directory.by-ids service scope is required.
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor
