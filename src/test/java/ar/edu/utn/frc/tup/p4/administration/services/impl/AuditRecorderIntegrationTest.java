@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Exercises V177 and the real recorder on an isolated PostgreSQL database. */
+/** Exercises V178 and the real recorder on an isolated PostgreSQL database. */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = AuditRecorderIntegrationTest.AuditConfiguration.class)
@@ -90,7 +90,7 @@ class AuditRecorderIntegrationTest {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    /** Registers focused V177 migration and persistence settings.
+    /** Registers focused V178 migration and persistence settings.
      * @param registry test property registry
      */
     @DynamicPropertySource
@@ -106,8 +106,8 @@ class AuditRecorderIntegrationTest {
         registry.add("spring.flyway.schemas", () -> "administration");
         registry.add("spring.flyway.default-schema", () -> "administration");
         registry.add("spring.flyway.baseline-on-migrate", () -> "true");
-        registry.add("spring.flyway.baseline-version", () -> "176");
-        registry.add("spring.flyway.target", () -> "177");
+        registry.add("spring.flyway.baseline-version", () -> "177");
+        registry.add("spring.flyway.target", () -> "178");
     }
 
     /** Truncates entries without invoking the append-only trigger. */
@@ -262,7 +262,7 @@ class AuditRecorderIntegrationTest {
 
     /** Verifies migration missingRlsRole succeedsWithoutPolicies. */
     @Test
-    @DisplayName("V177 runs without an RLS role and does not enable RLS")
+    @DisplayName("V178 runs without an RLS role and does not enable RLS")
     void migration_missingRlsRole_succeedsWithoutPolicies() {
         // GIVEN / WHEN
         Boolean rls = jdbc.queryForObject(
@@ -271,12 +271,12 @@ class AuditRecorderIntegrationTest {
         assertEquals(Boolean.FALSE, rls);
         assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM pg_roles WHERE rolname = 'backoffice_rls'", Long.class));
         assertEquals(1L, jdbc.queryForObject(
-                "SELECT count(*) FROM administration.flyway_schema_history WHERE version = '177' AND success", Long.class));
+                "SELECT count(*) FROM administration.flyway_schema_history WHERE version = '178' AND success", Long.class));
     }
 
     /** Verifies migration existingRole grantsSelectOnly. */
     @Test
-    @DisplayName("V177 grants read-only access when the RLS role already exists")
+    @DisplayName("V178 grants read-only access when the RLS role already exists")
     void migration_existingRole_grantsSelectOnly() {
         // GIVEN
         jdbc.execute("CREATE ROLE backoffice_rls NOLOGIN");
@@ -311,7 +311,7 @@ class AuditRecorderIntegrationTest {
             // WHEN
             Flyway.configure().dataSource(databaseUrl("audit_extension_test"), "audit_migrator", "audit-test-only")
                     .schemas("administration").defaultSchema("administration").baselineOnMigrate(true)
-                    .baselineVersion("176").target("177").load().migrate();
+                    .baselineVersion("177").target("178").load().migrate();
             // THEN
             assertNotNull(isolated.queryForObject("SELECT to_regclass('administration.audit_entry')::text", String.class));
             assertEquals(0L, isolated.queryForObject(
@@ -341,7 +341,7 @@ class AuditRecorderIntegrationTest {
         return "jdbc:postgresql://" + POSTGRES.getHost() + ":" + POSTGRES.getMappedPort(5432) + "/" + database;
     }
 
-    /** Runs the production V177 resource without unrelated migrations.
+    /** Runs the production V178 resource without unrelated migrations.
      * @param isolated isolated database access
      * @param database database name
      * @param username migration principal
@@ -352,7 +352,7 @@ class AuditRecorderIntegrationTest {
         isolated.execute("CREATE TABLE administration.audit_test_baseline (id INTEGER)");
         Flyway.configure().dataSource(databaseUrl(database), username, password)
                 .schemas("administration").defaultSchema("administration")
-                .baselineOnMigrate(true).baselineVersion("176").target("177").load().migrate();
+                .baselineOnMigrate(true).baselineVersion("177").target("178").load().migrate();
     }
 
     /** Starts only the real audit and persistence components. */

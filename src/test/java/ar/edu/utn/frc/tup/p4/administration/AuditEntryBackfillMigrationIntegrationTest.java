@@ -30,21 +30,21 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Proves the V177 to V178 upgrade using real legacy organization rows. */
+/** Proves the V178 to V179 upgrade using real legacy organization rows. */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("Organization audit history backfill on PostgreSQL")
 class AuditEntryBackfillMigrationIntegrationTest {
 
     /** Schema immediately before the backfill. */
-    private static final String BASE_VERSION = "177";
+    private static final String BASE_VERSION = "178";
 
     /** Only the work unit migration is applied after seeding legacy data. */
-    private static final String BACKFILL_VERSION = "178";
+    private static final String BACKFILL_VERSION = "179";
 
     /** Script executed directly to test actual SQL replay, not Flyway skipping. */
     private static final String BACKFILL_SCRIPT =
-            "db/migration/V178__administration_audit_entry_backfill.sql";
+            "db/migration/V179__administration_audit_entry_backfill.sql";
 
     /** Primary organization of the legacy fixtures. */
     private static final UUID ORGANIZATION = UUID.fromString("11111111-1111-4111-8111-111111111111");
@@ -57,7 +57,7 @@ class AuditEntryBackfillMigrationIntegrationTest {
     private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
-    /** Recreates the actual V177 schema before each independent upgrade. */
+    /** Recreates the actual V178 schema before each independent upgrade. */
     @BeforeEach
     void resetDatabase() {
         jdbc().execute("DROP SCHEMA IF EXISTS administration CASCADE");

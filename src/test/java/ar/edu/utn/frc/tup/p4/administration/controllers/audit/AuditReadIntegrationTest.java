@@ -117,7 +117,7 @@ class AuditReadIntegrationTest {
                 .addPlaceholderValue("app.api.private-path", "/api/backoffice").build();
     }
 
-    /** Registers the focused V177 migration and PostgreSQL persistence.
+    /** Registers the focused V178 migration and PostgreSQL persistence.
      * @param registry dynamic test properties
      */
     @DynamicPropertySource
@@ -134,8 +134,8 @@ class AuditReadIntegrationTest {
         registry.add("spring.flyway.schemas", () -> "administration");
         registry.add("spring.flyway.default-schema", () -> "administration");
         registry.add("spring.flyway.baseline-on-migrate", () -> "true");
-        registry.add("spring.flyway.baseline-version", () -> "176");
-        registry.add("spring.flyway.target", () -> "177");
+        registry.add("spring.flyway.baseline-version", () -> "177");
+        registry.add("spring.flyway.target", () -> "178");
     }
 
     /** Clears append-only entries without violating the mutation trigger. */

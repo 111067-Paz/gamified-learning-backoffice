@@ -60,7 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @RequiredArgsConstructor
 class ExportAuditParityIntegrationTest {
-    /** Real PostgreSQL including the worker role before V177 grants run. */
+    /** Real PostgreSQL including the worker role before V178 grants run. */
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
             .withInitScript("db/audit-export-init.sql");
@@ -218,8 +218,8 @@ class ExportAuditParityIntegrationTest {
         registry.add("spring.flyway.schemas", () -> "administration");
         registry.add("spring.flyway.default-schema", () -> "administration");
         registry.add("spring.flyway.baseline-on-migrate", () -> "true");
-        registry.add("spring.flyway.baseline-version", () -> "176");
-        registry.add("spring.flyway.target", () -> "177");
+        registry.add("spring.flyway.baseline-version", () -> "177");
+        registry.add("spring.flyway.target", () -> "178");
     }
 
     /** Isolates production query and export components from unrelated adapters. */

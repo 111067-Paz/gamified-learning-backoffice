@@ -62,7 +62,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("Audit actor names through MVC and PostgreSQL")
 class AuditActorNameMockMvcIntegrationTest {
 
-    /** Focused V177 database, matching the recorder integration tests. */
+    /** Focused V178 database, matching the recorder integration tests. */
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
             .withInitScript("db/audit-entry-foundation-init.sql");
@@ -118,8 +118,8 @@ class AuditActorNameMockMvcIntegrationTest {
         registry.add("spring.flyway.schemas", () -> "administration");
         registry.add("spring.flyway.default-schema", () -> "administration");
         registry.add("spring.flyway.baseline-on-migrate", () -> "true");
-        registry.add("spring.flyway.baseline-version", () -> "176");
-        registry.add("spring.flyway.target", () -> "177");
+        registry.add("spring.flyway.baseline-version", () -> "177");
+        registry.add("spring.flyway.target", () -> "178");
     }
 
     /** Uses the actual WebMvcConfigurer rather than standalone interceptors. */

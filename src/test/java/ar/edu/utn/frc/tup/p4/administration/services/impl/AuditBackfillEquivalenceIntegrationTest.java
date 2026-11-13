@@ -66,9 +66,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AuditBackfillEquivalenceIntegrationTest {
 
     /** Last schema version before legacy history is copied. */
-    private static final String LEGACY_VERSION = "177";
+    private static final String LEGACY_VERSION = "178";
     /** Backfill under test; later migrations must not affect this replay. */
-    private static final String BACKFILL_VERSION = "178";
+    private static final String BACKFILL_VERSION = "179";
     /** Required committed baseline query count. */
     private static final int GOLDEN_COUNT = 11;
     /** Number of distinct rows recorded across all immutable golden pages. */
@@ -123,7 +123,7 @@ class AuditBackfillEquivalenceIntegrationTest {
      * @throws IOException if a committed golden cannot be read
      */
     @Test
-    @DisplayName("Every golden query matches after V178 except documented deviations")
+    @DisplayName("Every golden query matches after V179 except documented deviations")
     void findAuditEvents_sameLegacyDataset_matchesGoldenPages() throws IOException {
         // GIVEN
         assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo(LEGACY_VERSION);
