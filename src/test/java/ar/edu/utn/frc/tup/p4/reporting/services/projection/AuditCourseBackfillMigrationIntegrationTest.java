@@ -47,7 +47,7 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(classes = CourseAuditProjectorIntegrationTest.ProjectionConfiguration.class)
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @RequiredArgsConstructor
-@DisplayName("Course audit history backfill (V179)")
+@DisplayName("Course audit history backfill (V180)")
 class AuditCourseBackfillMigrationIntegrationTest {
 
     /** Isolated PostgreSQL with the real migration chain. */
@@ -70,7 +70,7 @@ class AuditCourseBackfillMigrationIntegrationTest {
     private static final Instant OCCURRED = Instant.parse("2026-11-12T10:00:00Z");
 
     /** Migration resource also replayed directly. */
-    private static final String SCRIPT = "db/migration/V179__audit_course_events_backfill.sql";
+    private static final String SCRIPT = "db/migration/V180__audit_course_events_backfill.sql";
 
     /** Both accepted payload naming conventions. */
     private static final List<Boolean> NAMING_VARIANTS = List.of(false, true);
@@ -111,7 +111,7 @@ class AuditCourseBackfillMigrationIntegrationTest {
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
         registry.add("spring.jpa.defer-datasource-initialization", () -> "false");
         registry.add("spring.flyway.enabled", () -> "true");
-        registry.add("spring.flyway.target", () -> "177");
+        registry.add("spring.flyway.target", () -> "178");
         registry.add("spring.flyway.schemas", () -> "administration,reporting");
         registry.add("spring.flyway.default-schema", () -> "administration");
         registry.add("audit.course-events.enabled", () -> "true");
@@ -313,7 +313,7 @@ class AuditCourseBackfillMigrationIntegrationTest {
      */
     private Flyway flyway() {
         return Flyway.configure().dataSource(dataSource).schemas("administration", "reporting")
-                .defaultSchema("administration").locations("classpath:db/migration").target("179").load();
+                .defaultSchema("administration").locations("classpath:db/migration").target("180").load();
     }
 
     /** Legacy professor aliases are supported independently of parser parity.

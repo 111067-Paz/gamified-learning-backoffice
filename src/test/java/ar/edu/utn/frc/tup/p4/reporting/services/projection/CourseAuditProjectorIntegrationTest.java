@@ -115,7 +115,7 @@ class CourseAuditProjectorIntegrationTest {
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
         registry.add("spring.jpa.defer-datasource-initialization", () -> "false");
         registry.add("spring.flyway.enabled", () -> "true");
-        registry.add("spring.flyway.target", () -> "177");
+        registry.add("spring.flyway.target", () -> "178");
         registry.add("audit.course-events.enabled", () -> "true");
     }
 

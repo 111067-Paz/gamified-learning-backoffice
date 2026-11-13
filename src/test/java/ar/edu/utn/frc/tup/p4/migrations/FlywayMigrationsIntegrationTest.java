@@ -146,8 +146,13 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
+<<<<<<< HEAD
     @DisplayName("Every migration applies on an empty database up to the latest script")
     void migrate_onEmptyDatabase_appliesEveryMigrationToLatest() {
+=======
+    @DisplayName("Every migration applies on an empty database, up to V180")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV180() {
+>>>>>>> 553131de9b (fix(audit): renumerar el backfill de cursos a V180 tras las migraciones de la fase 1)
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
