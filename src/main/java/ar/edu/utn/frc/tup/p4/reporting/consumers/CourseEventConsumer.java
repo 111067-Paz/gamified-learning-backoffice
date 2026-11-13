@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
+import ar.edu.utn.frc.tup.p4.reporting.configs.CourseAuditProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
@@ -14,15 +15,21 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchived;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchivedParseResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchivedParser;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortOutcomeIngestionService;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditEvent;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditEventParser;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditParseResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySummaryClosed;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySummaryClosedParser;
+import ar.edu.utn.frc.tup.p4.reporting.services.projection.CourseAuditProjectionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.projection.CourseAuditProjector;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -112,6 +119,15 @@ public class CourseEventConsumer {
     /** Properties flags for T02 ingestion (surveys and archived cohorts). */
     private final SurveyIngestionProperties surveyIngestionProperties;
 
+    /** Parses the five course governance actions without persistence. */
+    private final CourseAuditEventParser courseAuditParser;
+
+    /** Projects audit facts within this listener's transaction. */
+    private final CourseAuditProjector courseAuditProjector;
+
+    /** Independent course audit kill switch. */
+    private final CourseAuditProperties courseAuditProperties;
+
     // Same single transaction as ChallengeEventConsumer#onChallengeEvent.
     /**
      * Handles a raw Kafka record from {@code courses.events}.
@@ -124,8 +140,10 @@ public class CourseEventConsumer {
     @Transactional
     public void onCourseEvent(ConsumerRecord<String, String> record) {
         EventEnvelope<JsonNode> envelope;
+        JsonNode rawEnvelope;
         try {
-            envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
+            rawEnvelope = objectMapper.readTree(record.value());
+            envelope = objectMapper.treeToValue(rawEnvelope, objectMapper.constructType(ENVELOPE_TYPE));
         } catch (JsonProcessingException e) {
             String diagnostic = IngestionFailureDiagnostics.describe(e);
             log.error("Malformed envelope on {} partition={} offset={}: {}",
@@ -184,10 +202,13 @@ public class CourseEventConsumer {
             return;
         }
 
+        if (!projectCourseAudit(record, envelope, rawEnvelope)) {
+            return;
+        }
+
         if (isSwitchedOff(eventType)) {
-            // Nothing is stored while the flag is off, so the event is neither
-            // registered nor counted: both stores are unique per event_id and
-            // would reject its replay.
+            // Lifecycle state remains replayable while its flag is off.
+            // The independent audit step may already have stored this event.
             log.debug("{} ignored: its ingestion flag is off", eventType);
             return;
         }
@@ -215,6 +236,60 @@ public class CourseEventConsumer {
         log.info(RECEIVED_LOG,
                 eventType, eventId, envelope.eventVersion());
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+    }
+
+    /** Projects audit facts before lifecycle flags and deduplication.
+     * @param record original Kafka record
+     * @param envelope envelope with its trusted organization
+     * @param rawEnvelope original fields, including optional correlation
+     * @return false only when audit validation dead-lettered the record
+     */
+    private boolean projectCourseAudit(ConsumerRecord<String, String> record,
+                                       EventEnvelope<JsonNode> envelope, JsonNode rawEnvelope) {
+        if (!courseAuditProperties.isEnabled()) {
+            return true;
+        }
+        ObjectNode auditEnvelope = rawEnvelope.deepCopy();
+        auditEnvelope.put("organization_id", envelope.organizationId().toString());
+        CourseAuditParseResult parsed = courseAuditParser.parse(auditEnvelope.toString());
+        if (parsed.getOutcome() == CourseAuditParseResult.Outcome.UNSUPPORTED) {
+            return true;
+        }
+        if (parsed.getOutcome() == CourseAuditParseResult.Outcome.INVALID) {
+            rejectCourseAudit(record, envelope, IngestionFailureReason.INVALID_PAYLOAD,
+                    "malformed course audit payload: " + parsed.getReason());
+            return false;
+        }
+        CourseAuditEvent event = parsed.getEvent();
+        if (!event.getCohortId().toString().equals(record.key())) {
+            rejectCourseAudit(record, envelope, IngestionFailureReason.ORGANIZATION_MISMATCH,
+                    "course audit cohort does not match the record key");
+            return false;
+        }
+        CourseAuditProjectionOutcome outcome = courseAuditProjector.project(
+                event, envelope.eventId().toString(), envelope.organizationId());
+        // Otherwise the existing lifecycle path owns the single counter update.
+        if (isSwitchedOff(envelope.eventType()) && outcome != CourseAuditProjectionOutcome.DISABLED) {
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope,
+                    outcome == CourseAuditProjectionOutcome.DUPLICATE
+                            ? IngestionOutcome.DUPLICATE : IngestionOutcome.PROCESSED);
+        }
+        return true;
+    }
+
+    /** Rejects audit payloads without reserving their event identity.
+     * @param record original Kafka record
+     * @param envelope trusted envelope
+     * @param reason monitor classification
+     * @param detail safe field-level diagnostic
+     */
+    private void rejectCourseAudit(ConsumerRecord<String, String> record, EventEnvelope<JsonNode> envelope,
+                                   IngestionFailureReason reason, String detail) {
+        deadLetterPublisher.publish(record.topic(), record.key(), record.value(), detail);
+        ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                SOURCE_TEAM, CONSUMER_NAME, record, envelope,
+                reason == IngestionFailureReason.ORGANIZATION_MISMATCH ? null : envelope.organizationId(),
+                reason, detail));
     }
 
     // Dead-lettering: if parsing or course matching fails, the event goes to

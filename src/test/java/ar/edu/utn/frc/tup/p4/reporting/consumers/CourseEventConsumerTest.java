@@ -1,10 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.reporting.configs.CourseAuditProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
@@ -12,6 +13,9 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchived;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchivedParseResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchivedParser;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortOutcomeIngestionService;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditEvent;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditEventParser;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditParseResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
@@ -19,6 +23,12 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySummaryClosed;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySummaryClosedParser;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.NpsCounts;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCsatCounts;
+import ar.edu.utn.frc.tup.p4.reporting.services.projection.CourseAuditProjectionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.projection.CourseAuditProjector;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -27,29 +37,38 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Map;
-import java.util.UUID;
 import java.util.Optional;
+import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
 class CourseEventConsumerTest {
+
+    /** Source team recorded by this consumer. */
+    private static final String SOURCE_TEAM = "T02";
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
     private static final String TOPIC = "courses.events";
@@ -111,24 +130,47 @@ class CourseEventConsumerTest {
     @Mock
     private CohortOutcomeIngestionService cohortOutcomeIngestion;
 
-
     @Mock
     private SurveyIngestionService surveyIngestion;
 
     @Mock
     private SurveyIngestionProperties surveyIngestionProperties;
 
+    /** Parser isolated from consumer orchestration. */
+    @Mock
+    private CourseAuditEventParser courseAuditParser;
+
+    /** Transactional audit projection boundary. */
+    @Mock
+    private CourseAuditProjector courseAuditProjector;
+
+    /** Independent audit switch, disabled for legacy consumer tests. */
+    @Mock
+    private CourseAuditProperties courseAuditProperties;
+
+    /** Codec dependency with deterministic JSON fixture stubs. */
+    @Mock
+    private ObjectMapper objectMapper;
+
+    /** Listener with every collaborator injected as a Mockito mock. */
+    @InjectMocks
     private CourseEventConsumer courseEventConsumer;
 
+    /** Configures trusted organization and deterministic codec responses.
+     * @throws JsonProcessingException if codec stubbing fails
+     */
     @BeforeEach
-    void setUp() {
+    void setUp() throws JsonProcessingException {
+        lenient().when(objectMapper.readTree(anyString()))
+                .thenAnswer(invocation -> OBJECT_MAPPER.readTree(invocation.getArgument(0, String.class)));
+        lenient().when(objectMapper.constructType(any(TypeReference.class)))
+                .thenAnswer(invocation -> OBJECT_MAPPER.constructType(invocation.getArgument(0, TypeReference.class)));
+        lenient().when(objectMapper.treeToValue(any(JsonNode.class), any(JavaType.class)))
+                .thenAnswer(invocation -> OBJECT_MAPPER.treeToValue(invocation.getArgument(0, JsonNode.class),
+                        invocation.getArgument(1, JavaType.class)));
         lenient().when(organizationResolver.resolve(any(), any()))
                 .thenReturn(TestOrganizations.ORGANIZATION_ID);
         lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(true);
-        courseEventConsumer = new CourseEventConsumer(
-                OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
-                deadLetterPublisher, ingestionRecorder, surveyParser, surveySummaryClosedParser, surveyIngestion,
-                cohortArchivedParser, cohortOutcomeIngestion, surveyIngestionProperties);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -750,5 +792,187 @@ class CourseEventConsumerTest {
         verifyNoInteractions(cohortOutcomeIngestion);
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
         verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    /** Every supported action is projected before lifecycle handling. */
+    @ParameterizedTest
+    @ValueSource(strings = {"COURSE_COHORT_ACTIVATED", "COURSE_COHORT_ARCHIVED",
+            "PROFESSOR_ASSIGNED", "PROFESSOR_UNASSIGNED", "COURSE_COHORT_AI_TOGGLED"})
+    @DisplayName("Each supported course action reaches audit projection")
+    void onCourseEvent_supportedAction_projectsAudit(String eventType) {
+        // GIVEN
+        CourseAuditEvent event = enableAudit(eventType, CourseAuditProjectionOutcome.RECORDED);
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord(eventType));
+        // THEN
+        verify(courseAuditProjector).project(eq(event), anyString(), eq(TestOrganizations.ORGANIZATION_ID));
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    /** Unsupported parsing leaves the existing lifecycle path untouched. */
+    @Test
+    @DisplayName("Unsupported audit types keep their existing lifecycle handling")
+    void onCourseEvent_unsupportedAudit_skipsProjection() {
+        // GIVEN
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.unsupported());
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+        // THEN
+        verifyNoInteractions(courseAuditProjector);
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    /** Malformed payloads never reserve either consumer identity. */
+    @Test
+    @DisplayName("Malformed audit payloads are dead-lettered before deduplication")
+    void onCourseEvent_invalidAudit_deadLettersWithoutReservation() {
+        // GIVEN
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.invalid("actor_id must be a UUID"));
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ACTIVATED"));
+        // THEN
+        verifyNoInteractions(courseAuditProjector, processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), anyString(), anyString(), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    /** The key is the ownership-checked identity, not an arbitrary payload. */
+    @Test
+    @DisplayName("A payload cohort different from the key never reaches projection")
+    void onCourseEvent_auditKeyMismatch_deadLetters() {
+        // GIVEN
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.parsed(
+                CourseAuditEvent.builder().cohortId(UUID.randomUUID()).build()));
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ACTIVATED"));
+        // THEN
+        verifyNoInteractions(courseAuditProjector, processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), anyString(), anyString(), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason()
+                == IngestionFailureReason.ORGANIZATION_MISMATCH));
+    }
+
+    /** The counts kill switch cannot suppress audit ingestion or its counter. */
+    @ParameterizedTest
+    @ValueSource(strings = {"RECORDED", "DUPLICATE"})
+    @DisplayName("Archived counts disabled still records exactly one audit outcome")
+    void onCourseEvent_countsDisabled_countsAuditOnce(String outcomeName) {
+        // GIVEN
+        CourseAuditProjectionOutcome outcome = CourseAuditProjectionOutcome.valueOf(outcomeName);
+        enableAudit("COURSE_COHORT_ARCHIVED", outcome);
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED"));
+        // THEN
+        verifyNoInteractions(processedEventRegistry, cohortArchivedParser, cohortOutcomeIngestion);
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(
+                outcome == CourseAuditProjectionOutcome.DUPLICATE ? IngestionOutcome.DUPLICATE : IngestionOutcome.PROCESSED));
+    }
+
+    /** The main path owns the duplicate counter when counts are enabled. */
+    @Test
+    @DisplayName("Audit and lifecycle duplicates increment the monitor only once")
+    void onCourseEvent_bothConsumersDuplicate_countsOnce() {
+        // GIVEN
+        enableAudit("COURSE_COHORT_ARCHIVED", CourseAuditProjectionOutcome.DUPLICATE);
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        when(cohortArchivedParser.parse(any())).thenReturn(CohortArchivedParseResult.withoutCounts());
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED"));
+        // THEN
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    /** Projection errors escape so Kafka retries the listener transaction. */
+    @Test
+    @DisplayName("Projection failures propagate without local dead-lettering")
+    void onCourseEvent_projectionFails_propagates() {
+        // GIVEN
+        CourseAuditEvent event = CourseAuditEvent.builder()
+                .cohortId(TestOrganizations.ORGANIZATION_ID).build();
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.parsed(event));
+        doThrow(new IllegalStateException("Projection unavailable")).when(courseAuditProjector)
+                .project(eq(event), anyString(), any());
+        // WHEN
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED")));
+        // THEN
+        assertThat(failure).hasMessage("Projection unavailable");
+        verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
+    }
+
+    /** Disabling audit avoids parsing and projection but preserves ingestion. */
+    @Test
+    @DisplayName("The audit kill switch leaves the lifecycle consumer active")
+    void onCourseEvent_auditDisabled_keepsLifecycle() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ACTIVATED"));
+        // THEN
+        verifyNoInteractions(courseAuditParser, courseAuditProjector);
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    /** A concurrent switch change must not invent a monitor outcome. */
+    @Test
+    @DisplayName("A disabled projector does not count an audit-only delivery")
+    void onCourseEvent_projectorDisabled_doesNotCount() {
+        // GIVEN
+        enableAudit("COURSE_COHORT_ARCHIVED", CourseAuditProjectionOutcome.DISABLED);
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED"));
+        // THEN
+        verifyNoInteractions(ingestionRecorder, processedEventRegistry, cohortOutcomeIngestion);
+    }
+
+    /** Resolved organization is normalized without dropping extra metadata. */
+    @Test
+    @DisplayName("Audit parsing receives trusted organization and correlation")
+    void onCourseEvent_headerOrganization_preservesCorrelation() {
+        // GIVEN
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.unsupported());
+        String value = ROSTER_UPDATED_ENVELOPE.replaceFirst("\\{", "{\"correlation_id\":\"request-1\",");
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", value));
+        // THEN
+        verify(courseAuditParser).parse(argThat(json -> json.contains("\"organization_id\":\""
+                + TestOrganizations.ORGANIZATION_ID + "\"") && json.contains("\"correlation_id\":\"request-1\"")));
+        verifyNoInteractions(courseAuditProjector);
+    }
+
+    /** Stubs a supported event matching the test key.
+     * @param eventType action under test
+     * @param outcome projection outcome
+     * @return parsed facts passed to the projector
+     */
+    private CourseAuditEvent enableAudit(String eventType, CourseAuditProjectionOutcome outcome) {
+        CourseAuditEvent event = CourseAuditEvent.builder().eventType(eventType)
+                .cohortId(TestOrganizations.ORGANIZATION_ID).build();
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(anyString())).thenReturn(CourseAuditParseResult.parsed(event));
+        when(courseAuditProjector.project(eq(event), anyString(), any())).thenReturn(outcome);
+        if (!"COURSE_COHORT_ARCHIVED".equals(eventType)) {
+            when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                    .thenReturn(true);
+        }
+        return event;
+    }
+
+    /** Supplies an envelope while the parser remains mocked.
+     * @param eventType action under test
+     * @return ownership-compatible test record
+     */
+    private ConsumerRecord<String, String> auditRecord(String eventType) {
+        return record(TestOrganizations.ORGANIZATION_ID.toString(),
+                ROSTER_UPDATED_ENVELOPE.replace("ROSTER_UPDATED", eventType));
     }
 }
