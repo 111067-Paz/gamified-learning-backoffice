@@ -151,7 +151,7 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /system-settings as ADMIN returns 200 with all eight settings in order")
+    @DisplayName("GET /system-settings as ADMIN returns 200 with all nine settings in order")
     void findAll_asAdmin_returns200WithAllEightSettingsInOrder() throws Exception {
         // GIVEN default seeded settings
         // WHEN
@@ -160,7 +160,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(8))
+                .andExpect(jsonPath("$.length()").value(9))
                 .andExpect(jsonPath("$[0].key").value("SYS-01"))
                 .andExpect(jsonPath("$[0].value").value("es"))
                 .andExpect(jsonPath("$[1].key").value("SYS-02"))
@@ -181,7 +181,9 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[6].key").value("SYS-07"))
                 .andExpect(jsonPath("$[6].value").value(nullValue()))
                 .andExpect(jsonPath("$[7].key").value("SYS-08"))
-                .andExpect(jsonPath("$[7].value").value(nullValue()));
+                .andExpect(jsonPath("$[7].value").value(nullValue()))
+                .andExpect(jsonPath("$[8].key").value("SYS-09"))
+                .andExpect(jsonPath("$[8].value").value("donut"));
     }
 
     @ParameterizedTest(name = "GET as {0} returns 200")
@@ -195,7 +197,7 @@ class SystemSettingEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(8));
+                .andExpect(jsonPath("$.length()").value(9));
     }
 
     @Test
@@ -208,7 +210,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(8));
+                .andExpect(jsonPath("$.length()").value(9));
     }
 
     @Test
@@ -414,6 +416,54 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.value").value(nullValue()))
                 .andExpect(jsonPath("$.version").value(initialVersion + 2));
         assertEquals("null", systemSettingRepository.findById("SYS-08").orElseThrow().getValue());
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-09 as ADMIN updates default chart type and writes outbox event")
+    void update_validChartTypeSys09_asAdmin_updatesDatabaseAndWritesOutbox() throws Exception {
+        // GIVEN SYS-09 initial version
+        int initialVersion = systemSettingRepository.findById("SYS-09").orElseThrow().getVersion();
+        String body = "{\"value\": \"bar\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(
+                asUser(put(BASE_URL + "/SYS-09"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-09"))
+                .andExpect(jsonPath("$.value").value("bar"))
+                .andExpect(jsonPath("$.version").value(initialVersion + 1));
+
+        OrganizationSystemSetting stored = organizationSystemSettingRepository
+                .findByOrganizationIdAndSettingKey(TEST_ORGANIZATION_ID, "SYS-09").orElseThrow();
+        assertEquals("bar", stored.getValue());
+        assertEquals(initialVersion + 1, stored.getVersion());
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-09".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        assertThat(outboxList).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-09 with invalid chart type returns 400 and leaves DB untouched")
+    void update_invalidChartTypeSys09_returns400() throws Exception {
+        // GIVEN invalid chart type
+        String body = "{\"value\": \"pie\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(
+                asUser(put(BASE_URL + "/SYS-09"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(
+                        "Value for SYS-09 must be donut, bar, bar-horizontal or table"));
+
+        SystemSetting stored = systemSettingRepository.findById("SYS-09").orElseThrow();
+        assertEquals("donut", stored.getValue());
     }
 
     @Test
@@ -773,7 +823,8 @@ class SystemSettingEndpointsIntegrationTest {
                 setting("SYS-05", "Límites de rango de reportes", DEFAULT_LIMITS_JSON, SystemSetting.TYPE_JSON),
                 setting("SYS-06", "Dominio institucional", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON),
                 setting("SYS-07", "Logotipo de la organizacion", "null", SystemSetting.TYPE_JSON),
-                setting("SYS-08", "Favicon de la organizacion", "null", SystemSetting.TYPE_JSON)
+                setting("SYS-08", "Favicon de la organizacion", "null", SystemSetting.TYPE_JSON),
+                setting("SYS-09", "Tipo de gráfico predeterminado", "donut", SystemSetting.TYPE_TEXT)
         ));
     }
 

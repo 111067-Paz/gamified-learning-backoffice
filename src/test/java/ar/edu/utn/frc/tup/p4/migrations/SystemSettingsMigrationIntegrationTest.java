@@ -50,7 +50,7 @@ class SystemSettingsMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V36, V41, V44 and V53 seed SYS-01..08 in version 1 with their default values")
+    @DisplayName("V36, V41, V44, V53 and V177 seed SYS-01..09 in version 1 with their default values")
     void migrate_v36V41V44AndV53_seedsTheEightSystemSettings() throws SQLException {
         // GIVEN
         String sql = "SELECT setting_key, value, value_type, version, updated_by "
@@ -70,7 +70,8 @@ class SystemSettingsMigrationIntegrationTest {
             assertRow(resultSet, "SYS-06", "[\"institucion.edu\"]", "JSON");
             assertRow(resultSet, "SYS-07", "null", "JSON");
             assertRow(resultSet, "SYS-08", "null", "JSON");
-            assertFalse(resultSet.next(), "V36, V41, V42, V44 and V53 configure exactly eight settings");
+            assertRow(resultSet, "SYS-09", "donut", "TEXT");
+            assertFalse(resultSet.next(), "V36, V41, V42, V44, V53 and V177 configure exactly nine settings");
         }
     }
 
@@ -126,7 +127,8 @@ class SystemSettingsMigrationIntegrationTest {
         "('SYS-01', 'n', 'v', 'TEXT', 1)",
         "('SYS-06', 'n', 'v', 'TEXT', 1)",
         "('SYS-07', 'n', 'v', 'TEXT', 1)",
-        "('SYS-08', 'n', 'v', 'TEXT', 1)"
+        "('SYS-08', 'n', 'v', 'TEXT', 1)",
+        "('SYS-09', 'n', 'v', 'TEXT', 1)"
     })
     @DisplayName("The table rejects a bad key, value type, blank value, version below 1 or a repeated key")
     void insert_rowBreakingAConstraint_isRejected(String row) throws SQLException {

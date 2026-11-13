@@ -33,7 +33,7 @@ class SystemSettingRulesTest {
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
 
     @Test
-    @DisplayName("SYS-01..08 are known and any other key is not")
+    @DisplayName("SYS-01..09 are known and any other key is not")
     void isKnown_systemAndOtherKeys_onlyAcceptsSys01To08() {
         // WHEN / THEN
         assertTrue(SystemSettingRules.isKnown("SYS-01"));
@@ -41,12 +41,13 @@ class SystemSettingRulesTest {
         assertTrue(SystemSettingRules.isKnown("SYS-06"));
         assertTrue(SystemSettingRules.isKnown("SYS-07"));
         assertTrue(SystemSettingRules.isKnown("SYS-08"));
-        assertFalse(SystemSettingRules.isKnown("SYS-09"));
+        assertTrue(SystemSettingRules.isKnown("SYS-09"));
+        assertFalse(SystemSettingRules.isKnown("SYS-10"));
         assertFalse(SystemSettingRules.isKnown("PAR-01"));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04", "SYS-05", "SYS-06"})
+    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04", "SYS-05", "SYS-06", "SYS-09"})
     @DisplayName("a null value is mandatory for every key but SYS-07 and SYS-08")
     void toStoredValue_nullForNonNullableKey_throwsValueIsMandatory(String key) {
         // WHEN
@@ -241,7 +242,11 @@ class SystemSettingRulesTest {
                 Arguments.of("SYS-03", "yyyy-MM-dd"),
                 Arguments.of("SYS-03", "d.M.yy h:mm a"),
                 Arguments.of("SYS-04", "es-AR"),
-                Arguments.of("SYS-04", "en-US"));
+                Arguments.of("SYS-04", "en-US"),
+                Arguments.of("SYS-09", "donut"),
+                Arguments.of("SYS-09", "bar"),
+                Arguments.of("SYS-09", "bar-horizontal"),
+                Arguments.of("SYS-09", "table"));
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -267,7 +272,10 @@ class SystemSettingRulesTest {
                 Arguments.of("SYS-03", "dd/MM/yyyy HH:mm:ss - dd/MM/yyyy HH:mm:ss"),
                 Arguments.of("SYS-04", "es"),
                 Arguments.of("SYS-04", "es_AR"),
-                Arguments.of("SYS-04", "xx-XX"));
+                Arguments.of("SYS-04", "xx-XX"),
+                Arguments.of("SYS-09", "line"),
+                Arguments.of("SYS-09", "pie"),
+                Arguments.of("SYS-09", "DONUT"));
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -278,8 +286,19 @@ class SystemSettingRulesTest {
         assertThrows(InvalidParameterValueException.class, () -> SystemSettingRules.toStoredValue(key, value));
     }
 
+    @Test
+    @DisplayName("an invalid default chart type for SYS-09 is rejected with the allowed options")
+    void toStoredValue_invalidDefaultChartType_throwsWithMessage() {
+        // WHEN
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> SystemSettingRules.toStoredValue("SYS-09", "pie"));
+
+        // THEN
+        assertEquals("Value for SYS-09 must be donut, bar, bar-horizontal or table", exception.getMessage());
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04"})
+    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04", "SYS-09"})
     @DisplayName("a blank or non-text value is rejected for the text settings")
     void toStoredValue_blankOrNonText_throws(String key) {
         // WHEN / THEN
