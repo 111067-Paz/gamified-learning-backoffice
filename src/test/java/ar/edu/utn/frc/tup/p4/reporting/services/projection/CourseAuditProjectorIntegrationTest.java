@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
@@ -258,7 +259,8 @@ class CourseAuditProjectorIntegrationTest {
     @EntityScan(basePackageClasses = {AuditEntry.class, ProcessedEvent.class})
     @EnableJpaRepositories(basePackageClasses = {AuditEntryRepository.class, ProcessedEventRepository.class})
     @Import({CourseAuditProjector.class, CourseAuditProperties.class, JpaProcessedEventRegistry.class,
-            AuditRecorderImpl.class, AuditSnapshotSanitizer.class, AuditCorrelationResolver.class})
+            AuditRecorderImpl.class, AuditSnapshotSanitizer.class, AuditCorrelationResolver.class,
+            AuditActorContext.class})
     static class ProjectionConfiguration {
     }
 }
