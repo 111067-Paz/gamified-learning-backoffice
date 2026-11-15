@@ -7,13 +7,16 @@ import java.util.Map;
 /** Rule of the PAR-12 lives capacity (Skill Hub). */
 final class LivesRules {
 
+    /** Maximum allowed lives for PAR-12. */
+    static final int MAX_ALLOWED_LIVES = 10;
+
     /** Constants and static rules only: it must not be instantiated. */
     private LivesRules() {
     }
 
     /**
      * Requires integer {@code initial_lives} and {@code max_lives} satisfying
-     * {@code 0 <= initial_lives <= max_lives}, both fitting a Java int.
+     * {@code 0 <= initial_lives <= max_lives <= 10}.
      *
      * @param key parameter key
      * @param value new value
@@ -24,10 +27,11 @@ final class LivesRules {
         double initial = ValueRulesSupport.requireField(key, fields, "initial_lives");
         double max = ValueRulesSupport.requireField(key, fields, "max_lives");
         if (initial < 0 || max < 0 || initial > max
-                || initial > Integer.MAX_VALUE || max > Integer.MAX_VALUE
+                || initial > MAX_ALLOWED_LIVES || max > MAX_ALLOWED_LIVES
                 || initial != Math.floor(initial) || max != Math.floor(max)) {
             throw new InvalidParameterValueException(
-                    ValueRulesSupport.VALUE_FOR + key + " must satisfy 0 <= initial_lives <= max_lives (integers)");
+                    ValueRulesSupport.VALUE_FOR + key + " must satisfy 0 <= initial_lives <= max_lives <= "
+                            + MAX_ALLOWED_LIVES + " (integers)");
         }
     }
 }

@@ -32,13 +32,22 @@ class StructureRelationRulesTest {
         assertEquals(1, errors.size());
         assertEquals("lives", errors.get(0).getField());
         assertEquals(ValidationErrorCode.INVALID_STRUCTURE, errors.get(0).getCode());
+        assertEquals("Value for PAR-X must satisfy 0 <= initial_lives <= max_lives <= 10", errors.get(0).getMessage());
+
+        List<ValidationError> maxAbove10 = run(Map.of("initial_lives", 3, "max_lives", 11), Map.of());
+        assertEquals(1, maxAbove10.size());
+        assertEquals("lives", maxAbove10.get(0).getField());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, maxAbove10.get(0).getCode());
+        assertEquals("Value for PAR-X must satisfy 0 <= initial_lives <= max_lives <= 10", maxAbove10.get(0).getMessage());
     }
 
     @Test
-    @DisplayName("equal initial and max lives are valid, negatives are not")
+    @DisplayName("equal initial and max lives up to 10 are valid, negatives and above 10 are not")
     void livesBoundaries() {
         assertTrue(run(Map.of("initial_lives", 5, "max_lives", 5), Map.of()).isEmpty());
+        assertTrue(run(Map.of("initial_lives", 10, "max_lives", 10), Map.of()).isEmpty());
         assertEquals(1, run(Map.of("initial_lives", -1, "max_lives", 5), Map.of()).size());
+        assertEquals(1, run(Map.of("initial_lives", 0, "max_lives", 11), Map.of()).size());
     }
 
     @Test

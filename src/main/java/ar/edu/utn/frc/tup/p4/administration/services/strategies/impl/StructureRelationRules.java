@@ -29,6 +29,11 @@ final class StructureRelationRules {
     private static final double MAX_TOLERANCE_PERCENTAGE = 100.0;
 
     /**
+     * Maximum allowed lives for PAR-12.
+     */
+    private static final double MAX_ALLOWED_LIVES = 10.0;
+
+    /**
      * Static rules only: it must not be instantiated.
      */
     private StructureRelationRules() {
@@ -87,12 +92,12 @@ final class StructureRelationRules {
         double initial = initialNum.doubleValue();
         double max = maxNum.doubleValue();
 
-        if (initial < 0 || max < 0 || initial > max) {
+        if (initial < 0 || max < 0 || initial > max || max > MAX_ALLOWED_LIVES) {
             errors.add(new ValidationError(
                     LIVES,
                     ValidationErrorCode.INVALID_STRUCTURE,
                     StrategyValidationHelper.VALUE_FOR + paramKey
-                            + " must satisfy 0 <= initial_lives <= max_lives"));
+                            + " must satisfy 0 <= initial_lives <= max_lives <= " + (int) MAX_ALLOWED_LIVES));
         }
     }
 
