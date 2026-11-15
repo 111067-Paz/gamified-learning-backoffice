@@ -1,16 +1,20 @@
 package ar.edu.utn.frc.tup.p4.migrations;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -132,15 +136,32 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V177")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV177() {
-        // GIVEN: the empty database was migrated in @BeforeAll
+    @DisplayName("Every migration applies on an empty database up to the latest script")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToLatest() throws IOException {
+        // GIVEN: the empty database was migrated in @BeforeAll and migration scripts live on classpath
+        final Resource[] scripts = new PathMatchingResourcePatternResolver()
+                .getResources("classpath*:db/migration/V*__*.sql");
+        MigrationVersion latest = MigrationVersion.EMPTY;
+        for (final Resource script : scripts) {
+            final String filename = script.getFilename();
+            if (filename != null && filename.startsWith("V")) {
+                final int separator = filename.indexOf("__");
+                if (separator > 1) {
+                    final MigrationVersion parsed = MigrationVersion.fromVersion(
+                            filename.substring(1, separator).replace('_', '.'));
+                    if (parsed.compareTo(latest) > 0) {
+                        latest = parsed;
+                    }
+                }
+            }
+        }
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("177", migrateResult.targetSchemaVersion);
+        assertTrue(scripts.length > 0);
+        assertEquals(latest.getVersion(), migrateResult.targetSchemaVersion);
     }
 
     @Test
