@@ -37,10 +37,10 @@ public class AuditPageDto {
     @JsonAlias("nextOffset")
     private Integer nextOffset;
 
-    /** Whether the requested sort was applied instead of a newest-first fallback. */
+    /** Whether database sorting was applied; always true. */
     @JsonProperty("sort_applied")
-    @Schema(description = "False when actor_name falls back to newest first: more than 2000 filtered rows "
-            + "or no actor names are available (including disabled directory lookup)")
+    @Schema(description = "Always true: sorting applies to the full database result "
+            + "before pagination, with no actor-name row cap")
     @Builder.Default
     private boolean sortApplied = true;
 }

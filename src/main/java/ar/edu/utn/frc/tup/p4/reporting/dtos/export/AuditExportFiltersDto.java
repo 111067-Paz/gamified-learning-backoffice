@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.export;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -10,6 +11,7 @@ import lombok.Setter;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Filters of a PARAMETERS_AUDIT export: the same ones GET /audit takes, so the
@@ -29,14 +31,31 @@ public class AuditExportFiltersDto {
 
     /** Author of the change, as GET /audit reads it. */
     @JsonProperty("actor_id")
+    @JsonAlias("actorId")
     @Schema(description = "Autor del cambio", example = "5b1f0a52-7c1e-4d0a-9a55-0d6f6c2b7a10")
     private String actorId;
 
-    /** Event types; only PARAMETER_CHANGED and PARAMETER_DEFINITION_CREATED match rows. */
+    /** Event types accepted by the audit endpoint. */
     @JsonProperty("event_type")
-    @Schema(description = "Tipos de evento; solo PARAMETER_CHANGED y PARAMETER_DEFINITION_CREATED "
-            + "devuelven filas", example = "[\"PARAMETER_CHANGED\"]")
+    @JsonAlias("eventType")
+    @Schema(description = "Audit event types", example = "[\"PARAMETER_CHANGED\"]")
     private List<String> eventType;
+
+    /** Entity types; absent in older jobs means all types. */
+    @JsonProperty("entity_type")
+    @JsonAlias("entityType")
+    private List<String> entityType;
+
+    /** Course associated with the audited action. */
+    @JsonProperty("course_id")
+    @JsonAlias("courseId")
+    private UUID courseId;
+
+    /** Literal search across historical audit fields. */
+    private String q;
+
+    /** Public sort expression; absent in older jobs means newest first. */
+    private String sort;
 
     /** First instant, inclusive. */
     @Schema(description = "Desde (ISO-8601, inclusive)", example = "2026-10-15T03:00:00Z")

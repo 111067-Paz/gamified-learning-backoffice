@@ -39,6 +39,19 @@ public class ExportDataPrecheck {
     static final String NO_DATA_MESSAGE =
             "There is no data to export for this report";
 
+    /** Why a bounded audit export is refused before creating a job. */
+    private static final String TOO_LARGE_MESSAGE_TEMPLATE =
+            "The audit export covers more than %d entries; narrow its filters or period";
+
+    /** Precheck outcome indicating data is present within export limits. */
+    private static final int OUTCOME_OK = 0;
+
+    /** Precheck outcome indicating no matching rows exist. */
+    private static final int OUTCOME_EMPTY = 1;
+
+    /** Outcome when audit rows exceed {@link ParameterAuditRows#MAX_AUDIT_ROWS}. */
+    private static final int OUTCOME_TOO_LARGE = 2;
+
     /** Param naming the requested metrics that cannot be computed today. */
     static final String UNAVAILABLE_METRICS_PARAM = "unavailable_metrics";
 
@@ -90,20 +103,47 @@ public class ExportDataPrecheck {
         readTx.setReadOnly(true);
         readTx.setPropagationBehavior(
                 TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        final Boolean empty = readTx.execute(status -> {
+        final Integer outcome = readTx.execute(status -> {
             tenantContext.apply(scope);
             if (type == ExportType.DYNAMIC_METRICS) {
-                return datasetFormatter
-                        .getDynamicTable(definition, scope, minimumSample)
-                        .rows().isEmpty();
+                return datasetFormatter.getDynamicTable(definition, scope, minimumSample)
+                        .rows().isEmpty() ? OUTCOME_EMPTY : OUTCOME_OK;
             }
-            return !hasRows(type, courseId, auditFilter, organizationId);
+            if (!hasRows(type, courseId, auditFilter, organizationId)) {
+                return OUTCOME_EMPTY;
+            }
+            if (type == ExportType.PARAMETERS_AUDIT
+                    && parameterAuditRows.exceedsLimit(auditFilter, organizationId)) {
+                return OUTCOME_TOO_LARGE;
+            }
+            return OUTCOME_OK;
         });
-        if (Boolean.TRUE.equals(empty)) {
+        throwIfRejected(outcome, type, definition, minimumSample);
+    }
+
+    /** Throws typed violation when precheck fails.
+     * @param outcome evaluated code
+     * @param type export type
+     * @param definition optional config
+     * @param minimumSample PAR-18 value */
+    private void throwIfRejected(final Integer outcome,
+                                 final ExportType type,
+                                 final ReportConfigDto definition,
+                                 final int minimumSample) {
+        if (outcome == null || outcome == OUTCOME_OK) {
+            return;
+        }
+        if (outcome == OUTCOME_EMPTY) {
             throw new BusinessRuleViolationException(
                     BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA,
                     noDataParams(type, definition, minimumSample),
                     NO_DATA_MESSAGE);
+        }
+        if (outcome == OUTCOME_TOO_LARGE) {
+            throw new BusinessRuleViolationException(
+                    BackofficeErrorCode.BACKOFFICE_REPORT_TOO_LARGE,
+                    Map.of("limit", ParameterAuditRows.MAX_AUDIT_ROWS),
+                    TOO_LARGE_MESSAGE_TEMPLATE.formatted(ParameterAuditRows.MAX_AUDIT_ROWS));
         }
     }
 

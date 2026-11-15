@@ -499,10 +499,11 @@ class ReportExportRlsIntegrationTest {
     void requestExport_adminParametersAudit_readsHistoryThroughRlsRoleAndCompletes() throws Exception {
         // GIVEN: a parameter history row, because a report with no rows is refused when it is requested
         String marker = "it-rls-export-" + UUID.randomUUID();
-        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
-                + "(organization_id, param_key, value, version, reason, updated_by, updated_at) "
-                + "VALUES (?, 'PAR-13', CAST('7' AS jsonb), 9001, ?, ?, ?)",
-                TestOrganizations.ORGANIZATION_ID, marker, ADMIN, Timestamp.from(Instant.now()));
+        jdbcTemplate.update("INSERT INTO administration.audit_entry (organization_id, occurred_at, event_type, "
+                + "entity_type, entity_key, entity_label, actor_id, actor_kind, new_value, reason, source) "
+                + "VALUES (?, ?, 'PARAMETER_CHANGED', 'GLOBAL_PARAMETER', 'PAR-13', 'PAR-13', ?, 'PERSON', "
+                + "CAST('7' AS jsonb), ?, 'backoffice-service')",
+                TestOrganizations.ORGANIZATION_ID, Timestamp.from(Instant.now()), ADMIN, marker);
         String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"XLSX\"}";
         try {
             // WHEN
@@ -516,7 +517,14 @@ class ReportExportRlsIntegrationTest {
                     "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
             assertThat(size).isPositive();
         } finally {
-            jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason = ?", marker);
+            jdbcTemplate.execute(
+                    "ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+            try {
+                jdbcTemplate.execute("TRUNCATE TABLE administration.audit_entry");
+            } finally {
+                jdbcTemplate.execute(
+                        "ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+            }
         }
     }
 

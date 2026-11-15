@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
@@ -259,5 +261,40 @@ class ExportDataPrecheckTest {
         // WHEN / THEN
         assertThrows(UnsupportedOperationException.class, () -> precheck.requireData(
                 ExportType.AI_CONSUMPTION_METRICS, null, ORGANIZATION_ID, null, null));
+    }
+    /** New predicates must reach the same existence query used by export rows. */
+    @Test
+    @DisplayName("Audit precheck forwards entity, course and text filters without loading rows")
+    void requireData_auditWithNewFilters_delegatesExistence() {
+        // GIVEN
+        AuditHistoryFilter filter = AuditHistoryFilter.of(AuditQueryDto.builder()
+                .entityType(List.of("GLOBAL_PARAMETER")).eventType(List.of("PARAMETER_DELETED"))
+                .courseId(ORGANIZATION_ID).q("PAR-12").build());
+        when(parameterAuditRows.hasRows(filter, ORGANIZATION_ID)).thenReturn(true);
+        // WHEN
+        precheck.requireData(ExportType.PARAMETERS_AUDIT, null, ORGANIZATION_ID, filter, null);
+        // THEN
+        verify(parameterAuditRows).hasRows(filter, ORGANIZATION_ID);
+        verify(parameterAuditRows).exceedsLimit(filter, ORGANIZATION_ID);
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
+    }
+
+    /** Audit exports over MAX_AUDIT_ROWS fail in precheck instead of queueing a doomed async job. */
+    @Test
+    @DisplayName("requireData refuses PARAMETERS_AUDIT exceeding MAX_AUDIT_ROWS with BACKOFFICE_REPORT_TOO_LARGE")
+    void requireData_auditBeyondMaxRows_throwsTooLarge() {
+        // GIVEN
+        AuditHistoryFilter filter = AuditHistoryFilter.NONE;
+        when(parameterAuditRows.hasRows(filter, ORGANIZATION_ID)).thenReturn(true);
+        when(parameterAuditRows.exceedsLimit(filter, ORGANIZATION_ID)).thenReturn(true);
+
+        // WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> precheck.requireData(ExportType.PARAMETERS_AUDIT, null, ORGANIZATION_ID, filter, null));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_REPORT_TOO_LARGE, thrown.getErrorCode());
+        assertEquals(Map.of("limit", ParameterAuditRows.MAX_AUDIT_ROWS), thrown.getParams());
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
     }
 }

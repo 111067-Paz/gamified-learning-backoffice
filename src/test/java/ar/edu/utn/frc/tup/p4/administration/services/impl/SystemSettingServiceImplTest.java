@@ -13,6 +13,10 @@ import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublishe
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -77,6 +81,10 @@ class SystemSettingServiceImplTest {
     @Mock
     private AdministrativeAuditPublisher auditPublisher;
 
+    /** Transactional audit entry boundary. */
+    @Mock
+    private AuditRecorder auditRecorder;
+
     /** Mocked global parameters, where PAR-26 (the SYS-06 domains) lives. */
     @Mock
     private GlobalParameterService globalParameterService;
@@ -93,7 +101,8 @@ class SystemSettingServiceImplTest {
         request.addHeader("X-Organization-Id", ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         service = new SystemSettingServiceImpl(
-                repository, organizationRepository, auditPublisher, globalParameterService, new ObjectMapper());
+                repository, organizationRepository, auditPublisher, globalParameterService, new ObjectMapper(),
+                auditRecorder);
         org.mockito.Mockito.lenient().when(repository.findForUpdate(org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(invocation -> repository.findById(invocation.getArgument(0)));
         org.mockito.Mockito.lenient().when(organizationRepository.findAllByOrganizationId(ORGANIZATION_ID))
@@ -254,6 +263,21 @@ class SystemSettingServiceImplTest {
         assertEquals(Map.of("value", "yyyy-MM-dd"), event.getValue().getNewValue());
         assertEquals(ADMIN_ID, event.getValue().getActorId());
         assertEquals("ADMIN", event.getValue().getActorRole());
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        AuditRecord entry = record.getValue();
+        assertEquals(ORGANIZATION_ID, entry.getOrganizationId());
+        assertEquals(AuditActions.SYSTEM_SETTING_CHANGED, entry.getEventType());
+        assertEquals(AuditEntityTypes.SYSTEM_SETTING, entry.getEntityType());
+        assertEquals("SYS-03", entry.getEntityKey());
+        assertEquals(current.getName(), entry.getEntityLabel());
+        assertEquals("dd/MM/yyyy HH:mm", entry.getOldValue());
+        assertEquals("yyyy-MM-dd", entry.getNewValue());
+        assertEquals(ADMIN_ID, entry.getActorId());
+        assertEquals("ADMIN", entry.getActorRole());
+        assertEquals(AuditActorKind.PERSON, entry.getActorKind());
+        assertNull(entry.getActorName());
+        assertNull(entry.getReason());
     }
 
     @Test
@@ -301,7 +325,7 @@ class SystemSettingServiceImplTest {
         assertEquals(2, result.getVersion());
         verify(repository, never()).saveAndFlush(any());
         // PAR-26 already audits the change; a second event would report it twice.
-        verifyNoInteractions(auditPublisher);
+        verifyNoInteractions(auditPublisher, auditRecorder);
     }
 
     @Test
@@ -397,7 +421,7 @@ class SystemSettingServiceImplTest {
         assertEquals(1, result.getVersion());
         verify(repository, never()).saveAndFlush(any());
         verify(organizationRepository, never()).saveAndFlush(any());
-        verifyNoInteractions(auditPublisher);
+        verifyNoInteractions(auditPublisher, auditRecorder);
     }
 
     @Test
