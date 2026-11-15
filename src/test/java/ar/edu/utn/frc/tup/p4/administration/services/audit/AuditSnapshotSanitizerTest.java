@@ -186,4 +186,25 @@ class AuditSnapshotSanitizerTest {
         // THEN
         assertEquals(Map.of("key", List.of("value", 42)), sanitized);
     }
+
+    /** Verifies non-textual parameter values with sensitive key fragments remain visible. */
+    @Test
+    @DisplayName("Numeric and boolean values stay unmasked when only keyHint contains a sensitive fragment")
+    void sanitize_nonTextualValueWithSensitiveKeyHint_keepsValueUnmasked() {
+        // GIVEN
+        Map<String, Object> definition = new HashMap<>();
+        definition.put("param_key", "t07.chat.max_tokens_per_message");
+        definition.put("default_value", 800);
+        // WHEN / THEN
+        assertEquals(800, sanitizer.sanitize(800, "newValue", "t07.chat.max_tokens_per_message"));
+        assertEquals(Boolean.TRUE, sanitizer.sanitize(Boolean.TRUE, "newValue", "auth.requires_authorization"));
+        assertEquals(Map.of(
+                        "param_key", "t07.chat.max_tokens_per_message",
+                        "default_value", 800),
+                sanitizer.sanitize(definition, "newValue", "t07.chat.max_tokens_per_message"));
+        assertEquals(AuditSnapshotSanitizer.MASK,
+                sanitizer.sanitize(new StringBuilder("raw-secret"), "newValue", "t07.chat.max_tokens_per_message"));
+        assertEquals(AuditSnapshotSanitizer.MASK,
+                sanitizer.sanitize("raw-token", "newValue", "auth.requires_authorization"));
+    }
 }
