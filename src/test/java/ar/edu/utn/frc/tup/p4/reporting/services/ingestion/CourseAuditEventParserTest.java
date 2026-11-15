@@ -492,6 +492,23 @@ class CourseAuditEventParserTest {
         verifyNoInteractions(objectMapper);
     }
 
+    /** Long or NUL-tainted correlation ids are normalized to column limits. */
+    @Test
+    @DisplayName("Correlation ids strip NUL characters and truncate to 100 chars")
+    void parse_longOrNulCorrelationId_normalizesToBounds() throws IOException {
+        // GIVEN
+        ObjectNode root = envelope("cohort-activated");
+        root.put("correlation_id", "  " + "\u0000" + "a".repeat(120) + "  ");
+        ObjectNode onlyNul = envelope("cohort-activated");
+        onlyNul.put("correlation_id", "\u0000\u0000   ");
+        // WHEN
+        CourseAuditEvent bounded = parsed(root.toString());
+        CourseAuditEvent cleared = parsed(onlyNul.toString());
+        // THEN
+        assertEquals("a".repeat(100), bounded.getCorrelationId());
+        assertNull(cleared.getCorrelationId());
+    }
+
     /** Reads fixture JSON and asserts a successful parse. */
     private CourseAuditEvent parsed(String json) throws IOException {
         CourseAuditParseResult result = parse(json);

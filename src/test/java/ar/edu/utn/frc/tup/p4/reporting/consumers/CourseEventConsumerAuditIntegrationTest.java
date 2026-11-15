@@ -137,9 +137,14 @@ class CourseEventConsumerAuditIntegrationTest {
     /** Each test waits for completion before shared state is reset. */
     @BeforeEach
     void cleanState() {
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry, reporting.processed_event, "
-                + "reporting.ingested_event, reporting.ingestion_counter, reporting.ingestion_failure, "
-                + "reporting.cohort_academic_outcome, reporting.course_organization, reporting.organization_status");
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE TABLE administration.audit_entry, reporting.processed_event, "
+                    + "reporting.ingested_event, reporting.ingestion_counter, reporting.ingestion_failure, "
+                    + "reporting.cohort_academic_outcome, reporting.course_organization, reporting.organization_status");
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
         jdbc.update("INSERT INTO reporting.organization_status (organization_id, status, event_timestamp) "
                 + "VALUES (?, 'ACTIVE', now())", ORGANIZATION);
         auditProperties.setEnabled(true);
@@ -184,7 +189,7 @@ class CourseEventConsumerAuditIntegrationTest {
         await().atMost(TIMEOUT).untilAsserted(() -> assertThat(counter("duplicates_discarded")).isEqualTo(1));
         assertThat(count("administration.audit_entry", "source_event_id", id(event))).isEqualTo(1);
         assertThat(counter("events_processed")).isEqualTo(1);
-        verify(names, times(2)).resolve(any(), any(), any(), any());
+        verify(names, times(1)).resolve(any(), any(), any(), any());
     }
 
     /** Counts remain independently replayable while disabled. */
@@ -256,11 +261,7 @@ class CourseEventConsumerAuditIntegrationTest {
         awaitFailure(event, "ORGANIZATION_MISMATCH");
         assertNoProjection(event);
         assertDlt(event.toString());
-        if ("owner-conflict".equals(scenario)) {
-            verify(names).resolve(any(), any(), any(), any());
-        } else {
-            verifyNoInteractions(names);
-        }
+        verifyNoInteractions(names);
     }
 
     /** Header-only organization resolution is supported by the audit adapter. */
@@ -347,6 +348,35 @@ class CourseEventConsumerAuditIntegrationTest {
         doCallRealMethod().when(target).project(any(), anyString(), any(), any());
         publish(COHORT, event);
         awaitAudit(event);
+    }
+
+    /** Isolated archive audit projection failures cannot roll back or dead-letter valid counts. */
+    @Test
+    @DisplayName("Archive with counts commits lifecycle data when isolated audit projection fails")
+    void onCourseEvent_cohortArchivedWithCounts_isolatesAuditFailure() throws IOException {
+        // GIVEN
+        ingestionProperties.setT02CohortArchivedEnabled(true);
+        ObjectNode event = fixture("cohort-archived");
+        CourseAuditProjector target = AopTestUtils.getUltimateTargetObject(projector);
+        doAnswer(invocation -> {
+            throw new IllegalStateException("Audit storage unavailable");
+        }).when(target).project(any(CourseAuditEvent.class), anyString(), any(UUID.class), any(CourseAuditNames.class));
+        try {
+            // WHEN
+            publish(COHORT, event);
+            // THEN
+            awaitLifecycle(event);
+            await().atMost(TIMEOUT).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                    "SELECT count(*) FROM reporting.ingestion_failure WHERE event_id = ? "
+                            + "AND reason_code = 'PROCESSING_ERROR' AND dead_lettered = FALSE",
+                    Integer.class, id(event))).isEqualTo(1));
+            assertNoProjection(event);
+            assertThat(count("reporting.cohort_academic_outcome", "course_id", COHORT)).isEqualTo(1);
+            assertThat(counter("events_processed")).isEqualTo(1);
+            assertThat(counter("events_dead_lettered")).isZero();
+        } finally {
+            doCallRealMethod().when(target).project(any(), anyString(), any(), any());
+        }
     }
 
     /** Other course events retain their existing lifecycle-only behavior. */

@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
-import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSourceLookup;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSources;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.CourseAuditNames;
 import ar.edu.utn.frc.tup.p4.reporting.configs.CourseAuditProperties;
@@ -74,7 +74,7 @@ class CourseAuditProjectorTest {
     private ProcessedEventRegistry registry;
     /** Durable replay backstop. */
     @Mock
-    private AuditEntryRepository repository;
+    private AuditSourceLookup sourceLookup;
     /** Audit persistence boundary. */
     @Mock
     private AuditRecorder recorder;
@@ -123,9 +123,9 @@ class CourseAuditProjectorTest {
         if (event.getNewValue() != null) {
             assertThat(event.getNewValue()).doesNotContainKey("professor_name");
         }
-        InOrder order = inOrder(registry, repository);
+        InOrder order = inOrder(registry, sourceLookup);
         order.verify(registry).shouldProcess(ORGANIZATION_ID, EVENT_ID, event.getEventType(), TOPIC, CONSUMER);
-        order.verify(repository).existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, EVENT_ID);
+        order.verify(sourceLookup).existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, EVENT_ID);
     }
 
     /** Unknown authors remain system actions even if a name is supplied.
@@ -201,7 +201,7 @@ class CourseAuditProjectorTest {
         // THEN
         assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.DUPLICATE);
         verify(registry).shouldProcess(ORGANIZATION_ID, EVENT_ID, event.getEventType(), TOPIC, CONSUMER);
-        verifyNoInteractions(repository, recorder);
+        verifyNoInteractions(sourceLookup, recorder);
     }
 
     /** Lost processed-event history does not duplicate the audit row. */
@@ -212,7 +212,7 @@ class CourseAuditProjectorTest {
         when(properties.isEnabled()).thenReturn(true);
         CourseAuditEvent event = event(AuditActions.COURSE_COHORT_ARCHIVED).build();
         when(registry.shouldProcess(ORGANIZATION_ID, EVENT_ID, event.getEventType(), TOPIC, CONSUMER)).thenReturn(true);
-        when(repository.existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, EVENT_ID)).thenReturn(true);
+        when(sourceLookup.existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, EVENT_ID)).thenReturn(true);
         CourseAuditNames names = null;
         // WHEN
         CourseAuditProjectionOutcome outcome = projector.project(event, EVENT_ID, ORGANIZATION_ID, names);
@@ -231,7 +231,7 @@ class CourseAuditProjectorTest {
         CourseAuditProjectionOutcome outcome = projector.project(null, null, null, null);
         // THEN
         assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.DISABLED);
-        verifyNoInteractions(registry, repository, recorder);
+        verifyNoInteractions(registry, sourceLookup, recorder);
     }
 
     /** Recorder failures must trigger the listener's rollback and retries. */
@@ -248,6 +248,47 @@ class CourseAuditProjectorTest {
                 () -> projector.project(event, EVENT_ID, ORGANIZATION_ID, names));
         // THEN
         assertSame(failure, actual);
+    }
+
+    /** Null resolved names (such as a missed pre-check) still persist safely. */
+    @Test
+    @DisplayName("Null resolved names strip NULs and fall back to entity key")
+    void project_nullNamesAndNulCorrelation_persistsSafely() {
+        // GIVEN
+        CourseAuditEvent event = event(AuditActions.PROFESSOR_ASSIGNED).professorId(PROFESSOR_ID)
+                .correlationId("corr\u0000-" + "x".repeat(120))
+                .newValue(Map.of("professor_id", PROFESSOR_ID, "role", "PROFESSOR")).build();
+        accept(event, null);
+        // WHEN
+        CourseAuditProjectionOutcome outcome = projector.project(event, EVENT_ID, ORGANIZATION_ID, null);
+        // THEN
+        assertThat(outcome).isEqualTo(CourseAuditProjectionOutcome.RECORDED);
+        AuditRecord record = recorded();
+        assertThat(record.getEntityLabel()).isEqualTo(ENTITY_KEY);
+        assertThat(record.getActorName()).isNull();
+        assertThat(record.getCorrelationId()).isEqualTo(("corr-" + "x".repeat(120)).substring(0, 100));
+    }
+
+    /** Read-only duplicate probe skips external lookups on already projected events. */
+    @Test
+    @DisplayName("alreadyProjected detects disabled switch, registry and repository hits")
+    void alreadyProjected_checksSwitchAndStores() {
+        // GIVEN
+        when(properties.isEnabled()).thenReturn(false);
+        assertThat(projector.alreadyProjected(ORGANIZATION_ID, EVENT_ID)).isTrue();
+        when(properties.isEnabled()).thenReturn(true);
+        assertThat(projector.alreadyProjected(null, EVENT_ID)).isFalse();
+        assertThat(projector.alreadyProjected(ORGANIZATION_ID, " ")).isFalse();
+        when(registry.isProcessed(ORGANIZATION_ID, EVENT_ID, CONSUMER)).thenReturn(true);
+        // WHEN / THEN registry hit
+        assertThat(projector.alreadyProjected(ORGANIZATION_ID, EVENT_ID)).isTrue();
+        // GIVEN source lookup hit
+        when(registry.isProcessed(ORGANIZATION_ID, EVENT_ID, CONSUMER)).thenReturn(false);
+        when(sourceLookup.existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, EVENT_ID)).thenReturn(true);
+        // WHEN / THEN source lookup hit and miss
+        assertThat(projector.alreadyProjected(ORGANIZATION_ID, EVENT_ID)).isTrue();
+        when(sourceLookup.existsBySourceAndSourceEventId(AuditSources.COURSE_SERVICE, EVENT_ID)).thenReturn(false);
+        assertThat(projector.alreadyProjected(ORGANIZATION_ID, EVENT_ID)).isFalse();
     }
 
     /** Configuration defaults on, and the documented key binds off. */

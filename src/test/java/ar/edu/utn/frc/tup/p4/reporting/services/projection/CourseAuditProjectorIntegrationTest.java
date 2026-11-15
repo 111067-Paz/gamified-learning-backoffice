@@ -116,7 +116,12 @@ class CourseAuditProjectorIntegrationTest {
     /** Resets both stores without invoking append-only row triggers. */
     @AfterEach
     void cleanEntries() {
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry, reporting.processed_event");
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE TABLE administration.audit_entry, reporting.processed_event");
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 
     /** Verifies the persisted row and its independent processing marker. */

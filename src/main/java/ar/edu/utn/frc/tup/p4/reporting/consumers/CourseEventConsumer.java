@@ -32,6 +32,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -41,6 +42,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and contract §7.1.
@@ -74,6 +77,10 @@ public class CourseEventConsumer {
 
     /** Delivery count for payload validation failures before any retry. */
     private static final int FIRST_DELIVERY = 1;
+
+    /** Counter recording audit write failures in an isolated transaction. */
+    private static final String AUDIT_WRITE_FAILURE_COUNTER =
+            "backoffice_audit_write_failures_total";
 
     /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "courses-lifecycle-consumer";
@@ -139,10 +146,13 @@ public class CourseEventConsumer {
     /** Single read-write boundary for all ingestion and projection writes. */
     private final TransactionTemplate transactionTemplate;
 
+    /** Operational signal for isolated audit projection failures. */
+    private final MeterRegistry meterRegistry;
+
     /**
      * Handles a raw Kafka record from {@code courses.events}.
-     * Names resolve before the transaction, including on duplicate redelivery;
-     * this accepted lookup cost keeps directory I/O outside database locks.
+     * Eligible non-duplicate events resolve names before the write transaction
+     * so directory I/O stays outside database locks.
      *
      * @param record the Kafka record (key = courseId, value = envelope)
      */
@@ -195,15 +205,88 @@ public class CourseEventConsumer {
         }
 
         CourseAuditParseResult audit = parseCourseAudit(envelope, rawEnvelope);
-        CourseAuditNames names = null;
-        if (audit.getOutcome() == CourseAuditParseResult.Outcome.PARSED) {
-            CourseAuditEvent event = audit.getEvent();
-            names = courseAuditNameResolver.resolve(envelope.organizationId(), event.getCohortId(),
-                    event.getActorId(), event.getProfessorId());
-        }
+        boolean isolatedArchivedAudit = COHORT_ARCHIVED_EVENT_TYPE.equals(envelope.eventType())
+                && surveyIngestionProperties.isT02CohortArchivedEnabled();
+        boolean eligible = isEligibleForCourseAudit(record, envelope, audit);
+        CohortArchivedParseResult preParsedArchived = eligible && isolatedArchivedAudit
+                ? cohortArchivedParser.parse(envelope.payload())
+                : null;
+        CourseAuditNames names = eligible && isAcceptableArchivedSnapshot(record, preParsedArchived)
+                && !courseAuditProjector.alreadyProjected(envelope.organizationId(), envelope.eventId().toString())
+                ? resolveAuditNames(envelope.organizationId(), audit.getEvent())
+                : null;
         EventEnvelope<JsonNode> trustedEnvelope = envelope;
-        CourseAuditNames resolvedNames = names;
-        transactionTemplate.executeWithoutResult(status -> processCourseEvent(record, trustedEnvelope, audit, resolvedNames));
+        CoursePreparation preparation = new CoursePreparation(
+                audit, preParsedArchived, names, !isolatedArchivedAudit);
+        if (!isolatedArchivedAudit) {
+            transactionTemplate.executeWithoutResult(
+                    status -> processCourseEvent(record, trustedEnvelope, preparation));
+            return;
+        }
+        AtomicBoolean projectAudit = new AtomicBoolean(false);
+        transactionTemplate.executeWithoutResult(status -> projectAudit.set(
+                processCourseEvent(record, trustedEnvelope, preparation)));
+        if (projectAudit.get()) {
+            try {
+                transactionTemplate.executeWithoutResult(status ->
+                        courseAuditProjector.project(audit.getEvent(), trustedEnvelope.eventId().toString(),
+                                trustedEnvelope.organizationId(), names));
+            } catch (RuntimeException exception) {
+                recordIsolatedAuditFailure(record, trustedEnvelope, exception);
+            }
+        }
+    }
+
+    private boolean isEligibleForCourseAudit(ConsumerRecord<String, String> record,
+                                             EventEnvelope<JsonNode> envelope,
+                                             CourseAuditParseResult audit) {
+        if (audit.getOutcome() != CourseAuditParseResult.Outcome.PARSED) {
+            return false;
+        }
+        if (envelope.eventId() == null || envelope.eventType() == null) {
+            return false;
+        }
+        if (!COURSE_PRODUCERS.contains(envelope.producer()) || record.key() == null) {
+            return false;
+        }
+        CourseAuditEvent event = audit.getEvent();
+        return event.getCohortId().toString().equals(record.key())
+                && !courseOrganizationGuard.isForeignCourse(record.key(), envelope.organizationId());
+    }
+
+    private static boolean isAcceptableArchivedSnapshot(ConsumerRecord<String, String> record,
+                                                        CohortArchivedParseResult archived) {
+        if (archived == null) {
+            return true;
+        }
+        if (archived.kind() == CohortArchivedParseResult.Kind.INVALID) {
+            return false;
+        }
+        return archived.cohort() == null || archived.cohort().courseId().equals(record.key());
+    }
+
+    private CourseAuditNames resolveAuditNames(UUID organizationId, CourseAuditEvent event) {
+        return courseAuditNameResolver.resolve(organizationId, event.getCohortId(),
+                event.getActorId(), event.getProfessorId());
+    }
+
+    private void recordIsolatedAuditFailure(ConsumerRecord<String, String> record,
+                                            EventEnvelope<JsonNode> envelope,
+                                            RuntimeException failure) {
+        log.warn("Isolated course audit projection failed for eventId={} eventType={}: {}",
+                envelope.eventId(), envelope.eventType(), failure.getClass().getSimpleName());
+        meterRegistry.counter(AUDIT_WRITE_FAILURE_COUNTER, "event_type", envelope.eventType()).increment();
+        try {
+            transactionTemplate.executeWithoutResult(status -> ingestionRecorder.recordFailure(
+                    new IngestionFailureReport(SOURCE_TEAM, CONSUMER_NAME, record.topic(),
+                            record.partition(), record.offset(), record.key(),
+                            envelope.eventId().toString(), envelope.eventType(), envelope.producer(),
+                            envelope.organizationId(), IngestionFailureReason.PROCESSING_ERROR,
+                            "isolated course audit projection failed", false, FIRST_DELIVERY)));
+        } catch (RuntimeException secondary) {
+            log.warn("Could not store isolated audit failure for eventId={}: {}",
+                    envelope.eventId(), secondary.getClass().getSimpleName());
+        }
     }
 
     /** Parses audit facts without repeating JSON decoding.
@@ -220,14 +303,14 @@ public class CourseEventConsumer {
         return courseAuditParser.parse(auditEnvelope);
     }
 
-    /** Runs all writes in the explicit listener transaction.
+    /** Runs lifecycle writes and, when coupled, audit projection in the same TX.
      * @param record original Kafka record
      * @param envelope trusted envelope
-     * @param audit pre-parsed audit facts
-     * @param names pre-resolved historical names
+     * @param preparation audit facts and names prepared outside the transaction
+     * @return true when a deferred audit projection should run in its own TX
      */
-    private void processCourseEvent(ConsumerRecord<String, String> record, EventEnvelope<JsonNode> envelope,
-                                    CourseAuditParseResult audit, CourseAuditNames names) {
+    private boolean processCourseEvent(ConsumerRecord<String, String> record, EventEnvelope<JsonNode> envelope,
+                                       CoursePreparation preparation) {
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
@@ -238,7 +321,7 @@ public class CourseEventConsumer {
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
                     SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
                     IngestionFailureReason.MISSING_IDENTIFIERS, null));
-            return;
+            return false;
         }
 
         if (!COURSE_PRODUCERS.contains(envelope.producer()) || record.key() == null
@@ -250,55 +333,62 @@ public class CourseEventConsumer {
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
                     SOURCE_TEAM, CONSUMER_NAME, record, envelope, null, IngestionFailureReason.ORGANIZATION_MISMATCH,
                     "course event organization does not match the stored course organization"));
-            return;
+            return false;
         }
 
-        if (!projectCourseAudit(record, envelope, audit, names)) {
-            return;
+        CourseAuditParseResult audit = preparation.audit();
+        boolean projectInSameTransaction = preparation.projectInSameTransaction();
+        boolean auditReady = projectInSameTransaction
+                ? projectCourseAudit(record, envelope, audit, preparation.names())
+                : validateCourseAuditForLifecycle(record, envelope, audit);
+        if (!auditReady) {
+            return false;
         }
 
         if (isSwitchedOff(eventType)) {
             // Lifecycle state remains replayable while its flag is off.
             // The independent audit step may already have stored this event.
             log.debug("{} ignored: its ingestion flag is off", eventType);
-            return;
+            return false;
         }
 
         if (COHORT_ARCHIVED_EVENT_TYPE.equals(eventType)) {
-            handleCohortArchived(record, envelope, eventId);
-            return;
+            boolean lifecycleAccepted = handleCohortArchived(record, envelope, eventId, preparation.archived());
+            return !projectInSameTransaction
+                    && lifecycleAccepted
+                    && audit.getOutcome() == CourseAuditParseResult.Outcome.PARSED;
         }
         if (SURVEY_SUMMARY_CLOSED_EVENT_TYPE.equals(eventType)) {
             handleSurveySummaryClosed(record, envelope, eventId);
-            return;
+            return false;
         }
         if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
             handleSurvey(record, envelope, eventId);
-            return;
+            return false;
         }
 
         if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
                 record.topic(), CONSUMER_NAME)) {
             log.debug(DUPLICATE_LOG, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
-            return;
+            return false;
         }
 
         log.info(RECEIVED_LOG,
                 eventType, eventId, envelope.eventVersion());
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+        return false;
     }
 
-    /** Projects audit facts before lifecycle flags and deduplication.
+    /** Validates audit facts and cohort ownership before lifecycle writes.
      * @param record original Kafka record
      * @param envelope envelope with its trusted organization
      * @param parsed audit facts parsed outside the transaction
-     * @param names historical names resolved outside the transaction
      * @return false only when audit validation dead-lettered the record
      */
-    private boolean projectCourseAudit(ConsumerRecord<String, String> record,
-                                       EventEnvelope<JsonNode> envelope, CourseAuditParseResult parsed,
-                                       CourseAuditNames names) {
+    private boolean validateCourseAuditForLifecycle(ConsumerRecord<String, String> record,
+                                                    EventEnvelope<JsonNode> envelope,
+                                                    CourseAuditParseResult parsed) {
         if (parsed.getOutcome() == CourseAuditParseResult.Outcome.UNSUPPORTED) {
             return true;
         }
@@ -311,6 +401,26 @@ public class CourseEventConsumer {
                     "course audit cohort does not match the record key");
             return false;
         }
+        return true;
+    }
+
+    /** Projects audit facts before lifecycle flags and deduplication.
+     * @param record original Kafka record
+     * @param envelope envelope with its trusted organization
+     * @param parsed audit facts parsed outside the transaction
+     * @param names historical names resolved outside the transaction
+     * @return false only when audit validation dead-lettered the record
+     */
+    private boolean projectCourseAudit(ConsumerRecord<String, String> record,
+                                       EventEnvelope<JsonNode> envelope, CourseAuditParseResult parsed,
+                                       CourseAuditNames names) {
+        if (!validateCourseAuditForLifecycle(record, envelope, parsed)) {
+            return false;
+        }
+        if (parsed.getOutcome() != CourseAuditParseResult.Outcome.PARSED) {
+            return true;
+        }
+        CourseAuditEvent event = parsed.getEvent();
         CourseAuditProjectionOutcome outcome = courseAuditProjector.project(
                 event, envelope.eventId().toString(), envelope.organizationId(), names);
         // Otherwise the existing lifecycle path owns the single counter update.
@@ -469,18 +579,14 @@ public class CourseEventConsumer {
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
     }
 
-    /**
-     * Stores the final status counts of an archived cohort (tpi-course#289).
-     * A malformed payload goes to the DLT without reserving its eventId; an
-     * event without counts is registered, but there is nothing to store.
-     * @param record the Kafka record (key = cohort id)
-     * @param envelope the envelope, with its organization resolved
-     * @param eventId the event identifier for tracing
-     */
-    private void handleCohortArchived(ConsumerRecord<String, String> record,
-                                      EventEnvelope<JsonNode> envelope,
-                                      String eventId) {
-        CohortArchivedParseResult parsed = cohortArchivedParser.parse(envelope.payload());
+    // Persists archived cohort counts; malformed DLT, empty reserves id.
+    private boolean handleCohortArchived(ConsumerRecord<String, String> record,
+                                         EventEnvelope<JsonNode> envelope,
+                                         String eventId,
+                                         CohortArchivedParseResult preParsedArchived) {
+        CohortArchivedParseResult parsed = preParsedArchived != null
+                ? preParsedArchived
+                : cohortArchivedParser.parse(envelope.payload());
         if (parsed.kind() == CohortArchivedParseResult.Kind.INVALID) {
             String reason = "malformed COURSE_COHORT_ARCHIVED payload: " + parsed.reason();
             log.warn("Discarded {} for eventId={}", reason, eventId);
@@ -488,7 +594,7 @@ public class CourseEventConsumer {
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
                     SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
                     IngestionFailureReason.INVALID_PAYLOAD, reason));
-            return;
+            return false;
         }
 
         CohortArchived cohort = parsed.cohort();
@@ -503,14 +609,14 @@ public class CourseEventConsumer {
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
                     SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
                     IngestionFailureReason.ORGANIZATION_MISMATCH, KEY_MISMATCH));
-            return;
+            return false;
         }
 
         if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, envelope.eventType(),
                 record.topic(), CONSUMER_NAME)) {
             log.debug(DUPLICATE_LOG, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
-            return;
+            return true;
         }
 
         log.info(RECEIVED_LOG,
@@ -521,6 +627,7 @@ public class CourseEventConsumer {
             log.debug("COURSE_COHORT_ARCHIVED eventId={} has no counts", eventId);
         }
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+        return true;
     }
 
     // The surveys and the archived cohorts each have their own flag.
@@ -534,5 +641,15 @@ public class CourseEventConsumer {
 
     private static boolean isSurveyEvent(String eventType) {
         return SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType) || SURVEY_SUMMARY_CLOSED_EVENT_TYPE.equals(eventType);
+    }
+
+    /** Pre-transaction parsing and lookup state passed into transaction A.
+     * @param audit parsed course governance audit facts
+     * @param archived pre-parsed archive counts payload when enabled
+     * @param names resolved historical names
+     * @param projectInSameTransaction whether audit projection shares transaction A
+     */
+    private record CoursePreparation(CourseAuditParseResult audit, CohortArchivedParseResult archived,
+                                     CourseAuditNames names, boolean projectInSameTransaction) {
     }
 }

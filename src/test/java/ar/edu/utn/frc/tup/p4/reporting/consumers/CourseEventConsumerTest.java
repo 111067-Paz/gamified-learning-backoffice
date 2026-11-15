@@ -34,6 +34,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,6 +47,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -170,6 +173,10 @@ class CourseEventConsumerTest {
     /** Explicit listener transaction boundary. */
     @Mock
     private TransactionTemplate transactionTemplate;
+
+    /** Real in-memory Micrometer registry verifying isolated audit counters. */
+    @Spy
+    private MeterRegistry meterRegistry = new SimpleMeterRegistry();
 
     /** Listener with every collaborator injected as a Mockito mock. */
     @InjectMocks
@@ -841,14 +848,13 @@ class CourseEventConsumerTest {
         verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
 
-    /** Directory I/O precedes the transaction even for redelivery. */
-    @ParameterizedTest
-    @ValueSource(strings = {"RECORDED", "DUPLICATE"})
+    /** Directory I/O precedes the transaction for new eligible events. */
+    @Test
     @DisplayName("Names resolve outside the transaction and projection runs inside it")
-    void onCourseEvent_auditDelivery_resolvesBeforeTransaction(String outcomeName) {
+    void onCourseEvent_newAuditDelivery_resolvesBeforeTransaction() {
         // GIVEN
         CourseAuditEvent event = enableAudit("COURSE_COHORT_ARCHIVED",
-                CourseAuditProjectionOutcome.valueOf(outcomeName));
+                CourseAuditProjectionOutcome.RECORDED);
         CourseAuditNames names = CourseAuditNames.builder().courseName("Java").build();
         when(courseAuditNameResolver.resolve(any(), any(), any(), any())).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
@@ -856,7 +862,7 @@ class CourseEventConsumerTest {
         });
         doAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
-            return CourseAuditProjectionOutcome.valueOf(outcomeName);
+            return CourseAuditProjectionOutcome.RECORDED;
         }).when(courseAuditProjector).project(eq(event), anyString(), any(), eq(names));
         // WHEN
         courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED"));
@@ -865,6 +871,41 @@ class CourseEventConsumerTest {
                 event.getCohortId(), event.getActorId(), event.getProfessorId());
         verify(courseAuditProjector).project(eq(event), anyString(), any(), eq(names));
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+    }
+
+    /** Already-projected redeliveries skip directory HTTP lookups completely. */
+    @Test
+    @DisplayName("Already projected events skip external name resolution")
+    void onCourseEvent_duplicateAuditDelivery_skipsNameResolution() {
+        // GIVEN
+        CourseAuditEvent event = enableAudit("COURSE_COHORT_ARCHIVED",
+                CourseAuditProjectionOutcome.DUPLICATE);
+        when(courseAuditProjector.alreadyProjected(eq(TestOrganizations.ORGANIZATION_ID), anyString()))
+                .thenReturn(true);
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED"));
+        // THEN
+        verifyNoInteractions(courseAuditNameResolver);
+        verify(courseAuditProjector).project(eq(event), anyString(), eq(TestOrganizations.ORGANIZATION_ID), isNull());
+    }
+
+    /** Foreign courses reject before external name resolution. */
+    @Test
+    @DisplayName("Foreign course ownership skips external name resolution")
+    void onCourseEvent_foreignCourse_skipsNameResolution() {
+        // GIVEN
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.parsed(
+                CourseAuditEvent.builder().eventType("COURSE_COHORT_ACTIVATED")
+                        .cohortId(TestOrganizations.ORGANIZATION_ID).build()));
+        when(courseOrganizationGuard.isForeignCourse(TestOrganizations.ORGANIZATION_ID.toString(),
+                TestOrganizations.ORGANIZATION_ID)).thenReturn(true);
+        when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(false);
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ACTIVATED"));
+        // THEN
+        verifyNoInteractions(courseAuditNameResolver, courseAuditProjector);
+        verify(deadLetterPublisher).publish(eq(TOPIC), anyString(), anyString(), anyString());
     }
 
     /** Unsupported parsing leaves the existing lifecycle path untouched. */
@@ -1057,6 +1098,56 @@ class CourseEventConsumerTest {
         assertThat(failure).hasMessage("Projection unavailable");
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
+    }
+
+    /** Valid archived counts commit independently even when isolated audit projection fails. */
+    @Test
+    @DisplayName("Isolated audit failure preserves archive counts without DLT or rollback")
+    void onCourseEvent_archivedCountsEnabled_isolatesProjectionFailure() {
+        // GIVEN
+        CourseAuditEvent event = CourseAuditEvent.builder()
+                .eventType("COURSE_COHORT_ARCHIVED")
+                .cohortId(TestOrganizations.ORGANIZATION_ID).build();
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.parsed(event));
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        when(cohortArchivedParser.parse(any())).thenReturn(CohortArchivedParseResult.withCounts(
+                cohort(TestOrganizations.ORGANIZATION_ID.toString())));
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        doThrow(new IllegalStateException("Audit storage unavailable")).when(courseAuditProjector)
+                .project(eq(event), anyString(), eq(TestOrganizations.ORGANIZATION_ID), any());
+        // WHEN
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED")))
+                .doesNotThrowAnyException();
+        // THEN
+        verify(cohortOutcomeIngestion).record(any(CohortArchived.class));
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> !report.deadLettered()
+                && report.reason() == IngestionFailureReason.PROCESSING_ERROR
+                && "isolated course audit projection failed".equals(report.detail())));
+        verifyNoInteractions(deadLetterPublisher);
+        assertThat(meterRegistry.counter("backoffice_audit_write_failures_total",
+                "event_type", "COURSE_COHORT_ARCHIVED").count()).isEqualTo(1.0);
+    }
+
+    /** Invalid archive counts dead-letter in TX A and skip TX B audit projection. */
+    @Test
+    @DisplayName("Invalid archive counts reject in TX A without triggering TX B projection")
+    void onCourseEvent_archivedCountsInvalid_skipsIsolatedAuditProjection() {
+        // GIVEN
+        CourseAuditEvent event = CourseAuditEvent.builder()
+                .eventType("COURSE_COHORT_ARCHIVED")
+                .cohortId(TestOrganizations.ORGANIZATION_ID).build();
+        when(courseAuditProperties.isEnabled()).thenReturn(true);
+        when(courseAuditParser.parse(any(JsonNode.class))).thenReturn(CourseAuditParseResult.parsed(event));
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        when(cohortArchivedParser.parse(any())).thenReturn(CohortArchivedParseResult.invalid("bad counts"));
+        // WHEN
+        courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ARCHIVED"));
+        // THEN
+        verifyNoInteractions(courseAuditProjector, cohortOutcomeIngestion);
+        verify(deadLetterPublisher).publish(eq(TOPIC), anyString(), anyString(), anyString());
     }
 
     /** Disabling audit avoids parsing and projection but preserves ingestion. */

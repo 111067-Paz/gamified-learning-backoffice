@@ -145,7 +145,7 @@ class AuditCourseBackfillMigrationIntegrationTest {
         List<Map<String, Object>> expected = rows();
         assertThat(expected).hasSize(TYPES.size() * NAMING_VARIANTS.size());
         assertSnapshots();
-        jdbc.execute("TRUNCATE administration.audit_entry, reporting.processed_event");
+        truncateAuditEntry("administration.audit_entry, reporting.processed_event");
         project(events.getFirst());
         UUID overlapId = jdbc.queryForObject("SELECT id FROM administration.audit_entry", UUID.class);
         malformedAndExcluded(mapper);
@@ -340,7 +340,7 @@ class AuditCourseBackfillMigrationIntegrationTest {
      * @throws SQLException if replay fails
      */
     private void assertLegacyTimestampFallbacks() throws SQLException {
-        jdbc.execute("TRUNCATE reporting.ingested_event, administration.audit_entry");
+        truncateAuditEntry("reporting.ingested_event, administration.audit_entry");
         jdbc.execute("ALTER TABLE reporting.ingested_event ALTER COLUMN occurred_at DROP NOT NULL");
         try {
             Instant before = Instant.now().minusSeconds(CLOCK_TOLERANCE_SECONDS);
@@ -371,6 +371,18 @@ class AuditCourseBackfillMigrationIntegrationTest {
                 + "(event_id, source_team, topic, event_type, producer, occurred_at, organization_id, payload) "
                 + "VALUES (?, 'T02', 'courses.events', 'COURSE_COHORT_AI_TOGGLED', 'course-service', NULL, ?, ?::jsonb)",
                 UUID.randomUUID().toString(), ORGANIZATION, json);
+    }
+
+    /** Truncates tables including append-only audit_entry inside test setup.
+     * @param tables comma-separated table names
+     */
+    private void truncateAuditEntry(String tables) {
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE " + tables);
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 
     /** Re-executes SQL rather than only checking Flyway's applied history.

@@ -28,4 +28,16 @@ public interface ProcessedEventRegistry {
      * @return true when this is the first accepted event
      */
     boolean shouldProcessPlatformEvent(String eventId, String eventType, String sourceTopic, String consumer);
+
+    /**
+     * Read-only duplicate probe without inserting a marker.
+     *
+     * @param organizationId organization identifier
+     * @param eventId unique event identifier
+     * @param consumer logical consumer name
+     * @return true when already recorded for this organization and consumer
+     */
+    default boolean isProcessed(UUID organizationId, String eventId, String consumer) {
+        return false;
+    }
 }

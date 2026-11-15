@@ -178,4 +178,19 @@ class JpaProcessedEventRegistryTest {
                 .isInstanceOf(IllegalArgumentException.class);
         verify(processedEventRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("isProcessed delegates cleanly without inserting markers")
+    void isProcessed_checksInputsAndDelegates() {
+        // GIVEN
+        when(processedEventRepository.existsByOrganizationIdAndConsumerAndEventId(
+                TestOrganizations.ORGANIZATION_ID, CONSUMER, EVENT_ID)).thenReturn(true);
+
+        // WHEN / THEN
+        assertThat(registry.isProcessed(null, EVENT_ID, CONSUMER)).isFalse();
+        assertThat(registry.isProcessed(TestOrganizations.ORGANIZATION_ID, " ", CONSUMER)).isFalse();
+        assertThat(registry.isProcessed(TestOrganizations.ORGANIZATION_ID, EVENT_ID, "")).isFalse();
+        assertThat(registry.isProcessed(TestOrganizations.ORGANIZATION_ID, EVENT_ID, CONSUMER)).isTrue();
+        verify(processedEventRepository, never()).save(any());
+    }
 }

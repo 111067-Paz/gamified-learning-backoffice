@@ -51,6 +51,9 @@ public final class CourseAuditEventParser {
     /** State field used in activation and archive diffs. */
     private static final String STATUS = "status";
 
+    /** Column width of administration.audit_entry.correlation_id. */
+    private static final int MAX_CORRELATION_ID_LENGTH = 100;
+
     /** Injected JSON codec, shared with the existing ingestion pipeline. */
     private final ObjectMapper objectMapper;
 
@@ -99,6 +102,23 @@ public final class CourseAuditEventParser {
     }
 
     /**
+     * Strips NUL characters and bounds correlation ids to column width.
+     * @param correlationId raw correlation id, possibly null
+     * @return bounded nonblank correlation id without NUL, or null
+     */
+    public static String normalizeCorrelationId(String correlationId) {
+        if (correlationId == null) {
+            return null;
+        }
+        String clean = correlationId.replace("\u0000", "").trim();
+        if (clean.isEmpty()) {
+            return null;
+        }
+        return clean.length() > MAX_CORRELATION_ID_LENGTH
+                ? clean.substring(0, MAX_CORRELATION_ID_LENGTH) : clean;
+    }
+
+    /**
      * Normalizes the common envelope and the type-specific payload facts.
      * @param envelope supported envelope
      * @param type supported action
@@ -113,7 +133,8 @@ public final class CourseAuditEventParser {
                 .organizationId(uuid(envelope, "organization_id", true))
                 .occurredAt(occurredAt(envelope, payload, type))
                 .cohortId(cohortId).courseBaseId(uuid(payload, "course_base_id", false))
-                .actorId(actor(payload, type)).correlationId(text(envelope, "correlation_id", false))
+                .actorId(actor(payload, type))
+                .correlationId(normalizeCorrelationId(text(envelope, "correlation_id", false)))
                 .entityKey(buildEntityKey(cohortId));
         Map<String, Object> values = new LinkedHashMap<>();
         switch (type) {
