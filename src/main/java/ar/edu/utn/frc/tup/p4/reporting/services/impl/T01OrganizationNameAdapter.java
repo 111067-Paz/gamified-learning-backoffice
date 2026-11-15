@@ -39,6 +39,12 @@ import java.util.concurrent.ConcurrentHashMap;
         havingValue = "true")
 public class T01OrganizationNameAdapter implements OrganizationNamePort {
 
+    /**
+     * Maximum raw {@code logo_url} length retained in memory; covers a 512 KB
+     * base64 data URL without retaining multi-megabyte unvalidated payloads.
+     */
+    private static final int MAX_RAW_LOGO_URL_LENGTH = 700_000;
+
     /** Client to T01 with base path {@code /api/users}, injected by name. */
     private final RestClient t01OrganizationRestClient;
 
@@ -126,7 +132,9 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
                 .flatMap(T01OrganizationNameAdapter::profileOf)
                 .orElse(null);
         final String slug = trimOrNull(dto.map(T01OrganizationDto::getSlug).orElse(null));
-        final String rawLogoUrl = trimOrNull(dto.map(T01OrganizationDto::getLogoUrl).orElse(null));
+        final String rawLogoUrl = capRawLogoUrl(
+                trimOrNull(dto.map(T01OrganizationDto::getLogoUrl).orElse(null)),
+                organizationId);
         final Duration orgTtl = profile != null
                 ? properties.getCacheTtl()
                 : properties.getFailureTtl();
@@ -203,6 +211,15 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
         return value != null && !value.isBlank() ? value.trim() : null;
     }
 
+    private static String capRawLogoUrl(final String value, final UUID organizationId) {
+        if (value == null || value.length() <= MAX_RAW_LOGO_URL_LENGTH) {
+            return value;
+        }
+        log.warn("Discarding oversized T01 logo_url ({} chars) for organization {}",
+                value.length(), organizationId);
+        return null;
+    }
+
     private static boolean isBlank(final String value) {
         return value == null || value.isBlank();
     }
@@ -251,8 +268,9 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
 
         private CachedOrganization withLogo(
                 final String resolvedLogo, final Instant expiresAt) {
+            final String retainedRaw = resolvedLogo != null ? null : rawLogoUrl;
             return new CachedOrganization(
-                    profile, slug, rawLogoUrl, resolvedLogo, true, orgExpiresAt, expiresAt);
+                    profile, slug, retainedRaw, resolvedLogo, true, orgExpiresAt, expiresAt);
         }
 
         private boolean isAnyValidAt(final Instant now) {

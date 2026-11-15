@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -532,6 +533,99 @@ class T01OrganizationNameAdapterTest {
                 "http://[invalid", "/api/users", httpsGateway, ORGANIZATION_ID));
         assertNull(T01LogoUriValidator.toValidatedRelativeUri(
                 "https://api.platform.test/api/users/logo.png", "/api/users", new T01ClientProperties(), ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(
+                "https://api.platform.test/api/users/me", "/api/users", httpsGateway, ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(
+                "https://api.platform.test/api/users/public/", "/api/users", httpsGateway, ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(
+                "https://api.platform.test/api/users/organizations/1%2Fadmin/logo",
+                "/api/users", httpsGateway, ORGANIZATION_ID));
+        assertNull(T01LogoUriValidator.toValidatedRelativeUri(
+                "https://api.platform.test/api/users/organizations/1/logo;v=1",
+                "/api/users", httpsGateway, ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("Preserves percent-encoded spaces, retries 401 on protected logos, refuses redirects and caps oversized payloads")
+    void logoDownload_percentEncodingRetryTimeoutRedirectAndCap_handledSafely() throws IOException {
+        // GIVEN 1: %20 in public logo path & query must arrive un-double-encoded at WireMock
+        byte[] png = pngBytes(20, 10);
+        UUID encodedOrg = UUID.fromString("40000000-0000-4000-8000-000000000010");
+        String encodedPath = "/api/users/public/organizations/utn/logo%20v2.png?name=a%20b";
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, encodedOrg)).thenReturn("tok-enc");
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + encodedOrg)).willReturn(okJson(
+                "{\"id\":\"" + encodedOrg + "\",\"slug\":\"enc\",\"display_name\":\"Encoded\",\"logo_url\":\""
+                        + encodedPath + "\"}")));
+        gateway.stubFor(get(urlEqualTo(encodedPath))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "image/png").withBody(png)));
+
+        // GIVEN 2: HTTP 401 on protected logo endpoint triggers token invalidation and 1 retry
+        UUID retryOrg = UUID.fromString("40000000-0000-4000-8000-000000000011");
+        String protectedPath = "/api/users/organizations/" + retryOrg + "/logo";
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, retryOrg))
+                .thenReturn("tok-org", "tok-expired", "tok-fresh");
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + retryOrg))
+                .withHeader("Authorization", equalTo("Bearer tok-org"))
+                .willReturn(okJson("{\"id\":\"" + retryOrg + "\",\"slug\":\"retry\",\"display_name\":\"Retry\","
+                        + "\"logo_url\":\"" + protectedPath + "\"}")));
+        gateway.stubFor(get(urlEqualTo(protectedPath)).inScenario("logo-401")
+                .whenScenarioStateIs(STARTED)
+                .withHeader("Authorization", equalTo("Bearer tok-expired"))
+                .willReturn(aResponse().withStatus(HttpStatus.UNAUTHORIZED.value()))
+                .willSetStateTo("retried"));
+        gateway.stubFor(get(urlEqualTo(protectedPath)).inScenario("logo-401")
+                .whenScenarioStateIs("retried")
+                .withHeader("Authorization", equalTo("Bearer tok-fresh"))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "image/png").withBody(png)));
+
+        // GIVEN 3: HTTP 302 redirect and read timeout both degrade to empty without following external redirects
+        UUID redirectOrg = UUID.fromString("40000000-0000-4000-8000-000000000012");
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, redirectOrg)).thenReturn("tok-redir");
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + redirectOrg)).willReturn(okJson(
+                "{\"id\":\"" + redirectOrg + "\",\"slug\":\"redir\",\"display_name\":\"Redir\","
+                        + "\"logo_url\":\"/api/users/public/redir.png\"}")));
+        gateway.stubFor(get(urlEqualTo("/api/users/public/redir.png"))
+                .willReturn(aResponse().withStatus(302)
+                        .withHeader("Location", "https://evil.example/secret.png")));
+
+        UUID timeoutOrg = UUID.fromString("40000000-0000-4000-8000-000000000013");
+        users.setReadTimeoutMs(150);
+        RestClient shortTimeoutClient = T01OrganizationRestClientFactory.create(
+                RestClient.builder(), gateway.baseUrl(), users);
+        T01OrganizationNameAdapter timeoutAdapter = new T01OrganizationNameAdapter(
+                shortTimeoutClient, tokenProvider, properties, users, gatewayProperties, clock);
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, timeoutOrg)).thenReturn("tok-slow");
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + timeoutOrg)).willReturn(okJson(
+                "{\"id\":\"" + timeoutOrg + "\",\"slug\":\"slow\",\"display_name\":\"Slow\","
+                        + "\"logo_url\":\"/api/users/public/slow.png\"}")));
+        gateway.stubFor(get(urlEqualTo("/api/users/public/slow.png"))
+                .willReturn(aResponse().withStatus(200).withFixedDelay(400)
+                        .withHeader("Content-Type", "image/png").withBody(png)));
+
+        UUID bloatedRawOrg = UUID.fromString("40000000-0000-4000-8000-000000000014");
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, bloatedRawOrg)).thenReturn("tok-bloat");
+        String hugeDataUrl = "data:image/png;base64," + "A".repeat(700_100);
+        gateway.stubFor(get(urlEqualTo("/api/users/organizations/" + bloatedRawOrg)).willReturn(okJson(
+                "{\"id\":\"" + bloatedRawOrg + "\",\"slug\":\"\",\"display_name\":\"Bloated\",\"logo_url\":\""
+                        + hugeDataUrl + "\"}")));
+
+        // WHEN
+        Optional<String> encodedLogo = adapter.logoDataUrl(encodedOrg);
+        Optional<String> retriedLogo = adapter.logoDataUrl(retryOrg);
+        Optional<String> redirectLogo = adapter.logoDataUrl(redirectOrg);
+        Optional<String> timedOutLogo = timeoutAdapter.logoDataUrl(timeoutOrg);
+        Optional<String> bloatedLogo = adapter.logoDataUrl(bloatedRawOrg);
+
+        // THEN
+        assertTrue(encodedLogo.isPresent());
+        gateway.verify(1, getRequestedFor(urlEqualTo(encodedPath)));
+        assertTrue(retriedLogo.isPresent());
+        verify(tokenProvider).invalidateForOrganization(AUDIENCE, SCOPE, retryOrg);
+        verify(tokenProvider, times(3)).tokenForOrganization(AUDIENCE, SCOPE, retryOrg);
+        assertTrue(redirectLogo.isEmpty());
+        gateway.verify(1, getRequestedFor(urlEqualTo("/api/users/public/redir.png")));
+        assertTrue(timedOutLogo.isEmpty());
+        assertTrue(bloatedLogo.isEmpty());
     }
 
     private static byte[] pngBytes(final int width, final int height) throws IOException {

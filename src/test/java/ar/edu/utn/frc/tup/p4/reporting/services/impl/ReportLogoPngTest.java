@@ -257,6 +257,32 @@ class ReportLogoPngTest {
         assertNull(ReportLogoPng.bytesToPngDataUrl(new byte[] {1, 2, 3, 4}, "image/jpeg", ORGANIZATION_ID));
     }
 
+    @Test
+    @DisplayName("Allows benign 'Online =' text nodes while rejecting UTF-16BOM scripts and data-URL event handlers")
+    void svgSanitizer_benignTextAndUtf16AndDataUrlEvents_enforcedCleanly() throws IOException {
+        // GIVEN
+        String benignSvg = "<svg xmlns='http://www.w3.org/2000/svg' width='64' height='32'>"
+                + "<text x='4' y='18'>Online = 10</text></svg>";
+        String utf16Body = "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>";
+        byte[] bodyBytes = utf16Body.getBytes(StandardCharsets.UTF_16BE);
+        byte[] withBom = new byte[2 + bodyBytes.length];
+        withBom[0] = (byte) 0xFE;
+        withBom[1] = (byte) 0xFF;
+        System.arraycopy(bodyBytes, 0, withBom, 2, bodyBytes.length);
+        String unsafeDataUrl = svgUrl("<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>");
+
+        // WHEN
+        String benignPng = ReportLogoPng.bytesToPngDataUrl(
+                benignSvg.getBytes(StandardCharsets.UTF_8), "image/svg+xml", ORGANIZATION_ID);
+        String utf16Rejected = ReportLogoPng.bytesToPngDataUrl(withBom, "image/svg+xml", ORGANIZATION_ID);
+        String dataUrlRejected = ReportLogoPng.toPngDataUrl(unsafeDataUrl, ORGANIZATION_ID);
+
+        // THEN
+        assertNotNull(decode(benignPng));
+        assertNull(utf16Rejected);
+        assertNull(dataUrlRejected);
+    }
+
     private static byte[] jpeg(final int width, final int height) throws IOException {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpeg", out);

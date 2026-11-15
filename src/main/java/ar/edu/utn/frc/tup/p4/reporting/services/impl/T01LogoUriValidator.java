@@ -30,6 +30,18 @@ final class T01LogoUriValidator {
     /** Leading slash for normalized paths. */
     private static final String SLASH = "/";
 
+    /** Public prefix permitted for unauthenticated T01 logo downloads. */
+    private static final String PUBLIC_PREFIX = "/public/";
+
+    /** Authenticated organization route prefix under {@code /api/users}. */
+    private static final String ORGANIZATIONS_PREFIX = "/organizations/";
+
+    /** Exact trailing logo endpoint suffix on an organization route. */
+    private static final String LOGO_SEGMENT = "/logo";
+
+    /** Extended logo endpoint path prefix on an organization route. */
+    private static final String LOGO_PREFIX = "/logo/";
+
     /** Characters disallowed in logo URLs. */
     private static final Pattern FORBIDDEN_CHARS =
             Pattern.compile("[\\\\{}\\s\\p{Cntrl}]");
@@ -106,9 +118,35 @@ final class T01LogoUriValidator {
                 || containsTraversal(rawPath) || containsTraversal(decodedPath)) {
             return null;
         }
-        final String relative = rawPath.substring(basePath.length());
+        final String rawRelative = rawPath.substring(basePath.length());
+        final String decodedRelative = decodedPath.substring(basePath.length());
+        if (!isAllowedLogoRelativePath(rawRelative)
+                || !isAllowedLogoRelativePath(decodedRelative)) {
+            return null;
+        }
         return parsed.getRawQuery() != null
-                ? relative + "?" + parsed.getRawQuery() : relative;
+                ? rawRelative + "?" + parsed.getRawQuery() : rawRelative;
+    }
+
+    private static boolean isAllowedLogoRelativePath(final String relativePath) {
+        if (relativePath.contains(DOUBLE_SLASH) || relativePath.indexOf(';') >= 0) {
+            return false;
+        }
+        if (relativePath.startsWith(PUBLIC_PREFIX)) {
+            return relativePath.length() > PUBLIC_PREFIX.length();
+        }
+        if (!relativePath.startsWith(ORGANIZATIONS_PREFIX)) {
+            return false;
+        }
+        final String afterOrganization = relativePath.substring(
+                ORGANIZATIONS_PREFIX.length());
+        final int slashIndex = afterOrganization.indexOf('/');
+        if (slashIndex <= 0) {
+            return false;
+        }
+        final String afterId = afterOrganization.substring(slashIndex);
+        return LOGO_SEGMENT.equals(afterId)
+                || afterId.startsWith(LOGO_PREFIX);
     }
 
     private static boolean containsTraversal(final String path) {

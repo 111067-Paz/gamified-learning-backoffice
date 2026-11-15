@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.configs.t01;
 
 import ar.edu.utn.frc.tup.p4.common.integration.IdempotentRetryInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.RequestIdPropagationInterceptor;
+import java.io.IOException;
+import java.net.HttpURLConnection;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -30,7 +32,15 @@ public final class T01OrganizationRestClientFactory {
                                     final String gatewayBaseUrl,
                                     final T01UsersClientProperties users) {
         final SimpleClientHttpRequestFactory requestFactory =
-                new SimpleClientHttpRequestFactory();
+                new SimpleClientHttpRequestFactory() {
+                    @Override
+                    protected void prepareConnection(
+                            final HttpURLConnection connection,
+                            final String httpMethod) throws IOException {
+                        super.prepareConnection(connection, httpMethod);
+                        connection.setInstanceFollowRedirects(false);
+                    }
+                };
         requestFactory.setConnectTimeout(
                 Duration.ofMillis(users.getConnectTimeoutMs()));
         requestFactory.setReadTimeout(

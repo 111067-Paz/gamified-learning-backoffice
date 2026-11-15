@@ -18,7 +18,6 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.Locale;
@@ -80,13 +79,6 @@ final class ReportLogoPng {
     private static final Set<String> RASTER_MIMES = Set.of(
             "image/jpeg", "image/jpg", "image/webp");
 
-    /** Detects a root SVG element in an SVG payload. */
-    private static final Pattern SVG_ROOT_TAG = Pattern.compile("(?is).*<\\s*svg\\b.*");
-
-    /** Rejects active script, event-handler or foreignObject payloads inside SVGs. */
-    private static final Pattern UNSAFE_SVG_PATTERN = Pattern.compile(
-            "(?is)(<\\s*script\\b|\\bon[a-z]+\\s*=|javascript:|<\\s*foreignObject\\b)");
-
     private ReportLogoPng() {
         // Static pieces only: nothing to build.
     }
@@ -113,7 +105,7 @@ final class ReportLogoPng {
                 return PNG_PREFIX + Base64.getEncoder().encodeToString(bytes);
             }
             if (MIME_SVG.equals(mime)) {
-                if (!isSafeSvg(bytes)) {
+                if (!SvgLogoSanitizer.isSafeSvg(bytes)) {
                     log.warn("Rejected unsafe SVG logo bytes for organization {}", organizationId);
                     return null;
                 }
@@ -126,7 +118,7 @@ final class ReportLogoPng {
             return null;
         } catch (IOException | TranscoderException | RuntimeException unreadable) {
             log.warn("The {} logo of organization {} could not be drawn as PNG: "
-                    + "left out of the report", mime, organizationId, unreadable);
+                    + "left out of the report ({})", mime, organizationId, unreadable.getMessage());
             return null;
         }
     }
@@ -155,11 +147,15 @@ final class ReportLogoPng {
                 requireWithinBudget(bytes);
                 return dataUrl;
             }
+            if (SVG_KIND.equals(kind) && !SvgLogoSanitizer.isSafeSvg(bytes)) {
+                log.warn("Rejected unsafe SVG logo data URL for organization {}", organizationId);
+                return null;
+            }
             final byte[] png = SVG_KIND.equals(kind) ? fromSvg(bytes) : fromRaster(bytes);
             return PNG_PREFIX + Base64.getEncoder().encodeToString(png);
         } catch (IOException | TranscoderException | RuntimeException unreadable) {
             log.warn("The {} logo of organization {} could not be drawn as PNG: "
-                    + "left out of the report", kind, organizationId, unreadable);
+                    + "left out of the report ({})", kind, organizationId, unreadable.getMessage());
             return null;
         }
     }
@@ -172,12 +168,6 @@ final class ReportLogoPng {
         final String rawMime = semicolon >= 0 ? contentType.substring(0, semicolon) : contentType;
         final String trimmed = rawMime.trim().toLowerCase(Locale.ROOT);
         return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private static boolean isSafeSvg(final byte[] bytes) {
-        final String svg = new String(bytes, StandardCharsets.UTF_8);
-        return SVG_ROOT_TAG.matcher(svg).matches()
-                && !UNSAFE_SVG_PATTERN.matcher(svg).find();
     }
 
     // A raster is decoded only after its header says it fits: a small, well
