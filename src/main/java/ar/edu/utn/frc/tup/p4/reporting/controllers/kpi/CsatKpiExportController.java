@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
@@ -81,6 +82,7 @@ public class CsatKpiExportController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.CSAT_READ, legacyRoles = {"ADMIN", "PROFESSOR"},
             sensitive = true)
+    @ResolveAuditActor
     public ResponseEntity<byte[]> exportCourseKpis(
             @Parameter(description = "Course identifier", required = true)
             @PathVariable("courseId") final String courseId,

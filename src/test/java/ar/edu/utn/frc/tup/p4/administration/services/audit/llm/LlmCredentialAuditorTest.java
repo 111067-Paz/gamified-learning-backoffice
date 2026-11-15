@@ -7,10 +7,13 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActor;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditInvocationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.FacadeAuditWriter;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.impl.LlmProviderServiceImpl;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -39,7 +42,10 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Verifies safe credential metadata and exclusion of request secrets. */
@@ -180,6 +186,33 @@ class LlmCredentialAuditorTest {
         assertEquals("credential/ABCDEF12", record.getEntityKey());
         assertEquals(displayName == null || displayName.isBlank() ? null : displayName,
                 record.getEntityLabel());
+    }
+
+    /** Fails fast when organization context is absent before remote mutations. */
+    @Test
+    @DisplayName("Missing organization context fails fast inside captureContext")
+    void captureContext_missingOrganization_throwsForbidden() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        reset(actorResolver, correlationResolver);
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class, () -> auditor.captureContext());
+        // THEN
+        assertEquals(BackofficeErrorCode.ORGANIZATION_REQUIRED, thrown.getErrorCode());
+        verifyNoInteractions(writer, actorResolver, correlationResolver);
+    }
+
+    /** Uses pre-captured context even when thread-locals are later cleared. */
+    @Test
+    @DisplayName("Pre-captured context stays valid after clearing request attributes")
+    void created_capturedContextAfterRequestCleared_retainsCapturedMetadata() {
+        // GIVEN
+        AuditInvocationContext context = auditor.captureContext();
+        RequestContextHolder.resetRequestAttributes();
+        // WHEN
+        auditor.created(context, summary());
+        // THEN
+        assertIdentity(recorded());
     }
 
     /** Builds the safe upstream summary, never a request snapshot.

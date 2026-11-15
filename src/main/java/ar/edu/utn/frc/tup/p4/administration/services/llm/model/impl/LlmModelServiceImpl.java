@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.model.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelStatus;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditInvocationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.llm.LlmModelAuditor;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
@@ -57,6 +58,7 @@ public class LlmModelServiceImpl implements LlmModelService {
      */
     @Override
     public LlmModelDto activateModel(UUID modelId) {
+        AuditInvocationContext auditContext = auditor.captureContext();
         List<LlmModelDto> models = modelsBeforeMutation();
         LlmModelDto before = findModel(models, modelId);
         LlmModelDto previousActive = models.stream()
@@ -64,7 +66,7 @@ public class LlmModelServiceImpl implements LlmModelService {
                 .findFirst().orElse(null);
         LlmModelDto activated = client.activateModel(modelId);
         if (before == null || before.getStatus() != LlmModelStatus.ACTIVE) {
-            auditor.activated(modelId, before, previousActive, activated);
+            auditor.activated(auditContext, modelId, before, previousActive, activated);
         }
         return activated;
     }
@@ -74,9 +76,10 @@ public class LlmModelServiceImpl implements LlmModelService {
      */
     @Override
     public void deleteModel(UUID modelId) {
+        AuditInvocationContext auditContext = auditor.captureContext();
         LlmModelDto before = findModel(modelsBeforeMutation(), modelId);
         client.deleteModel(modelId);
-        auditor.deleted(modelId, before);
+        auditor.deleted(auditContext, modelId, before);
     }
 
     /**
@@ -84,8 +87,9 @@ public class LlmModelServiceImpl implements LlmModelService {
      */
     @Override
     public LlmModelDto deployModel(DeployModelRequestDto request) {
+        AuditInvocationContext auditContext = auditor.captureContext();
         LlmModelDto deployed = client.deployModel(request);
-        auditor.created(deployed, request.getCredentialId());
+        auditor.created(auditContext, deployed, request.getCredentialId());
         return deployed;
     }
 

@@ -8,9 +8,12 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActor;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditInvocationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.FacadeAuditWriter;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,8 +38,11 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Verifies safe model snapshots and trusted actor metadata. */
@@ -195,6 +201,35 @@ class LlmModelAuditorTest {
         assertNull(snapshot.get("status"));
         assertNull(snapshot.get("max_tokens"));
         assertEquals(CREDENTIAL_ID.toString(), snapshot.get("credential_id"));
+    }
+
+    /** Fails fast when organization context is absent before remote mutations. */
+    @Test
+    @DisplayName("Missing organization context fails fast inside captureContext")
+    void captureContext_missingOrganization_throwsForbidden() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        reset(actorResolver, correlationResolver);
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class, () -> auditor.captureContext());
+        // THEN
+        assertEquals(BackofficeErrorCode.ORGANIZATION_REQUIRED, thrown.getErrorCode());
+        verifyNoInteractions(writer, actorResolver, correlationResolver);
+    }
+
+    /** Uses pre-captured context even when thread-locals are later cleared. */
+    @Test
+    @DisplayName("Pre-captured context stays valid after clearing request attributes")
+    void activated_capturedContextAfterRequestCleared_retainsCapturedMetadata() {
+        // GIVEN
+        AuditInvocationContext context = auditor.captureContext();
+        RequestContextHolder.resetRequestAttributes();
+        LlmModelDto before = model(LlmModelStatus.APPROVED);
+        LlmModelDto after = model(LlmModelStatus.ACTIVE);
+        // WHEN
+        auditor.activated(context, MODEL_ID, before, null, after);
+        // THEN
+        recorded("LLM_MODEL_ACTIVATED");
     }
 
     /** Captures one write and checks common metadata.

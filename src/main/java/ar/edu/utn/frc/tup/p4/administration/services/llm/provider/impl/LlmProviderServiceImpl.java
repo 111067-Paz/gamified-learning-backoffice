@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditInvocationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.llm.LlmCredentialAuditor;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
@@ -89,8 +90,9 @@ public class LlmProviderServiceImpl implements LlmProviderService {
             throw new LlmProviderException(HttpStatus.BAD_REQUEST, "display_name cannot be blank");
         }
 
+        AuditInvocationContext auditContext = auditor.captureContext();
         ProviderCredentialSummaryDto created = client.createProviderCredential(request);
-        auditor.created(created);
+        auditor.created(auditContext, created);
         return created;
     }
 
@@ -102,10 +104,11 @@ public class LlmProviderServiceImpl implements LlmProviderService {
         if (credentialId == null) {
             throw new LlmProviderException(HttpStatus.BAD_REQUEST, "credential_id cannot be null");
         }
+        AuditInvocationContext auditContext = auditor.captureContext();
         ProviderCredentialSummaryDto before = credentialBeforeDisable(credentialId);
         client.disableProviderCredential(credentialId);
         if (before == null || !"DISABLED".equalsIgnoreCase(before.getStatus())) {
-            auditor.deleted(credentialId, before);
+            auditor.deleted(auditContext, credentialId, before);
         }
     }
 

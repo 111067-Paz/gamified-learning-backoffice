@@ -2,19 +2,19 @@ package ar.edu.utn.frc.tup.p4.administration.services.audit.llm;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
-import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActor;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditInvocationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditKeys;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.FacadeAuditWriter;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Records successful T07 model mutations in independent local transactions. */
@@ -31,14 +31,31 @@ public class LlmModelAuditor {
     /** Shared trusted request correlation. */
     private final AuditCorrelationResolver correlationResolver;
 
+    /** Resolves tenant and actor before calling T07 so missing context fails first.
+     * @return immutable context snapshot for audit persistence
+     */
+    public AuditInvocationContext captureContext() {
+        return AuditInvocationContext.capture(actorResolver, correlationResolver);
+    }
+
     /** Records the deployed model, never credential contents.
      * @param model successful T07 response
      * @param credentialId safe reference from the deployment request
      */
     public void created(LlmModelDto model, UUID credentialId) {
+        created(captureContext(), model, credentialId);
+    }
+
+    /** Records the deployed model using context captured prior to the T07 call.
+     * @param context pre-captured tenant and actor metadata
+     * @param model successful T07 response
+     * @param credentialId safe reference from the deployment request
+     */
+    public void created(AuditInvocationContext context, LlmModelDto model, UUID credentialId) {
         Map<String, Object> after = snapshot(model.getId(), model);
         after.put("credential_id", text(credentialId));
-        record(AuditActions.LLM_MODEL_CREATED, model.getId(), model, null, after);
+        writer.write(entry(context, AuditActions.LLM_MODEL_CREATED, model.getId(), model)
+                .newValue(after).build());
     }
 
     /** Records activation using prior metadata when the pre-read succeeded.
@@ -49,6 +66,17 @@ public class LlmModelAuditor {
      */
     public void activated(UUID modelId, LlmModelDto before,
                           LlmModelDto previousActive, LlmModelDto after) {
+        activated(captureContext(), modelId, before, previousActive, after);
+    }
+
+    /** Records activation using context captured prior to the T07 call.
+     * @param context pre-captured tenant and actor metadata
+     * @param modelId requested model identifier
+     * @param before target before activation, or null
+     * @param previousActive displaced model, or null
+     * @param after successful activation response */
+    public void activated(AuditInvocationContext context, UUID modelId, LlmModelDto before,
+                          LlmModelDto previousActive, LlmModelDto after) {
         Map<String, Object> oldValue = new LinkedHashMap<>();
         oldValue.put("id", text(modelId));
         oldValue.put("status", before == null ? null : text(before.getStatus()));
@@ -57,8 +85,8 @@ public class LlmModelAuditor {
         Map<String, Object> newValue = new LinkedHashMap<>();
         newValue.put("id", text(modelId));
         newValue.put("status", text(after.getStatus()));
-        record(AuditActions.LLM_MODEL_ACTIVATED, modelId,
-                before == null ? after : before, oldValue, newValue);
+        writer.write(entry(context, AuditActions.LLM_MODEL_ACTIVATED, modelId,
+                before == null ? after : before).oldValue(oldValue).newValue(newValue).build());
     }
 
     /** Records successful deletion with safe metadata from its pre-read.
@@ -66,7 +94,17 @@ public class LlmModelAuditor {
      * @param before target before deletion, or null
      */
     public void deleted(UUID modelId, LlmModelDto before) {
-        record(AuditActions.LLM_MODEL_DELETED, modelId, before, snapshot(modelId, before), null);
+        deleted(captureContext(), modelId, before);
+    }
+
+    /** Records deletion using context captured prior to the T07 call.
+     * @param context pre-captured tenant and actor metadata
+     * @param modelId requested model identifier
+     * @param before target before deletion, or null
+     */
+    public void deleted(AuditInvocationContext context, UUID modelId, LlmModelDto before) {
+        writer.write(entry(context, AuditActions.LLM_MODEL_DELETED, modelId, before)
+                .oldValue(snapshot(modelId, before)).build());
     }
 
     /** Builds only allowlisted plain values, including readable max_tokens.
@@ -87,27 +125,27 @@ public class LlmModelAuditor {
         return value;
     }
 
-    /** Writes common routing metadata after remote success.
+    /** Builds common routing fields after remote success.
+     * @param context pre-captured tenant and actor metadata
      * @param action successful action
      * @param modelId remote identifier
      * @param model optional display metadata
-     * @param before safe prior snapshot
-     * @param after safe resulting snapshot
-     */
-    private void record(String action, UUID modelId, LlmModelDto model,
-                        Map<String, Object> before, Map<String, Object> after) {
-        AuditActor actor = actorResolver.current();
+     * @return builder pre-populated with routing fields */
+    private AuditRecord.AuditRecordBuilder entry(AuditInvocationContext context, String action,
+                                                 UUID modelId, LlmModelDto model) {
+        AuditInvocationContext resolved = Objects.requireNonNull(context, "Audit context must not be null");
         String provider = known(model == null ? null : model.getProvider(), UNKNOWN);
         String name = known(model == null ? null : model.getModelName(), "model-" + modelId);
         String version = known(model == null ? null : model.getModelVersion(), UNKNOWN);
-        writer.write(AuditRecord.builder()
-                .organizationId(OrganizationContext.requireOrganizationId())
+        return AuditRecord.builder()
+                .organizationId(resolved.getOrganizationId())
                 .eventType(action).entityType(AuditEntityTypes.LLM_MODEL)
                 .entityKey(AuditKeys.model(provider, name, version))
                 .entityLabel(label(modelId, model))
-                .actorId(actor.getActorId()).actorRole(actor.getActorRole()).actorKind(actor.getActorKind())
-                .correlationId(correlationResolver.current())
-                .oldValue(before).newValue(after).build());
+                .actorId(resolved.getActor().getActorId())
+                .actorRole(resolved.getActor().getActorRole())
+                .actorKind(resolved.getActor().getActorKind())
+                .correlationId(resolved.getCorrelationId());
     }
 
     /** Keeps the human label available even when T07 omits optional metadata.

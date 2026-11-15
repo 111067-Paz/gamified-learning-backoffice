@@ -7,10 +7,15 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActor;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditInvocationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.llm.LlmCredentialAuditor;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -45,6 +50,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -53,6 +59,14 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
 public class LlmProviderServiceImplTest {
+
+    /** Pre-captured audit context shared across mutation tests. */
+    private static final AuditInvocationContext AUDIT_CONTEXT = AuditInvocationContext.builder()
+            .organizationId(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"))
+            .actor(AuditActor.builder().actorId("admin-id").actorRole("ADMIN")
+                    .actorKind(AuditActorKind.PERSON).build())
+            .correlationId("request-1")
+            .build();
 
     @Mock
     private LlmProviderClient client;
@@ -306,6 +320,7 @@ public class LlmProviderServiceImplTest {
                 .createdAt(Instant.now())
                 .build();
 
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.createProviderCredential(request)).thenReturn(expected);
 
         // WHEN
@@ -316,8 +331,9 @@ public class LlmProviderServiceImplTest {
         assertEquals(credentialId, actual.getCredentialId());
         assertEquals("anthropic", actual.getProviderKey());
         InOrder order = inOrder(client, auditor);
+        order.verify(auditor).captureContext();
         order.verify(client).createProviderCredential(request);
-        order.verify(auditor).created(expected);
+        order.verify(auditor).created(AUDIT_CONTEXT, expected);
     }
 
     @Test
@@ -372,6 +388,7 @@ public class LlmProviderServiceImplTest {
     public void disableCredential_whenIdIsValid_shouldDelegateToClient() {
         // GIVEN
         UUID credentialId = UUID.randomUUID();
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         doNothing().when(client).disableProviderCredential(credentialId);
 
         // WHEN
@@ -379,9 +396,10 @@ public class LlmProviderServiceImplTest {
 
         // THEN
         InOrder order = inOrder(client, auditor);
+        order.verify(auditor).captureContext();
         order.verify(client).listProviderCredentials();
         order.verify(client).disableProviderCredential(credentialId);
-        order.verify(auditor).deleted(credentialId, null);
+        order.verify(auditor).deleted(AUDIT_CONTEXT, credentialId, null);
     }
 
     @Test
@@ -606,7 +624,8 @@ public class LlmProviderServiceImplTest {
                 () -> service.createCredential(request));
         // THEN
         assertSame(failure, thrown);
-        verifyNoInteractions(auditor);
+        verify(auditor).captureContext();
+        verifyNoMoreInteractions(auditor);
     }
 
     /** Pre-read metadata is passed only after successful disabling. */
@@ -617,15 +636,17 @@ public class LlmProviderServiceImplTest {
         UUID id = UUID.randomUUID();
         ProviderCredentialSummaryDto summary = ProviderCredentialSummaryDto.builder()
                 .credentialId(id).providerKey("openai").displayName("Primary").status("ACTIVE").build();
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.listProviderCredentials()).thenReturn(List.of(
                 ProviderCredentialSummaryDto.builder().credentialId(UUID.randomUUID()).build(), summary));
         // WHEN
         service.disableCredential(id);
         // THEN
         InOrder order = inOrder(client, auditor);
+        order.verify(auditor).captureContext();
         order.verify(client).listProviderCredentials();
         order.verify(client).disableProviderCredential(id);
-        order.verify(auditor).deleted(id, summary);
+        order.verify(auditor).deleted(AUDIT_CONTEXT, id, summary);
     }
 
     /** Empty remote catalogues still allow the fallback audit identity. */
@@ -634,12 +655,14 @@ public class LlmProviderServiceImplTest {
     void disableCredential_emptyCatalogue_auditsWithFallback() {
         // GIVEN
         UUID id = UUID.randomUUID();
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.listProviderCredentials()).thenReturn(List.of());
         // WHEN
         service.disableCredential(id);
         // THEN
+        verify(auditor).captureContext();
         verify(client).disableProviderCredential(id);
-        verify(auditor).deleted(id, null);
+        verify(auditor).deleted(AUDIT_CONTEXT, id, null);
     }
 
     /** Repeated disable calls must not produce duplicate rows. */
@@ -654,7 +677,8 @@ public class LlmProviderServiceImplTest {
         service.disableCredential(id);
         // THEN
         verify(client).disableProviderCredential(id);
-        verifyNoInteractions(auditor);
+        verify(auditor).captureContext();
+        verifyNoMoreInteractions(auditor);
     }
 
     /** Covers not-found and remote failure paths. */
@@ -670,7 +694,8 @@ public class LlmProviderServiceImplTest {
         LlmProviderException thrown = assertThrows(LlmProviderException.class, () -> service.disableCredential(id));
         // THEN
         assertSame(failure, thrown);
-        verifyNoInteractions(auditor);
+        verify(auditor).captureContext();
+        verifyNoMoreInteractions(auditor);
     }
 
     /** Metadata failures cannot block disabling or leak sensitive diagnostics. */
@@ -680,6 +705,7 @@ public class LlmProviderServiceImplTest {
         // GIVEN
         UUID id = UUID.randomUUID();
         LlmProviderException failure = new LlmProviderException(HttpStatus.BAD_GATEWAY, "sk-SECRET-123 " + id);
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.listProviderCredentials()).thenThrow(failure);
         Logger logger = (Logger) LoggerFactory.getLogger(LlmProviderServiceImpl.class);
         ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -690,9 +716,10 @@ public class LlmProviderServiceImplTest {
             service.disableCredential(id);
             // THEN
             InOrder order = inOrder(client, auditor);
+            order.verify(auditor).captureContext();
             order.verify(client).listProviderCredentials();
             order.verify(client).disableProviderCredential(id);
-            order.verify(auditor).deleted(id, null);
+            order.verify(auditor).deleted(AUDIT_CONTEXT, id, null);
             assertEquals(1, logs.list.size());
             ILoggingEvent event = logs.list.getFirst();
             assertEquals(Level.WARN, event.getLevel());
@@ -703,6 +730,40 @@ public class LlmProviderServiceImplTest {
             logger.detachAppender(logs);
             logs.stop();
         }
+    }
+
+    /** Fails fast before calling T07 when organization context is absent. */
+    @Test
+    @DisplayName("createCredential aborts before calling T07 when organization is missing")
+    void createCredential_missingOrganization_abortsBeforeClient() {
+        // GIVEN
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("openai").displayName("Primary").build();
+        BackofficeException failure = new BackofficeException(
+                HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_REQUIRED, Map.of(), "Missing organization");
+        when(auditor.captureContext()).thenThrow(failure);
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class,
+                () -> service.createCredential(request));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(client);
+    }
+
+    /** Fails fast before calling T07 when organization context is absent. */
+    @Test
+    @DisplayName("disableCredential aborts before calling T07 when organization is missing")
+    void disableCredential_missingOrganization_abortsBeforeClient() {
+        // GIVEN
+        BackofficeException failure = new BackofficeException(
+                HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_REQUIRED, Map.of(), "Missing organization");
+        when(auditor.captureContext()).thenThrow(failure);
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class,
+                () -> service.disableCredential(UUID.randomUUID()));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(client);
     }
 
     /** Discovery is not a credential lifecycle mutation. */

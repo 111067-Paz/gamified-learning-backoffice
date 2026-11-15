@@ -5,10 +5,15 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmFunction;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelStatus;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActor;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditInvocationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.llm.LlmModelAuditor;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -24,6 +29,7 @@ import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -49,6 +55,14 @@ class LlmModelServiceImplTest {
 
     /** Stable remote model identifier. */
     private static final UUID MODEL_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
+    /** Pre-captured audit context shared across mutation tests. */
+    private static final AuditInvocationContext AUDIT_CONTEXT = AuditInvocationContext.builder()
+            .organizationId(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"))
+            .actor(AuditActor.builder().actorId("admin-id").actorRole("ADMIN")
+                    .actorKind(AuditActorKind.PERSON).build())
+            .correlationId("request-1")
+            .build();
 
     /** Remote administration client. */
     @Mock
@@ -190,6 +204,7 @@ class LlmModelServiceImplTest {
     void activateModel_validId_returnsClientResult() {
         // GIVEN
         LlmModelDto activated = sampleModel(LlmModelStatus.ACTIVE);
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.activateModel(MODEL_ID)).thenReturn(activated);
 
         // WHEN
@@ -198,7 +213,8 @@ class LlmModelServiceImplTest {
         // THEN
         assertSame(activated, result);
         verify(client).activateModel(MODEL_ID);
-        verify(auditor).activated(MODEL_ID, null, null, activated);
+        verify(auditor).captureContext();
+        verify(auditor).activated(AUDIT_CONTEXT, MODEL_ID, null, null, activated);
     }
 
     /** Failed remote transitions never reach the auditor. */
@@ -217,7 +233,7 @@ class LlmModelServiceImplTest {
         // THEN
         assertEquals(status, exception.getStatusCode());
         assertEquals(message, exception.getReason());
-        verifyNoInteractions(auditor);
+        verify(auditor).captureContext();
     }
 
     /** Verifies deleteModel delegation and its observable result. */
@@ -225,12 +241,14 @@ class LlmModelServiceImplTest {
     @DisplayName("deleteModel delegates the id to the client")
     void deleteModel_validId_delegatesToClient() {
         // GIVEN
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         // WHEN
         service.deleteModel(MODEL_ID);
 
         // THEN
+        verify(auditor).captureContext();
         verify(client).deleteModel(MODEL_ID);
-        verify(auditor).deleted(MODEL_ID, null);
+        verify(auditor).deleted(AUDIT_CONTEXT, MODEL_ID, null);
     }
 
     /** Verifies deployModel delegation and its observable result. */
@@ -247,6 +265,7 @@ class LlmModelServiceImplTest {
                 .maxTokens(800)
                 .build();
         LlmModelDto deployed = sampleModel(LlmModelStatus.PENDING_REVIEW);
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.deployModel(request)).thenReturn(deployed);
 
         // WHEN
@@ -254,8 +273,9 @@ class LlmModelServiceImplTest {
 
         // THEN
         assertSame(deployed, result);
+        verify(auditor).captureContext();
         verify(client).deployModel(request);
-        verify(auditor).created(deployed, request.getCredentialId());
+        verify(auditor).created(AUDIT_CONTEXT, deployed, request.getCredentialId());
     }
 
     /** Pre-read failures never prevent the remote mutation. */
@@ -264,14 +284,16 @@ class LlmModelServiceImplTest {
     @DisplayName("activateModel tolerates a failed pre-read")
     void activateModel_preReadFails_stillMutatesAndAudits(HttpStatus status) {
         // GIVEN
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.listEvaluatorModels()).thenThrow(new LlmModelException(status, "Unavailable"));
         LlmModelDto after = sampleModel(LlmModelStatus.ACTIVE);
         when(client.activateModel(MODEL_ID)).thenReturn(after);
         // WHEN
         service.activateModel(MODEL_ID);
         // THEN
+        verify(auditor).captureContext();
         verify(client).activateModel(MODEL_ID);
-        verify(auditor).activated(MODEL_ID, null, null, after);
+        verify(auditor).activated(AUDIT_CONTEXT, MODEL_ID, null, null, after);
     }
 
     /** Pre-read failures never prevent the remote mutation. */
@@ -280,13 +302,15 @@ class LlmModelServiceImplTest {
     @DisplayName("deleteModel tolerates a failed pre-read")
     void deleteModel_preReadFails_stillMutatesAndAudits(HttpStatus status) {
         // GIVEN
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.listEvaluatorModels()).thenThrow(new LlmModelException(status, "Unavailable"));
 
         // WHEN
         service.deleteModel(MODEL_ID);
         // THEN
+        verify(auditor).captureContext();
         verify(client).deleteModel(MODEL_ID);
-        verify(auditor).deleted(MODEL_ID, null);
+        verify(auditor).deleted(AUDIT_CONTEXT, MODEL_ID, null);
     }
 
     /** Metadata must be captured before T07 changes the active model. */
@@ -294,6 +318,7 @@ class LlmModelServiceImplTest {
     @DisplayName("Activation audits only after remote success")
     void activateModel_knownModels_auditsPriorMetadata() {
         // GIVEN
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         LlmModelDto before = sampleModel(LlmModelStatus.APPROVED);
         LlmModelDto previous = sampleModel(LlmModelStatus.ACTIVE);
         previous.setId(UUID.randomUUID());
@@ -304,9 +329,10 @@ class LlmModelServiceImplTest {
         service.activateModel(MODEL_ID);
         // THEN
         InOrder order = inOrder(client, auditor);
+        order.verify(auditor).captureContext();
         order.verify(client).listEvaluatorModels();
         order.verify(client).activateModel(MODEL_ID);
-        order.verify(auditor).activated(MODEL_ID, before, previous, after);
+        order.verify(auditor).activated(AUDIT_CONTEXT, MODEL_ID, before, previous, after);
         order.verifyNoMoreInteractions();
     }
 
@@ -322,7 +348,7 @@ class LlmModelServiceImplTest {
         service.activateModel(MODEL_ID);
         // THEN
         verify(client).activateModel(MODEL_ID);
-        verifyNoInteractions(auditor);
+        verify(auditor).captureContext();
     }
 
     /** Successful deletion retains the prior model metadata. */
@@ -330,15 +356,17 @@ class LlmModelServiceImplTest {
     @DisplayName("Deletion audits only after remote success")
     void deleteModel_knownModel_auditsPriorMetadata() {
         // GIVEN
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         LlmModelDto before = sampleModel(LlmModelStatus.APPROVED);
         when(client.listEvaluatorModels()).thenReturn(List.of(before));
         // WHEN
         service.deleteModel(MODEL_ID);
         // THEN
         InOrder order = inOrder(client, auditor);
+        order.verify(auditor).captureContext();
         order.verify(client).listEvaluatorModels();
         order.verify(client).deleteModel(MODEL_ID);
-        order.verify(auditor).deleted(MODEL_ID, before);
+        order.verify(auditor).deleted(AUDIT_CONTEXT, MODEL_ID, before);
         order.verifyNoMoreInteractions();
     }
 
@@ -354,7 +382,7 @@ class LlmModelServiceImplTest {
         LlmModelException thrown = assertThrows(LlmModelException.class, () -> service.deleteModel(MODEL_ID));
         // THEN
         assertSame(failure, thrown);
-        verifyNoInteractions(auditor);
+        verify(auditor).captureContext();
     }
 
     /** Rejected deployments must not record a creation. */
@@ -370,7 +398,7 @@ class LlmModelServiceImplTest {
         LlmModelException thrown = assertThrows(LlmModelException.class, () -> service.deployModel(request));
         // THEN
         assertSame(failure, thrown);
-        verifyNoInteractions(auditor);
+        verify(auditor).captureContext();
     }
 
     /** A non-active target must be audited even without a prior active model. */
@@ -378,6 +406,7 @@ class LlmModelServiceImplTest {
     @DisplayName("Activation without a previous active model records the target")
     void activateModel_noPreviousActive_auditsTarget() {
         // GIVEN
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         LlmModelDto before = sampleModel(LlmModelStatus.APPROVED);
         LlmModelDto after = sampleModel(LlmModelStatus.ACTIVE);
         when(client.listEvaluatorModels()).thenReturn(List.of(before));
@@ -385,7 +414,8 @@ class LlmModelServiceImplTest {
         // WHEN
         service.activateModel(MODEL_ID);
         // THEN
-        verify(auditor).activated(MODEL_ID, before, null, after);
+        verify(auditor).captureContext();
+        verify(auditor).activated(AUDIT_CONTEXT, MODEL_ID, before, null, after);
     }
 
     /** Unknown target metadata does not veto a successful activation. */
@@ -393,6 +423,7 @@ class LlmModelServiceImplTest {
     @DisplayName("Activation with an unrelated model uses only available metadata")
     void activateModel_targetNotListed_auditsRemoteSuccess() {
         // GIVEN
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         LlmModelDto other = sampleModel(LlmModelStatus.APPROVED);
         other.setId(UUID.randomUUID());
         LlmModelDto after = sampleModel(LlmModelStatus.ACTIVE);
@@ -401,7 +432,8 @@ class LlmModelServiceImplTest {
         // WHEN
         service.activateModel(MODEL_ID);
         // THEN
-        verify(auditor).activated(MODEL_ID, null, null, after);
+        verify(auditor).captureContext();
+        verify(auditor).activated(AUDIT_CONTEXT, MODEL_ID, null, null, after);
     }
 
     /** A null pre-read is treated as unavailable optional metadata. */
@@ -409,12 +441,62 @@ class LlmModelServiceImplTest {
     @DisplayName("Deletion accepts a null pre-read result")
     void deleteModel_nullPreRead_auditsKnownId() {
         // GIVEN
+        when(auditor.captureContext()).thenReturn(AUDIT_CONTEXT);
         when(client.listEvaluatorModels()).thenReturn(null);
         // WHEN
         service.deleteModel(MODEL_ID);
         // THEN
+        verify(auditor).captureContext();
         verify(client).deleteModel(MODEL_ID);
-        verify(auditor).deleted(MODEL_ID, null);
+        verify(auditor).deleted(AUDIT_CONTEXT, MODEL_ID, null);
+    }
+
+    /** Fails fast before calling T07 when organization context is absent. */
+    @Test
+    @DisplayName("deployModel aborts before calling T07 when organization is missing")
+    void deployModel_missingOrganization_abortsBeforeClient() {
+        // GIVEN
+        BackofficeException failure = new BackofficeException(
+                HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_REQUIRED, Map.of(), "Missing organization");
+        when(auditor.captureContext()).thenThrow(failure);
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class,
+                () -> service.deployModel(DeployModelRequestDto.builder().build()));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(client);
+    }
+
+    /** Fails fast before calling T07 when organization context is absent. */
+    @Test
+    @DisplayName("activateModel aborts before calling T07 when organization is missing")
+    void activateModel_missingOrganization_abortsBeforeClient() {
+        // GIVEN
+        BackofficeException failure = new BackofficeException(
+                HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_REQUIRED, Map.of(), "Missing organization");
+        when(auditor.captureContext()).thenThrow(failure);
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class,
+                () -> service.activateModel(MODEL_ID));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(client);
+    }
+
+    /** Fails fast before calling T07 when organization context is absent. */
+    @Test
+    @DisplayName("deleteModel aborts before calling T07 when organization is missing")
+    void deleteModel_missingOrganization_abortsBeforeClient() {
+        // GIVEN
+        BackofficeException failure = new BackofficeException(
+                HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_REQUIRED, Map.of(), "Missing organization");
+        when(auditor.captureContext()).thenThrow(failure);
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class,
+                () -> service.deleteModel(MODEL_ID));
+        // THEN
+        assertSame(failure, thrown);
+        verifyNoInteractions(client);
     }
 
     /** Builds the remote model fixture.
