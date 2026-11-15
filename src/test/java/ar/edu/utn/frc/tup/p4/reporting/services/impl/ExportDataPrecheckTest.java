@@ -275,5 +275,26 @@ class ExportDataPrecheckTest {
         precheck.requireData(ExportType.PARAMETERS_AUDIT, null, ORGANIZATION_ID, filter, null);
         // THEN
         verify(parameterAuditRows).hasRows(filter, ORGANIZATION_ID);
+        verify(parameterAuditRows).exceedsLimit(filter, ORGANIZATION_ID);
         verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
-    }}
+    }
+
+    /** Audit exports over MAX_AUDIT_ROWS fail in precheck instead of queueing a doomed async job. */
+    @Test
+    @DisplayName("requireData refuses PARAMETERS_AUDIT exceeding MAX_AUDIT_ROWS with BACKOFFICE_REPORT_TOO_LARGE")
+    void requireData_auditBeyondMaxRows_throwsTooLarge() {
+        // GIVEN
+        AuditHistoryFilter filter = AuditHistoryFilter.NONE;
+        when(parameterAuditRows.hasRows(filter, ORGANIZATION_ID)).thenReturn(true);
+        when(parameterAuditRows.exceedsLimit(filter, ORGANIZATION_ID)).thenReturn(true);
+
+        // WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> precheck.requireData(ExportType.PARAMETERS_AUDIT, null, ORGANIZATION_ID, filter, null));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_REPORT_TOO_LARGE, thrown.getErrorCode());
+        assertEquals(Map.of("limit", ParameterAuditRows.MAX_AUDIT_ROWS), thrown.getParams());
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
+    }
+}

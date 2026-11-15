@@ -82,6 +82,17 @@ public class ParameterAuditRows {
         return auditReadService.hasEntries(filter == null ? AuditHistoryFilter.NONE : filter, organizationId);
     }
 
+    /** Checks whether matching rows exceed the export cap without loading entries.
+     * @param filter optional normalized filters
+     * @param organizationId owning organization
+     * @return true when matching entries exceed {@link #MAX_AUDIT_ROWS}
+     */
+    public boolean exceedsLimit(final AuditHistoryFilter filter, final UUID organizationId) {
+        Objects.requireNonNull(organizationId, "An audit export needs the organization of the job");
+        return auditReadService.exceedsLimit(
+                filter == null ? AuditHistoryFilter.NONE : filter, organizationId, MAX_AUDIT_ROWS);
+    }
+
     /** Formats one immutable historical snapshot.
      * @param entry stored audit entry
      * @param names directory names for missing historical actors

@@ -23,4 +23,12 @@ public interface AuditExportReadService {
      * @return whether any entry matches
      */
     boolean hasEntries(AuditHistoryFilter filter, UUID organizationId);
+
+    /** Checks whether matching entries exceed the export cap without loading rows.
+     * @param filter normalized filters
+     * @param organizationId owning organization
+     * @param maxRows maximum accepted result size
+     * @return true when matching entries exceed {@code maxRows}
+     */
+    boolean exceedsLimit(AuditHistoryFilter filter, UUID organizationId, int maxRows);
 }

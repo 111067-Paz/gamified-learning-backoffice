@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -18,10 +20,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -60,16 +65,29 @@ class AuditExportReadServiceImplTest {
 
     /** Overflow must reject rather than produce a misleading partial file. */
     @Test
-    @DisplayName("A result beyond the cap fails instead of silently truncating")
+    @DisplayName("A result beyond the cap fails with BACKOFFICE_REPORT_TOO_LARGE instead of truncating")
     void findEntries_overLimit_rejectsExport() {
         // GIVEN
         when(repository.findAll(anySpecification(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(new AuditEntry(), new AuditEntry())));
         // WHEN
-        IllegalStateException error = assertThrows(IllegalStateException.class,
+        BusinessRuleViolationException error = assertThrows(BusinessRuleViolationException.class,
                 () -> service.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, 1));
         // THEN
-        assertThat(error).hasMessage("Audit export exceeds the maximum row count");
+        assertThat(error.getErrorCode()).isEqualTo(BackofficeErrorCode.BACKOFFICE_REPORT_TOO_LARGE);
+        assertThat(error.getParams()).isEqualTo(Map.of("limit", 1));
+        assertThat(error).hasMessage("The audit export covers more than 1 entries; narrow its filters or period");
+    }
+
+    /** Count precheck reports overflow only when matching rows exceed the cap. */
+    @Test
+    @DisplayName("exceedsLimit uses repository count without loading rows")
+    void exceedsLimit_matchingCount_returnsExpectedBoolean() {
+        // GIVEN
+        when(repository.count(anySpecification())).thenReturn(2L, 3L);
+        // WHEN / THEN
+        assertFalse(service.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, 2));
+        assertTrue(service.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, 2));
     }
 
     /** Invalid caps must not execute an unbounded query.
@@ -121,6 +139,7 @@ class AuditExportReadServiceImplTest {
         assertThrows(NullPointerException.class,
                 () -> service.findEntries(AuditHistoryFilter.NONE, null, null, 1));
         assertThrows(NullPointerException.class, () -> service.hasEntries(AuditHistoryFilter.NONE, null));
+        assertThrows(NullPointerException.class, () -> service.exceedsLimit(AuditHistoryFilter.NONE, null, 1));
         // THEN
         verifyNoInteractions(repository);
     }

@@ -171,6 +171,20 @@ class ParameterAuditRowsTest {
         verifyNoInteractions(names);
     }
 
+    /** Precheck limit delegates using the shared MAX_AUDIT_ROWS constant. */
+    @Test
+    @DisplayName("exceedsLimit forwards the normalized filter, tenant and MAX_AUDIT_ROWS cap")
+    void exceedsLimit_withFilter_delegatesWithMaxAuditRows() {
+        // GIVEN
+        when(reader.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+                .thenReturn(true);
+        // WHEN
+        boolean result = rows.exceedsLimit(null, ORGANIZATION);
+        // THEN
+        assertThat(result).isTrue();
+        verify(reader).exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS);
+    }
+
     /** Creates an audit entry without invoking any recorder.
      * @param actorName stored historical name
      * @return fixture row
