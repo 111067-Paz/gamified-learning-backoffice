@@ -105,7 +105,7 @@ public class AuditSnapshotSanitizer {
      * @return cleaned scalar or MASK
      */
     private Object sanitizePlainValue(Object value, String path, String keyHint) {
-        if (StringUtils.hasText(keyHint) && isSensitive(keyHint)) {
+        if (value instanceof CharSequence && StringUtils.hasText(keyHint) && isSensitive(keyHint)) {
             LOG.warn("Masked the sensitive key {} ({}) of an audit event", path, keyHint);
             return MASK;
         }

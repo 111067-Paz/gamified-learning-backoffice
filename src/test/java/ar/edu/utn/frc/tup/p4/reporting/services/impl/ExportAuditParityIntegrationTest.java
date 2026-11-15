@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.administration.controllers.audit.AdministrativeAudi
 import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditExportReadService;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.AdministrativeAuditQueryServiceImpl;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.AuditExportReadServiceImpl;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -81,6 +84,8 @@ class ExportAuditParityIntegrationTest {
     private final AdministrativeAuditController controller;
     /** Real export formatter with administration read port. */
     private final ParameterAuditRows exportRows;
+    /** Administration export boundary under test for offset-probe limit enforcement. */
+    private final AuditExportReadService auditReadService;
     /** Persisted filter codec. */
     private final AuditExportFilterCodec codec;
     /** Direct fixture and role management. */
@@ -163,6 +168,27 @@ class ExportAuditParityIntegrationTest {
         }
         assertThat(actual).isNotEmpty().containsExactlyElementsOf(expected);
         assertThat(actual).allSatisfy(row -> assertThat(row).doesNotContain("Foreign entry"));
+    }
+
+    /** Verifies limit probing respects tenant scope under the worker role without full count queries. */
+    @Test
+    @DisplayName("exceedsLimit enforces tenant cap at exact boundary under backoffice_rls")
+    void exceedsLimit_exactBoundaryUnderWorkerRole_respectsTenantAndCap() {
+        // GIVEN
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setReadOnly(true);
+        // WHEN
+        Boolean atLimit = transaction.execute(status -> {
+            jdbc.execute("SET LOCAL ROLE backoffice_rls");
+            return auditReadService.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, ROW_COUNT);
+        });
+        Boolean overLimit = transaction.execute(status -> {
+            jdbc.execute("SET LOCAL ROLE backoffice_rls");
+            return auditReadService.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, ROW_COUNT - 1);
+        });
+        // THEN
+        assertThat(atLimit).isFalse();
+        assertThat(overLimit).isTrue();
     }
 
     /** Builds representative selections including R8/S8.

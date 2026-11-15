@@ -47,7 +47,7 @@ BEGIN
         RETURN result;
     END IF;
 
-    IF key_hint IS NOT NULL THEN
+    IF key_hint IS NOT NULL AND jsonb_typeof(snapshot) = 'string' THEN
         norm_hint := lower(regexp_replace(key_hint, '[^A-Za-z0-9]', '', 'g'));
         IF norm_hint <> 'maxtokens'
            AND norm_hint ~ '(apikey|token|password|secret|authorization|privatekey)' THEN
@@ -176,7 +176,7 @@ BEGIN
                AND normalized_entity_key IS NOT NULL
                AND normalized_entity_key <> 'maxtokens'
                AND normalized_entity_key ~ '(apikey|token|password|secret|authorization|privatekey)'
-               AND jsonb_typeof(value) NOT IN ('object', 'array', 'null')
+               AND jsonb_typeof(value) = 'string'
                AND value IS DISTINCT FROM to_jsonb('****'::text))
     ) THEN
         RAISE WARNING 'Audit backfill contains sensitive keys; review historical snapshots without logging their values.';
