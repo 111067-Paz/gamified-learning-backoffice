@@ -14,6 +14,12 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -26,6 +32,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -37,6 +44,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -67,6 +75,12 @@ class ExportAuditorTest {
     /** Database tenant scope for synchronous transactions. */
     @Mock
     private TenantContext tenantContext;
+    /** Operational metrics registry for skipped platform audits. */
+    @Mock
+    private MeterRegistry meterRegistry;
+    /** Counter returned when tenant context is absent. */
+    @Mock
+    private Counter skippedCounter;
     /** Component under test. */
     @InjectMocks
     private ExportAuditor auditor;
@@ -195,17 +209,35 @@ class ExportAuditorTest {
                 "courses_count", 0), recorded().getNewValue());
     }
 
-    /** Legacy jobs without a tenant cannot create an audit row. */
+    /** Legacy jobs without a tenant emit a warning and increment the skip metric. */
     @Test
-    @DisplayName("Job without organization skips the audit writer")
+    @DisplayName("Job without organization skips the audit writer, warns and increments counter")
     void requested_missingOrganization_skipsWrite() {
         // GIVEN
         ExportJob job = job(ExportType.PARAMETERS_AUDIT);
         job.setOrganizationId(null);
-        // WHEN
-        auditor.requested(job, null);
-        // THEN
-        verifyNoInteractions(recorder, actorResolver, correlationResolver, tenantContext);
+        when(meterRegistry.counter(ExportAuditor.SKIPPED_COUNTER,
+                "reason", ExportAuditor.REASON_MISSING_ORGANIZATION,
+                "export_type", "PARAMETERS_AUDIT")).thenReturn(skippedCounter);
+        Logger logger = (Logger) LoggerFactory.getLogger(ExportAuditor.class);
+        Level previousLevel = logger.getLevel();
+        logger.setLevel(Level.WARN);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            // WHEN
+            auditor.requested(job, null);
+            // THEN
+            verifyNoInteractions(recorder, actorResolver, correlationResolver, tenantContext);
+            verify(skippedCounter).increment();
+            assertTrue(logs.list.stream().anyMatch(event -> event.getLevel() == Level.WARN
+                    && event.getFormattedMessage().contains("PARAMETERS_AUDIT")));
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+            logger.setLevel(previousLevel);
+        }
     }
 
     /** Audit failures must reach the acceptance transaction. */
@@ -223,16 +255,34 @@ class ExportAuditorTest {
         assertEquals(failure, thrown);
     }
 
-    /** Platform synchronous downloads have no tenant to audit. */
+    /** Platform synchronous downloads have no tenant to audit, so warn and meter them. */
     @Test
-    @DisplayName("Synchronous platform export without organization skips audit")
+    @DisplayName("Synchronous platform export without organization warns, counters and skips audit")
     void recordSync_missingOrganization_skipsWrite() {
         // GIVEN
         RequestContextHolder.resetRequestAttributes();
-        // WHEN
-        auditor.recordSync("CSAT", ExportFormat.CSV, "en", null, Map.of());
-        // THEN
-        verifyNoInteractions(recorder, tenantContext, actorResolver, correlationResolver);
+        when(meterRegistry.counter(ExportAuditor.SKIPPED_COUNTER,
+                "reason", ExportAuditor.REASON_MISSING_ORGANIZATION,
+                "export_type", "CSAT")).thenReturn(skippedCounter);
+        Logger logger = (Logger) LoggerFactory.getLogger(ExportAuditor.class);
+        Level previousLevel = logger.getLevel();
+        logger.setLevel(Level.WARN);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            // WHEN
+            auditor.recordSync("CSAT", ExportFormat.CSV, "en", null, Map.of());
+            // THEN
+            verifyNoInteractions(recorder, tenantContext, actorResolver, correlationResolver);
+            verify(skippedCounter).increment();
+            assertTrue(logs.list.stream().anyMatch(event -> event.getLevel() == Level.WARN
+                    && event.getFormattedMessage().contains("CSAT")));
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+            logger.setLevel(previousLevel);
+        }
     }
 
     /** Synchronous writes apply tenant scope in their own transaction. */

@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryColumn;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryExportService;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -35,6 +36,12 @@ import java.util.UUID;
 @Slf4j
 public class ExportAuditor {
 
+    /** Metric incremented when a platform-level export skips tenant-scoped auditing. */
+    static final String SKIPPED_COUNTER = "backoffice_audit_skipped_total";
+    /** Low-cardinality reason tag when organization context is absent. */
+    static final String REASON_MISSING_ORGANIZATION = "missing_organization";
+    /** Fallback tag value when export type metadata is unavailable. */
+    private static final String UNKNOWN_EXPORT_TYPE = "UNKNOWN";
     /** Period key. */
     private static final String PERIOD = "period";
     /** Period start key. */
@@ -50,17 +57,20 @@ public class ExportAuditor {
     private final AuditCorrelationResolver correlationResolver;
     /** Applies tenant scope to synchronous export transactions. */
     private final TenantContext tenantContext;
+    /** Operational metrics registry for skipped platform audit traces. */
+    private final MeterRegistry meterRegistry;
 
     /** Records a saved job before dispatch in the caller's transaction.
      * @param job persisted metadata, including the target organization
      * @param request accepted request, or null for organization summaries
      */
     public void requested(final ExportJob job, final ExportRequestDto request) {
+        String exportType = job.getExportType() == null ? UNKNOWN_EXPORT_TYPE : job.getExportType().name();
         if (job.getOrganizationId() == null) {
-            log.info("Skipping export audit without organization context");
+            recordSkipped("Skipping export audit without organization context: export_type={}", exportType);
             return;
         }
-        Map<String, Object> snapshot = metadata(job.getExportType().name(), job.getFormat(), job.getLanguage());
+        Map<String, Object> snapshot = metadata(exportType, job.getFormat(), job.getLanguage());
         snapshot.put("job_id", job.getId().toString());
         if (job.getCourseId() != null) {
             snapshot.put("course_id", job.getCourseId());
@@ -77,7 +87,7 @@ public class ExportAuditor {
                 && definition.get(PERIOD_FROM) != null && definition.get(PERIOD_TO) != null) {
             snapshot.put(PERIOD, Map.of(PERIOD_FROM, definition.get(PERIOD_FROM), PERIOD_TO, definition.get(PERIOD_TO)));
         }
-        record(job.getOrganizationId(), job.getExportType().name(), job.getFormat(), job.getCourseId(), snapshot);
+        record(job.getOrganizationId(), exportType, job.getFormat(), job.getCourseId(), snapshot);
     }
 
     /** Writes synchronous metadata before the generated file is returned.
@@ -91,7 +101,7 @@ public class ExportAuditor {
                            final String courseId, final Map<String, Object> filters) {
         Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
         if (organizationId.isEmpty()) {
-            log.info("Skipping export audit without organization context");
+            recordSkipped("Skipping synchronous export audit without organization context: export_type={}", exportType);
             return;
         }
         tenantContext.apply(ReportScope.forOrganization(organizationId.get()));
@@ -100,6 +110,18 @@ public class ExportAuditor {
             snapshot.put("filters", new LinkedHashMap<>(filters));
         }
         record(organizationId.get(), exportType, format, courseId, snapshot);
+    }
+
+    /** Emits a warning and counts tenantless exports skipped from {@code audit_entry}.
+     * @param message log template expecting the export type
+     * @param exportType export identifier tag
+     */
+    private void recordSkipped(final String message, final String exportType) {
+        String typeTag = exportType == null || exportType.isBlank() ? UNKNOWN_EXPORT_TYPE : exportType;
+        log.warn(message, typeTag);
+        meterRegistry.counter(SKIPPED_COUNTER,
+                "reason", REASON_MISSING_ORGANIZATION,
+                "export_type", typeTag).increment();
     }
 
     /** Reduces organization filters to the period and count, never rows.

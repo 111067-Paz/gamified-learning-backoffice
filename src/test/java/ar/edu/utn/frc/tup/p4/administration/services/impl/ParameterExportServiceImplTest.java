@@ -26,6 +26,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -386,7 +387,8 @@ class ParameterExportServiceImplTest {
     void export_platformWithoutOrganization_skipsAuditAndKeepsLog() {
         // GIVEN
         when(parameterService.findAll()).thenReturn(catalog());
-        ExportAuditor platformAuditor = new ExportAuditor(recorder, actorResolver, correlationResolver, tenantContext);
+        ExportAuditor platformAuditor = new ExportAuditor(
+                recorder, actorResolver, correlationResolver, tenantContext, new SimpleMeterRegistry());
         service = new ParameterExportServiceImpl(parameterService, objectMapper, fileWriters, clock, platformAuditor);
         RequestAttributes previous = RequestContextHolder.getRequestAttributes();
         RequestContextHolder.resetRequestAttributes();

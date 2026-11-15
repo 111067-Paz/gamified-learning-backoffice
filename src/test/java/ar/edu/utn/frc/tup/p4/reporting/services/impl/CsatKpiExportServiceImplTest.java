@@ -19,6 +19,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -445,7 +446,8 @@ class CsatKpiExportServiceImplTest {
     void exportPlatform_platformWithoutOrganization_skipsAuditAndKeepsLog() {
         // GIVEN
         when(csatKpiService.getPlatformKpis()).thenReturn(List.of());
-        ExportAuditor platformAuditor = new ExportAuditor(recorder, actorResolver, correlationResolver, tenantContext);
+        ExportAuditor platformAuditor = new ExportAuditor(
+                recorder, actorResolver, correlationResolver, tenantContext, new SimpleMeterRegistry());
         service = new CsatKpiExportServiceImpl(csatKpiService, nameResolver, fileWriters, clock, platformAuditor);
         RequestAttributes previous = RequestContextHolder.getRequestAttributes();
         RequestContextHolder.resetRequestAttributes();

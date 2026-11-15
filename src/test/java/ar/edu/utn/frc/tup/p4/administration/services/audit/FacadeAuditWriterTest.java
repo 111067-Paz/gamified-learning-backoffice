@@ -20,6 +20,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.TransactionSystemException;
 
 import java.util.Map;
 
@@ -27,7 +28,6 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -158,21 +158,49 @@ class FacadeAuditWriterTest {
         verify(failureCounter).increment();
     }
 
-    /** Verifies programming and contract errors are not hidden. */
+    /** Verifies transaction-manager failures remain fail-open without leaking secrets. */
     @Test
-    @DisplayName("Other runtime failures propagate unchanged after rollback")
-    void write_otherRuntimeFailure_rethrowsOriginal() {
+    @DisplayName("Transaction system failures swallow safely and count the failure")
+    void write_transactionFailure_swallowsCountsAndLogsSafely() {
         // GIVEN
         AuditRecord record = record();
-        IllegalArgumentException failure = new IllegalArgumentException("Invalid audit snapshot");
         when(transactionManager.getTransaction(any())).thenReturn(status);
-        doThrow(failure).when(recorder).record(record);
+        doThrow(new TransactionSystemException(SECRET)).when(transactionManager).commit(status);
+        stubCounter(record);
+        Logger logger = (Logger) LoggerFactory.getLogger(FacadeAuditWriter.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            // WHEN
+            assertDoesNotThrow(() -> writer.write(record));
+            // THEN
+            verify(recorder).record(record);
+            verify(failureCounter).increment();
+            assertEquals(1, logs.list.size());
+            assertEquals("Audit write failed: event_type=LLM_MODEL_CREATED entity_key=openai/evaluator@v1",
+                    logs.list.getFirst().getFormattedMessage());
+            assertFalse(logs.list.getFirst().getFormattedMessage().contains(SECRET));
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
+    /** Verifies unexpected serialization or runtime failures never turn T07 success into 500. */
+    @Test
+    @DisplayName("Unexpected runtime failures swallow after rollback and count the failure")
+    void write_unexpectedRuntimeFailure_swallowsCountsAndLogsSafely() {
+        // GIVEN
+        AuditRecord record = record();
+        when(transactionManager.getTransaction(any())).thenReturn(status);
+        doThrow(new IllegalStateException(SECRET)).when(recorder).record(record);
+        stubCounter(record);
         // WHEN
-        IllegalArgumentException actual = assertThrows(IllegalArgumentException.class, () -> writer.write(record));
+        assertDoesNotThrow(() -> writer.write(record));
         // THEN
-        assertSame(failure, actual);
         verify(transactionManager).rollback(status);
-        verifyNoInteractions(meterRegistry);
+        verify(failureCounter).increment();
     }
 
     /** Verifies null input fails before allocating a transaction. */

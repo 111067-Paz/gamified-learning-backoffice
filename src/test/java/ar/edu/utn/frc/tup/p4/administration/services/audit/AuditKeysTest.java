@@ -11,9 +11,11 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Tests the readable key formats shared by administrative auditors. */
 @Tag("unit")
@@ -116,5 +118,29 @@ class AuditKeysTest {
         assertThrows(NullPointerException.class, () -> AuditKeys.alert(null));
         assertThrows(NullPointerException.class, () -> AuditKeys.manualAlert(null));
         assertThrows(NullPointerException.class, () -> AuditKeys.credential(null));
+    }
+
+    /** Bounds keys longer than 100 chars while keeping distinct suffixes distinguishable. */
+    @Test
+    @DisplayName("Long entity keys stay within column limits without hash collisions")
+    void builders_overMaxLength_boundDeterministicallyAndPreserveUniqueness() {
+        // GIVEN
+        String prefix = "x".repeat(AuditKeys.MAX_LENGTH);
+        String exactBoundary = "y".repeat(AuditKeys.MAX_LENGTH);
+        // WHEN
+        String thresholdA = AuditKeys.threshold(prefix + "-one", "course");
+        String thresholdB = AuditKeys.threshold(prefix + "-two", "course");
+        String credential = AuditKeys.credential("openai", prefix + "-cred");
+        String model = AuditKeys.model("anthropic", prefix, "2026-06");
+        String export = AuditKeys.reportExport(prefix + "-export");
+        // THEN
+        assertEquals(exactBoundary, AuditKeys.threshold(exactBoundary, null));
+        List<String> bounded = List.of(thresholdA, thresholdB, credential, model, export);
+        bounded.forEach(key -> {
+            assertEquals(AuditKeys.MAX_LENGTH, key.length(), key);
+            assertTrue(key.matches(".*~[0-9a-f]{8}$"), key);
+            assertNull(AuditCourseIds.parseOrNull(key), key);
+        });
+        assertNotEquals(thresholdA, thresholdB);
     }
 }

@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.p4.administration.services.audit;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -30,7 +29,7 @@ public class FacadeAuditWriter {
     private final MeterRegistry meterRegistry;
 
     /** Call only after remote success; contract errors still propagate.
-     * The template catches storage failures at write AND commit time.
+     * The template catches storage and transaction failures at any step.
      * @param record action with no remote secrets in its snapshots
      */
     public void write(AuditRecord record) {
@@ -39,7 +38,7 @@ public class FacadeAuditWriter {
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         try {
             transaction.executeWithoutResult(status -> recorder.record(record));
-        } catch (DataAccessException exception) {
+        } catch (RuntimeException exception) {
             // Never log the exception: database diagnostics can contain payloads.
             log.error("Audit write failed: event_type={} entity_key={}", record.getEventType(), record.getEntityKey());
             meterRegistry.counter(FAILURE_COUNTER, "event_type", record.getEventType()).increment();

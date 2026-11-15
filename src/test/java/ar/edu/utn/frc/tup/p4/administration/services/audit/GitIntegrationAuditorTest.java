@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.administration.services.audit;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
+import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -13,6 +15,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.Map;
 import java.util.UUID;
@@ -60,6 +65,12 @@ class GitIntegrationAuditorTest {
     /** Auditor under test. */
     @InjectMocks
     private GitIntegrationAuditor auditor;
+
+    /** Clears synthetic request attributes after each test. */
+    @AfterEach
+    void clearRequestContext() {
+        RequestContextHolder.resetRequestAttributes();
+    }
 
     /** Checks the complete switch record and its strict payload allowlist. */
     @Test
@@ -150,6 +161,39 @@ class GitIntegrationAuditorTest {
         AuditRecord record = recorded();
         assertEquals(AuditActorKind.SYSTEM, record.getActorKind());
         assertNull(record.getActorRole());
+    }
+
+    /** Assigns the MS role when a service initiates the flow. */
+    @Test
+    @DisplayName("A service flow initiator receives the MS role")
+    void installationCompleted_serviceInitiator_recordsServiceWithMsRole() {
+        // GIVEN
+        GitIntegration integration = integration(true);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        // WHEN
+        auditor.installationCompleted(integration, null, "service-id");
+        // THEN
+        AuditRecord record = recorded();
+        assertEquals(AuditActorKind.SERVICE, record.getActorKind());
+        assertEquals("service-id", record.getActorId());
+        assertEquals("MS", record.getActorRole());
+    }
+
+    /** Trims leading and trailing whitespace around persisted flow initiators. */
+    @Test
+    @DisplayName("A padded flow initiator is trimmed before persistence")
+    void installationCompleted_paddedInitiator_trimsActorId() {
+        // GIVEN
+        GitIntegration integration = integration(true);
+        // WHEN
+        auditor.installationCompleted(integration, null, "  " + ADMIN + "  ");
+        // THEN
+        AuditRecord record = recorded();
+        assertEquals(AuditActorKind.PERSON, record.getActorKind());
+        assertEquals(ADMIN, record.getActorId());
+        assertEquals("ADMIN", record.getActorRole());
     }
 
     /** Local write failure must propagate to the enclosing transaction. */

@@ -384,7 +384,7 @@ class AuditOwnActionsIntegrationTest {
     void updateThreshold_auditFailure_rollsBackThresholdAndAudit() {
         // GIVEN
         UUID id = thresholds.createThreshold(thresholdRequest(INITIAL_MIN)).getId();
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        truncateAuditEntries("administration.audit_entry");
         AuditRecorder target = AopTestUtils.getUltimateTargetObject(recorder);
         doAnswer(invocation -> {
             invocation.callRealMethod();
@@ -407,7 +407,7 @@ class AuditOwnActionsIntegrationTest {
     void updateThreshold_postgresInsertFailure_rollsBackThreshold() {
         // GIVEN
         UUID id = thresholds.createThreshold(thresholdRequest(INITIAL_MIN)).getId();
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        truncateAuditEntries("administration.audit_entry");
         rejectAuditInserts();
         // WHEN
         DataAccessException failure = assertThrows(DataAccessException.class,
@@ -561,7 +561,7 @@ class AuditOwnActionsIntegrationTest {
         UUID id = null;
         if (!"CREATED".equals(action)) {
             id = thresholds.createThreshold(thresholdRequest(INITIAL_MIN)).getId();
-            jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+            truncateAuditEntries("administration.audit_entry");
         }
         Instant before = Instant.now();
         // WHEN
@@ -616,7 +616,7 @@ class AuditOwnActionsIntegrationTest {
     void updateThreshold_numericalNoOp_leavesNoAdditionalRow() {
         // GIVEN
         UUID id = thresholds.createThreshold(thresholdRequest(INITIAL_MIN)).getId();
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        truncateAuditEntries("administration.audit_entry");
         // WHEN
         thresholds.updateThreshold(id, thresholdRequest(new BigDecimal("10.0")));
         // THEN
@@ -630,7 +630,7 @@ class AuditOwnActionsIntegrationTest {
     void createThreshold_duplicate_leavesNoAdditionalRow() {
         // GIVEN
         thresholds.createThreshold(thresholdRequest(INITIAL_MIN));
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        truncateAuditEntries("administration.audit_entry");
         // WHEN
         BusinessConflictException failure = assertThrows(BusinessConflictException.class,
                 () -> thresholds.createThreshold(thresholdRequest(INITIAL_MIN)));
@@ -856,8 +856,20 @@ class AuditOwnActionsIntegrationTest {
                 .withZone(ZoneId.of("America/Argentina/Cordoba")).format(entry.getOccurredAt());
     }
 
-    /** Uses TRUNCATE because the audit table is append-only. */
+    /** Uses TRUNCATE while temporarily bypassing the append-only guard. */
     private void cleanTables() {
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry, reporting.alert_threshold");
+        truncateAuditEntries("administration.audit_entry, reporting.alert_threshold");
+    }
+
+    /** Temporarily disables the append-only truncate trigger for cleanup.
+     * @param tables comma-separated tables including {@code audit_entry}
+     */
+    private void truncateAuditEntries(String tables) {
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE TABLE " + tables);
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 }

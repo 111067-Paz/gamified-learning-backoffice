@@ -16,6 +16,9 @@ public class GitIntegrationAuditor {
     /** Role of the administrator who initiated the installation flow. */
     private static final String ADMIN_ROLE = "ADMIN";
 
+    /** Audit role recorded when a service principal initiates a flow. */
+    private static final String SERVICE_ROLE = "MS";
+
     /** Shared writer joining the business transaction. */
     private final AuditRecorder recorder;
 
@@ -68,9 +71,15 @@ public class GitIntegrationAuditor {
         if (!StringUtils.hasText(requestedBy)) {
             return actorResolver.current();
         }
-        AuditActorKind kind = AuditActorResolver.resolveKind(requestedBy);
-        return AuditActor.builder().actorId(requestedBy).actorKind(kind)
-                .actorRole(kind == AuditActorKind.PERSON ? ADMIN_ROLE : null).build();
+        String normalizedActorId = requestedBy.trim();
+        AuditActorKind kind = AuditActorResolver.resolveKind(normalizedActorId);
+        String role = switch (kind) {
+            case PERSON -> ADMIN_ROLE;
+            case SERVICE -> SERVICE_ROLE;
+            case SYSTEM -> null;
+        };
+        return AuditActor.builder().actorId(normalizedActorId).actorKind(kind)
+                .actorRole(role).build();
     }
 
     /** Writes an allowlisted record with the trusted persisted tenant.

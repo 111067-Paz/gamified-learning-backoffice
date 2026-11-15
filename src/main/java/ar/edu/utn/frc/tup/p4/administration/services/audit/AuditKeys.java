@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.p4.administration.services.audit;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
@@ -7,8 +11,14 @@ import java.util.UUID;
 /** Builds readable resource keys, never bare UUIDs interpreted as users. */
 public final class AuditKeys {
 
+    /** Maximum length of {@code administration.audit_entry.entity_key}. */
+    static final int MAX_LENGTH = 100;
+
     /** Number of hexadecimal characters in a shortened identifier. */
     private static final int SHORT_ID_LENGTH = 8;
+
+    /** Separator before the collision-resistant suffix when bounding keys. */
+    private static final String HASH_SEPARATOR = "~";
 
     /** Prefix for automatically evaluated alerts: ALERT-{first8}. */
     private static final String ALERT_PREFIX = "ALERT-";
@@ -42,7 +52,7 @@ public final class AuditKeys {
      */
     public static String threshold(String indicator, String courseId) {
         String key = requireText(indicator);
-        return readable(courseId == null || courseId.isBlank() ? key : key + "@" + courseId);
+        return boundLength(readable(courseId == null || courseId.isBlank() ? key : key + "@" + courseId));
     }
 
     /** Uses the ALERT- prefix for an automatically evaluated alert.
@@ -75,7 +85,7 @@ public final class AuditKeys {
      * @return readable credential key
      */
     public static String credential(String providerKey, String displayName) {
-        return requireText(providerKey) + "/" + requireText(displayName);
+        return boundLength(requireText(providerKey) + "/" + requireText(displayName));
     }
 
     /** Uses provider/model_name@model_version for evaluator models.
@@ -85,7 +95,7 @@ public final class AuditKeys {
      * @return readable model key
      */
     public static String model(String provider, String modelName, String modelVersion) {
-        return requireText(provider) + "/" + requireText(modelName) + "@" + requireText(modelVersion);
+        return boundLength(requireText(provider) + "/" + requireText(modelName) + "@" + requireText(modelVersion));
     }
 
     /** Uses the fixed github key, never an installation identifier.
@@ -100,7 +110,7 @@ public final class AuditKeys {
      * @return readable export key
      */
     public static String reportExport(String exportType) {
-        return readable(requireText(exportType));
+        return boundLength(readable(requireText(exportType)));
     }
 
     /** Rejects missing key components instead of printing null.
@@ -123,5 +133,31 @@ public final class AuditKeys {
             throw new IllegalArgumentException("The audit entity key must not be a UUID");
         }
         return key;
+    }
+
+    /** Caps keys to the column width using a deterministic short suffix.
+     * @param key assembled readable key
+     * @return key within {@link #MAX_LENGTH}
+     */
+    private static String boundLength(String key) {
+        if (key.length() <= MAX_LENGTH) {
+            return key;
+        }
+        String digest = shortHash(key);
+        int prefixLength = MAX_LENGTH - SHORT_ID_LENGTH - HASH_SEPARATOR.length();
+        return key.substring(0, prefixLength) + HASH_SEPARATOR + digest;
+    }
+
+    /** Computes eight lowercase SHA-256 hex chars for oversized key uniqueness.
+     * @param value oversized key
+     * @return eight hex chars
+     */
+    private static String shortHash(String value) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash).substring(0, SHORT_ID_LENGTH);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable", ex);
+        }
     }
 }
