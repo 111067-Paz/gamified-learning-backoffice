@@ -26,6 +26,10 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
@@ -90,6 +94,9 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     /** Reason recorded in the organization history when its override is removed. */
     private static final String REASON_OVERRIDE_REMOVED = "OVERRIDE_REMOVED";
 
+    /** Reason recorded when an organization-owned definition is deprecated. */
+    private static final String REASON_DEFINITION_DELETED = "ORGANIZATION_PARAMETER_DELETED";
+
     /** Scope of a definition whose value no organization may change. */
     private static final String PLATFORM_SCOPE = "PLATFORM";
 
@@ -151,6 +158,9 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
     /** Global parameter history repository for platform-level changes. */
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
+
+    /** Append-only audit entries sharing the caller transaction. */
+    private final AuditRecorder auditRecorder;
 
     /**
      * Returns one page of the active catalog, without the system-setting
@@ -333,6 +343,18 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .parameterType(definition.getParameterType()).updatedBy(saved.getUpdatedBy())
                 .updatedAt(saved.getUpdatedAt()).build();
         parameterChangeRecorder.record(event, List.of(), organizationId);
+        auditRecorder.record(AuditRecord.builder()
+                .organizationId(organizationId)
+                .eventType(AuditActions.PARAMETER_CHANGED)
+                .entityType(AuditEntityTypes.GLOBAL_PARAMETER)
+                .entityKey(INSTITUTIONAL_DOMAINS_PARAMETER)
+                .entityLabel(definition.getName())
+                .actorId(saved.getUpdatedBy())
+                .actorKind(AuditActorKind.SYSTEM)
+                .oldValue(null)
+                .newValue(normalizedDomains)
+                .reason("Initial organization email domain rules")
+                .build());
     }
 
     /**
@@ -344,6 +366,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                                        String actorId) {
         Optional<UUID> organizationIdOpt = OrganizationContext.currentOrganizationId();
         if (organizationIdOpt.isEmpty()) {
+            // Platform changes keep Kafka auditing only:
+            // audit_entry requires an organization.
             return updatePlatformParameter(key, request, idempotencyKey, actorId);
         }
         UUID organizationId = organizationIdOpt.get();
@@ -405,6 +429,17 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         GlobalParameter eventParameter = eventParameter(parameter, savedOverride);
         parameterChangeRecorder.record(eventParameter, previousValue, organizationId);
         publishAuditEvent(AuditActions.PARAMETER_CHANGED, eventParameter, previousValue, actorId, organizationId);
+        auditRecorder.record(AuditRecord.builder()
+                .organizationId(organizationId)
+                .eventType(AuditActions.PARAMETER_CHANGED)
+                .entityType(AuditEntityTypes.GLOBAL_PARAMETER)
+                .entityKey(key)
+                .entityLabel(organizationDefinition == null ? parameter.getName() : organizationDefinition.getName())
+                .actorId(actorId).actorRole(ACTOR_ROLE_ADMIN)
+                .actorKind(AdministrativeAuditActorKind.resolve(actorId))
+                .oldValue(previousValue).newValue(savedOverride.getValue())
+                .reason(history.getReason().isEmpty() ? null : history.getReason())
+                .build());
 
         ParameterResponseDto response = organizationDefinition == null
                 ? enrich(toResponse(parameter, savedOverride))
@@ -512,6 +547,16 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                     .build();
             parameterChangeRecorder.record(eventParameter, previousValue, organizationId);
             publishAuditEvent(AuditActions.PARAMETER_DELETED, eventParameter, previousValue, actorId, organizationId);
+            auditRecorder.record(AuditRecord.builder()
+                    .organizationId(organizationId)
+                    .eventType(AuditActions.PARAMETER_DELETED)
+                    .entityType(AuditEntityTypes.GLOBAL_PARAMETER)
+                    .entityKey(key).entityLabel(parameter.getName())
+                    .actorId(actorId).actorRole(ACTOR_ROLE_ADMIN)
+                    .actorKind(AdministrativeAuditActorKind.resolve(actorId))
+                    .oldValue(previousValue).newValue(parameter.getValue())
+                    .reason(REASON_OVERRIDE_REMOVED)
+                    .build());
 
             return enrich(toResponse(parameter, null, removal));
         }
@@ -666,7 +711,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         OrganizationParameterHistory history = organizationParameterHistoryRepository.save(
                 OrganizationParameterHistory.builder().organizationId(organizationId)
                         .paramKey(definition.getParamKey()).value(override.getValue()).version(version)
-                        .reason("ORGANIZATION_PARAMETER_DELETED").updatedBy(actorId).updatedAt(deletedAt).build());
+                        .reason(REASON_DEFINITION_DELETED).updatedBy(actorId).updatedAt(deletedAt).build());
         GlobalParameter event = syntheticParameter(definition);
         event.setValue(override.getValue());
         event.setVersion(version);
@@ -674,6 +719,16 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         event.setUpdatedAt(deletedAt);
         parameterChangeRecorder.record(event, override.getValue(), organizationId);
         publishAuditEvent(AuditActions.PARAMETER_DELETED, event, override.getValue(), actorId, organizationId);
+        auditRecorder.record(AuditRecord.builder()
+                .organizationId(organizationId)
+                .eventType(AuditActions.PARAMETER_DELETED)
+                .entityType(AuditEntityTypes.PARAMETER_DEFINITION)
+                .entityKey(definition.getParamKey()).entityLabel(definition.getName())
+                .actorId(actorId).actorRole(ACTOR_ROLE_ADMIN)
+                .actorKind(AdministrativeAuditActorKind.resolve(actorId))
+                .oldValue(override.getValue()).newValue(null)
+                .reason(REASON_DEFINITION_DELETED)
+                .build());
         ParameterResponseDto response = organizationResponse(organizationId, definition, null, history);
         response.setStatus("DEPRECATED");
         return response;

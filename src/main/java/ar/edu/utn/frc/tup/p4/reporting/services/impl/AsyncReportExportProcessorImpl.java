@@ -248,8 +248,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                     ? datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()),
                             scope, minimumSample)
                     : ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
-                            datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
-                                    filterCodec.toFilter(job.getFilters()), job.getOrganizationId()));
+                            readRows(job, generatedAt));
             return table.withMeta(reportMetaFactory.build(job, generatedAt, table.rows().size(),
                     organization));
         });
@@ -305,6 +304,21 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .enrichMeta(baseMeta, selectedSummary, context, effectiveTime);
         return ExportTable.of(OrganizationSummaryRows.localizedHeaders(texts), rows)
                 .withMeta(enrichedMeta);
+    }
+
+    /** Forwards persisted ordering only to the administrative audit dataset.
+     * @param job persisted export job
+     * @param generatedAt file generation instant
+     * @return rows in the report's database order
+     */
+    private List<List<String>> readRows(final ExportJob job, final OffsetDateTime generatedAt) {
+        if (job.getExportType() == ExportType.PARAMETERS_AUDIT) {
+            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                    filterCodec.toFilter(job.getFilters()), filterCodec.toSort(job.getFilters()),
+                    job.getOrganizationId());
+        }
+        return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                filterCodec.toFilter(job.getFilters()), job.getOrganizationId());
     }
 
     private void publishExportReadyEvent(final ExportJob job) {

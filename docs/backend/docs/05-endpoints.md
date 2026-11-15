@@ -198,20 +198,24 @@ el tratamiento local anterior. El destino sale de configuración del servidor.
 
 | Método | Path | Rol | Query | Response |
 |---|---|---|---|---|
-| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key`, `entity_name` o `actor_id`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
+| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible o coma), `entityType` (repetible o coma), `courseId` (UUID), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key`, `entity_name`, `actor_name`, `event_type` o `entity_type`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`, `sort_applied`) |
 
 Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`, `actor_id`, `role`,
-`source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `old_value`, `new_value`.
+`source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `reason`, `actor_kind`, `actor_name`,
+`course_id`, `old_value`, `new_value`.
 
-`q` busca por coincidencia parcial, sin distinguir mayúsculas, en la clave, el nombre del parámetro (catálogo
-compartido o definición propia de la organización) y el autor; `%` y `_` se buscan literales. **No ignora
-tildes**: `maximo` no encuentra `máximo` (hace falta la extensión `unaccent` de la base). `sort` ordena todo el
-historial, no solo la página; un valor distinto de los listados responde 400 (un `sort` vacío equivale a no enviarlo).
-`entity_name` ordena por el nombre que muestra la fila: la definición propia de la organización, si no el nombre
-del catálogo compartido, si no la clave, sin distinguir mayúsculas de minúsculas («alfa» va antes que «Zeta»; los
-acentos sí cuentan); dentro de un mismo nombre manda el cambio más reciente (después versión
-e id). La exportación (` PARAMETERS_AUDIT`)
-todavía **no toma** `q` ni `sort`.
+`q` busca por coincidencia parcial, sin distinguir mayúsculas, en clave (`entity_key`), nombre histórico
+(`entity_label`), autor (`actor_name`) y motivo (`reason`), además de coincidencia exacta en `actor_id`;
+`%` y `_` se buscan literales. **No ignora tildes**: `maximo` no encuentra `máximo` (hace falta la extensión
+`unaccent` de la base). `sort` ordena todo el historial en base de datos antes de paginar (`sort_applied`
+siempre `true`; `sort=actor_id` no existe); un valor distinto de los listados responde 400 (un `sort` vacío
+equivale a no enviarlo). `entity_name` y `actor_name` ordenan sin distinguir mayúsculas de minúsculas («alfa» va
+antes que «Zeta»; los acentos sí cuentan), y `actor_name` deja los nulos al final (`NULLS LAST`) en ambos sentidos;
+dentro de un mismo valor manda `occurred_at desc, id desc`. La tabla `administration.audit_entry` (V178/V179) es
+estrictamente por organización (`organization_id NOT NULL`): las mutaciones puras de plataforma siguen sin fila
+local en `audit_entry`. La exportación `PARAMETERS_AUDIT` (`CSV`, `PDF` y `XLSX`) **sí aplica** los mismos
+filtros que `GET /audit` (`resource`, `actor_id`, `event_type`, `entity_type`, `course_id`, `from`, `to`, `q` y
+`sort`) con tope de `20 000` filas (422 `BACKOFFICE_REPORT_TOO_LARGE` si los supera).
 
 ## Gobernanza LLM
 

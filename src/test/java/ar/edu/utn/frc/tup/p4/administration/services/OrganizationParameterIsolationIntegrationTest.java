@@ -27,7 +27,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -141,7 +140,7 @@ class OrganizationParameterIsolationIntegrationTest {
         AuditPageDto auditForAKeyFromB = auditQueryService.findAuditEvents(AuditQueryDto.builder()
                 .resource("org.audit.a").limit(10).offset(0).build());
         List<List<String>> exportForAKeyFromB = parameterAuditRows.build(
-                new AuditHistoryFilter("org.audit.a", null, Set.of(), null, null), organizationB);
+                AuditHistoryFilter.of("org.audit.a", null, List.of(), null, null), organizationB);
 
         // THEN
         assertThat(historyForB).hasSize(1);

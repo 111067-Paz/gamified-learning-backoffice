@@ -11,13 +11,11 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * Registro de auditoria devuelto por el Tema 01.
- * Refleja el envelope acordado para los eventos que el Backoffice emite
- * hacia audit.events. Ignora propiedades desconocidas para tolerar
- * cambios de forma del lado de T01 sin romper la lectura.
- * Since FX-03 GET /audit fills it from the Backoffice's own parameter history.
+ * Audit snapshot read from the organization's persisted audit entries.
+ * Retains the existing response fields and T01 aliases for compatibility.
  */
 @Data
 @Builder
@@ -66,10 +64,7 @@ public class AuditEntryDto {
     // the payload (HU20, S3-13). T01 does not send them, so they have no alias.
     /** Kind of entity the entry is about. */
     @JsonProperty("entity_type")
-    @Schema(description = "Kind of audited entity",
-            allowableValues = {AuditEntityTypes.GLOBAL_PARAMETER, AuditEntityTypes.PARAMETER_DEFINITION,
-                    AuditEntityTypes.SYSTEM_SETTING},
-            example = AuditEntityTypes.GLOBAL_PARAMETER)
+    @Schema(description = "Kind of audited entity", example = AuditEntityTypes.GLOBAL_PARAMETER)
     private String entityType;
 
     /** Readable key of the entity, never a UUID. */
@@ -77,12 +72,32 @@ public class AuditEntryDto {
     @Schema(description = "Readable key of the audited entity, never a UUID", example = "PAR-12")
     private String entityKey;
 
-    /** Current name of the entity (not the historical one), else its key. */
+    /** Stored entity label at the time of the action. */
     @JsonProperty("summary_label")
-    @Schema(description = "Current name of the audited entity, not the one it had at that version; "
-            + "its key when it has none",
+    @Schema(description = "Historical name of the audited entity at the time of the action; "
+            + "as stored in the audit entry",
             example = "Vidas del alumno")
     private String summaryLabel;
+
+    /** Reason supplied for the action. */
+    @Schema(description = "Stored reason for the audited action")
+    private String reason;
+
+    /** Actor origin reported for the action. */
+    @JsonProperty("actor_kind")
+    @Schema(description = "Kind of actor that originated the action",
+            allowableValues = {"PERSON", "SERVICE", "SYSTEM"})
+    private String actorKind;
+
+    /** Actor name at the time of the action. */
+    @JsonProperty("actor_name")
+    @Schema(description = "Historical actor name, when available")
+    private String actorName;
+
+    /** Course associated with the action, when applicable. */
+    @JsonProperty("course_id")
+    @Schema(description = "Course UUID, or null when not applicable")
+    private UUID courseId;
 
     /** Value before the change, as structured JSON; null when the entity was created. */
     @JsonProperty("old_value")
