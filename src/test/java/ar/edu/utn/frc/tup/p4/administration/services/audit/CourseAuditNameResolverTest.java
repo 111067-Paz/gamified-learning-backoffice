@@ -57,7 +57,8 @@ class CourseAuditNameResolverTest {
         // GIVEN
         when(actorNameLookup.namesOf(List.of(ACTOR_ID, PROFESSOR_ID), ORGANIZATION_ID))
                 .thenReturn(Map.of(ACTOR_ID, "An Author", PROFESSOR_ID, "A Professor"));
-        when(exportNameResolver.courseName(COURSE_ID.toString())).thenReturn(Optional.of("Java"));
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID))
+                .thenReturn(Optional.of("Java"));
         // WHEN
         CourseAuditNames names = resolver.resolve(ORGANIZATION_ID, COURSE_ID, ACTOR_ID, PROFESSOR_ID);
         // THEN
@@ -65,7 +66,7 @@ class CourseAuditNameResolverTest {
         assertThat(names.getActorName()).isEqualTo("An Author");
         assertThat(names.getProfessorName()).isEqualTo("A Professor");
         verify(actorNameLookup).namesOf(List.of(ACTOR_ID, PROFESSOR_ID), ORGANIZATION_ID);
-        verify(exportNameResolver).courseName(COURSE_ID.toString());
+        verify(exportNameResolver).courseName(COURSE_ID.toString(), ORGANIZATION_ID);
         verifyNoMoreInteractions(actorNameLookup, exportNameResolver);
     }
 
@@ -94,7 +95,8 @@ class CourseAuditNameResolverTest {
     @DisplayName("Absent person identifiers skip the directory")
     void resolve_blankPeople_skipsDirectory(String personId) {
         // GIVEN
-        when(exportNameResolver.courseName(COURSE_ID.toString())).thenReturn(Optional.of("Java"));
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID))
+                .thenReturn(Optional.of("Java"));
         // WHEN
         CourseAuditNames names = resolver.resolve(ORGANIZATION_ID, COURSE_ID, personId, personId);
         // THEN
@@ -125,7 +127,7 @@ class CourseAuditNameResolverTest {
     void resolve_disabledLookups_returnsNullNames() {
         // GIVEN
         when(actorNameLookup.namesOf(List.of(ACTOR_ID, PROFESSOR_ID), ORGANIZATION_ID)).thenReturn(Map.of());
-        when(exportNameResolver.courseName(COURSE_ID.toString())).thenReturn(Optional.empty());
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID)).thenReturn(Optional.empty());
         // WHEN
         CourseAuditNames names = assertDoesNotThrow(
                 () -> resolver.resolve(ORGANIZATION_ID, COURSE_ID, ACTOR_ID, PROFESSOR_ID));
@@ -142,7 +144,8 @@ class CourseAuditNameResolverTest {
         // GIVEN
         when(actorNameLookup.namesOf(List.of(ACTOR_ID, PROFESSOR_ID), ORGANIZATION_ID))
                 .thenThrow(new IllegalStateException("Directory unavailable"));
-        when(exportNameResolver.courseName(COURSE_ID.toString())).thenReturn(Optional.of("Java"));
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID))
+                .thenReturn(Optional.of("Java"));
         // WHEN
         CourseAuditNames names = assertDoesNotThrow(
                 () -> resolver.resolve(ORGANIZATION_ID, COURSE_ID, ACTOR_ID, PROFESSOR_ID));
@@ -159,7 +162,7 @@ class CourseAuditNameResolverTest {
         // GIVEN
         when(actorNameLookup.namesOf(List.of(ACTOR_ID, PROFESSOR_ID), ORGANIZATION_ID))
                 .thenReturn(Map.of(ACTOR_ID, "An Author", PROFESSOR_ID, "A Professor"));
-        when(exportNameResolver.courseName(COURSE_ID.toString()))
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID))
                 .thenThrow(new IllegalStateException("Course unavailable"));
         // WHEN
         CourseAuditNames names = assertDoesNotThrow(
@@ -177,7 +180,7 @@ class CourseAuditNameResolverTest {
         // GIVEN
         when(actorNameLookup.namesOf(List.of(ACTOR_ID, PROFESSOR_ID), ORGANIZATION_ID))
                 .thenThrow(new ResourceAccessException("Directory read timed out"));
-        when(exportNameResolver.courseName(COURSE_ID.toString()))
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID))
                 .thenThrow(new ResourceAccessException("Course read timed out"));
         // WHEN
         CourseAuditNames names = assertDoesNotThrow(
@@ -196,7 +199,8 @@ class CourseAuditNameResolverTest {
         // GIVEN
         when(actorNameLookup.namesOf(List.of(ACTOR_ID, PROFESSOR_ID), ORGANIZATION_ID))
                 .thenReturn(Map.of(ACTOR_ID, label, PROFESSOR_ID, label));
-        when(exportNameResolver.courseName(COURSE_ID.toString())).thenReturn(Optional.of(label));
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID))
+                .thenReturn(Optional.of(label));
         // WHEN
         CourseAuditNames names = resolver.resolve(ORGANIZATION_ID, COURSE_ID, ACTOR_ID, PROFESSOR_ID);
         // THEN
@@ -211,7 +215,7 @@ class CourseAuditNameResolverTest {
     void resolve_nullAdapterResults_returnsNullNames() {
         // GIVEN
         when(actorNameLookup.namesOf(List.of(ACTOR_ID), ORGANIZATION_ID)).thenReturn(null);
-        when(exportNameResolver.courseName(COURSE_ID.toString())).thenReturn(null);
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID)).thenReturn(null);
         // WHEN
         CourseAuditNames names = assertDoesNotThrow(
                 () -> resolver.resolve(ORGANIZATION_ID, COURSE_ID, ACTOR_ID, " "));
@@ -233,5 +237,36 @@ class CourseAuditNameResolverTest {
         assertThat(names.getProfessorName()).isNull();
         assertThat(names.getCourseName()).isNull();
         verifyNoInteractions(actorNameLookup, exportNameResolver);
+    }
+
+    /** Missing organization skips both lookups so no cross-tenant read happens. */
+    @Test
+    @DisplayName("Missing organization skips both external lookups")
+    void resolve_nullOrganization_skipsLookups() {
+        // GIVEN
+        // WHEN
+        CourseAuditNames names = resolver.resolve(null, COURSE_ID, ACTOR_ID, PROFESSOR_ID);
+        // THEN
+        assertThat(names.getActorName()).isNull();
+        assertThat(names.getProfessorName()).isNull();
+        assertThat(names.getCourseName()).isNull();
+        verifyNoInteractions(actorNameLookup, exportNameResolver);
+    }
+
+    /** External NUL characters are stripped so audit persistence stays valid. */
+    @Test
+    @DisplayName("NUL characters are stripped from resolved course and person names")
+    void resolve_nulCharacters_stripsBeforeReturning() {
+        // GIVEN
+        when(actorNameLookup.namesOf(List.of(ACTOR_ID, PROFESSOR_ID), ORGANIZATION_ID))
+                .thenReturn(Map.of(ACTOR_ID, "Ana\u0000", PROFESSOR_ID, "\u0000"));
+        when(exportNameResolver.courseName(COURSE_ID.toString(), ORGANIZATION_ID))
+                .thenReturn(Optional.of("Prog\u0000 IV"));
+        // WHEN
+        CourseAuditNames names = resolver.resolve(ORGANIZATION_ID, COURSE_ID, ACTOR_ID, PROFESSOR_ID);
+        // THEN
+        assertThat(names.getActorName()).isEqualTo("Ana");
+        assertThat(names.getProfessorName()).isNull();
+        assertThat(names.getCourseName()).isEqualTo("Prog IV");
     }
 }

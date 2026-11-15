@@ -68,6 +68,17 @@ public class DirectoryExportNameResolver implements ExportNameResolver {
      * {@inheritDoc}
      */
     @Override
+    public Optional<String> courseName(final String courseId, final UUID organizationId) {
+        if (courseId == null || organizationId == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(courses.namesOf(List.of(courseId), organizationId).get(courseId));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public Map<String, String> courseNames(final Collection<String> courseIds) {
         return courses.namesOf(courseIds);
     }

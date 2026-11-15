@@ -446,6 +446,25 @@ class DirectoryExportNameResolverTest {
     }
 
     @Test
+    @DisplayName("courseName with explicit organization reads without course_organization row")
+    void courseName_explicitOrganization_skipsRegistrationLookup() {
+        // GIVEN
+        cohortAnswer(COURSE, 200, "{\"course_base_name\":\"Programación IV\"}");
+        DirectoryExportNameResolver resolver = newResolver();
+
+        // WHEN
+        Optional<String> name = resolver.courseName(COURSE, TestOrganizations.ORGANIZATION_ID);
+        Optional<String> missingOrg = resolver.courseName(COURSE, null);
+        Optional<String> missingCourse = resolver.courseName(null, TestOrganizations.ORGANIZATION_ID);
+
+        // THEN
+        assertThat(name).contains("Programación IV");
+        assertThat(missingOrg).isEmpty();
+        assertThat(missingCourse).isEmpty();
+        verify(courseOrganizations, never()).findAllById(anyIterable());
+    }
+
+    @Test
     @DisplayName("courseNames answers no names, and calls nobody, when there is no service token")
     void courseNames_noToken_returnsNoNames() {
         // GIVEN

@@ -8,6 +8,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -31,7 +32,7 @@ public class CourseAuditNameResolver {
     public CourseAuditNames resolve(UUID organizationId, UUID courseId, String actorId, String professorId) {
         Map<String, String> people = personNames(organizationId, actorId, professorId);
         return CourseAuditNames.builder()
-                .courseName(courseName(courseId))
+                .courseName(courseName(organizationId, courseId))
                 .actorName(knownName(people, actorId))
                 .professorName(knownName(people, professorId))
                 .build();
@@ -44,7 +45,7 @@ public class CourseAuditNameResolver {
      * @return available directory names, or an empty map on failure */
     private Map<String, String> personNames(UUID organizationId, String actorId, String professorId) {
         List<String> ids = Stream.of(actorId, professorId).filter(StringUtils::hasText).distinct().toList();
-        if (ids.isEmpty()) {
+        if (organizationId == null || ids.isEmpty()) {
             return Map.of();
         }
         try {
@@ -56,16 +57,23 @@ public class CourseAuditNameResolver {
     }
 
     /**
-     * Resolves the course independently of directory availability.
+     * Resolves the course under its event organization without directory leakage.
+     * @param organizationId owning organization
      * @param courseId course to label
-     * @return nonblank name, or null when unavailable
+     * @return nonblank name without NUL characters, or null when unavailable
      */
-    private String courseName(UUID courseId) {
-        if (courseId == null) {
+    private String courseName(UUID organizationId, UUID courseId) {
+        if (organizationId == null || courseId == null) {
             return null;
         }
         try {
-            return exportNameResolver.courseName(courseId.toString()).filter(StringUtils::hasText).orElse(null);
+            Optional<String> resolved = exportNameResolver.courseName(courseId.toString(), organizationId);
+            if (resolved == null) {
+                return null;
+            }
+            return resolved.map(CourseAuditNameResolver::stripNul)
+                    .filter(StringUtils::hasText)
+                    .orElse(null);
         } catch (Exception exception) {
             return null;
         }
@@ -75,13 +83,22 @@ public class CourseAuditNameResolver {
      * Reads an available person label without querying absent identifiers.
      * @param names resolved directory labels
      * @param personId requested person
-     * @return nonblank name, or null when unavailable
+     * @return nonblank name without NUL characters, or null when unavailable
      */
     private String knownName(Map<String, String> names, String personId) {
         if (!StringUtils.hasText(personId)) {
             return null;
         }
-        String name = names.get(personId);
-        return StringUtils.hasText(name) ? name : null;
+        String sanitized = stripNul(names.get(personId));
+        return StringUtils.hasText(sanitized) ? sanitized : null;
+    }
+
+    /**
+     * Strips PostgreSQL-rejected NUL characters from external display names.
+     * @param value external display name, possibly null
+     * @return value without NUL characters, or null
+     */
+    private static String stripNul(String value) {
+        return value == null ? null : value.replace("\u0000", "");
     }
 }

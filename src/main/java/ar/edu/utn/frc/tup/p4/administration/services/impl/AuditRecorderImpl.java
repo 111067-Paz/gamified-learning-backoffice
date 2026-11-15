@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResol
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSourceLookup;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -20,7 +21,7 @@ import java.util.regex.Pattern;
 /** Persists an audit entry atomically with its caller's business mutation. */
 @Service
 @RequiredArgsConstructor
-public class AuditRecorderImpl implements AuditRecorder {
+public class AuditRecorderImpl implements AuditRecorder, AuditSourceLookup {
 
     /** Stable default source used by local administrative actions. */
     private static final String DEFAULT_SOURCE = "backoffice-service";
@@ -91,6 +92,17 @@ public class AuditRecorderImpl implements AuditRecorder {
         entry.setSource(source);
         entry.setSourceEventId(sourceEventId);
         repository.save(entry);
+    }
+
+    /** Looks up an existing source event without accessing repositories directly.
+     * @param source producing subsystem identifier
+     * @param sourceEventId unique event identifier within that source
+     * @return true when a row already exists
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean existsBySourceAndSourceEventId(String source, String sourceEventId) {
+        return repository.existsBySourceAndSourceEventId(source, sourceEventId);
     }
 
     /** Applies explicit-name precedence and prevents cross-actor attribution.
