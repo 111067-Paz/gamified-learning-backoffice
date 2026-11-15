@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -106,10 +107,10 @@ class OrganizationSummaryReportAssemblerTest {
                         .maxStudents(60).aiEnabled(true).calibrationStatus("PENDING").build());
 
         // WHEN
-        var enrolledMap = subject.countEnrolledByCourse(ORG_ID, selected);
+        Map<String, Integer> enrolledMap = subject.countEnrolledByCourse(ORG_ID, selected);
         List<CourseSummaryItemDto> merged = subject.mergeEnrollment(selected, enrolledMap, true);
         ExportReportMeta base = new ExportReportMeta(
-                "Informe", "Desc", new ExportReportMeta.Organization("UTN FRC", null), "13/11/2026 09:00", List.of())
+                "Informe", "Desc", new ExportReportMeta.Organization("UTN FRC", null), "13/11/2026 12:00", List.of())
                 .withLanguage("es");
         ExportReportMeta enriched = subject.enrichMeta(
                 base,
@@ -122,12 +123,16 @@ class OrganizationSummaryReportAssemblerTest {
 
         // THEN
         assertEquals(25, merged.get(0).getEnrolledStudents());
-        assertEquals(0, merged.get(1).getEnrolledStudents());
+        assertNull(merged.get(1).getEnrolledStudents());
         assertEquals(4, enriched.info().size());
         assertEquals(4, enriched.secondaryInfo().size());
         assertEquals(10, enriched.columnWidths().size());
+        assertEquals(100f, enriched.columnWidths().stream().reduce(0f, Float::sum), 0.01f);
         assertEquals(23, enriched.wrapTokensAt());
         assertTrue(enriched.semanticAccents());
+        assertTrue(enriched.watermark());
+        assertEquals("13/11/2026 09:00", enriched.generatedAt());
+        assertTrue(enriched.subtitle().contains("13/11/2026 09:00"));
         assertTrue(enriched.subtitle().contains("utn-frc (ACTIVE)"));
         assertTrue(enriched.subtitle().contains("frc.utn.edu.ar"));
         assertTrue(enriched.subtitle().contains("America/Argentina/Cordoba"));
@@ -222,13 +227,44 @@ class OrganizationSummaryReportAssemblerTest {
         assertEquals(Map.of(), subject.countEnrolledByCourse(null, mergedDegraded));
         assertEquals(List.of(), subject.mergeEnrollment(List.of(), null, true));
         assertNull(mergedDegraded.get(0).getEnrolledStudents());
-        assertEquals(12, mergedDegraded.get(1).getEnrolledStudents());
+        assertNull(mergedDegraded.get(1).getEnrolledStudents());
         assertEquals(OrganizationSummaryRows.ZONE, subject.resolveZone(context));
         assertTrue(enriched.subtitle().contains("utn"));
         assertTrue(enriched.subtitle().contains("frc.utn.edu.ar, cordoba.utn.edu.ar"));
-        assertEquals("12 / 50 (24%)", enriched.secondaryInfo().get(0).value());
+        assertEquals("— / 50", enriched.secondaryInfo().get(0).value());
         assertEquals("— / 50", capacityOnly.secondaryInfo().get(0).value());
         assertEquals("1 cerradas", enriched.secondaryInfo().get(1).value());
         assertEquals("GITLAB (Inactiva)", enriched.secondaryInfo().get(3).value());
+    }
+
+    @Test
+    @DisplayName("Accumulates large course capacities in long and ignores huge findProfile failures")
+    void enrich_largeCapacityAndProfileError_avoidsIntOverflowAndDegrades() {
+        // GIVEN
+        when(organizationNamePort.findProfile(ORG_ID)).thenThrow(new IllegalStateException("T01 down"));
+        OrganizationSummaryReportAssembler subject = assembler();
+        OrganizationSummaryReportAssembler.ExternalContext context = subject.loadExternalContext(ORG_ID);
+        CourseSummaryItemDto hugeA = CourseSummaryItemDto.builder()
+                .id("h1").name("A").status("ACTIVE").maxStudents(1_500_000_000).enrolledStudents(1).build();
+        CourseSummaryItemDto hugeB = CourseSummaryItemDto.builder()
+                .id("h2").name("B").status("ACTIVE").maxStudents(1_500_000_000).enrolledStudents(1).build();
+        ExportReportMeta base = new ExportReportMeta("Org", "Desc", null, "", List.of()).withLanguage("en");
+
+        // WHEN
+        ExportReportMeta enriched = subject.enrichMeta(
+                base,
+                OrganizationSummaryFiltersDto.builder()
+                        .from(LocalDate.of(2026, 10, 14)).to(LocalDate.of(2026, 11, 13))
+                        .courses(List.of(hugeA, hugeB)).build(),
+                context,
+                GENERATED_AT);
+
+        // THEN
+        assertNull(context.profile());
+        assertFalse(base.watermark());
+        assertTrue(enriched.watermark());
+        assertEquals("2 / 3000000000 (0%)", enriched.secondaryInfo().get(0).value());
+        assertEquals("10/14/2026 - 11/13/2026", enriched.info().get(0).value());
+        assertEquals("11/13/2026 09:00", enriched.generatedAt());
     }
 }

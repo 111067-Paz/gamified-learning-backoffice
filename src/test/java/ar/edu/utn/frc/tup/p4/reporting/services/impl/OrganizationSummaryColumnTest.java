@@ -2,6 +2,11 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -9,11 +14,13 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("unit")
 @DisplayName("OrganizationSummaryColumn")
@@ -174,6 +181,58 @@ class OrganizationSummaryColumnTest {
         assertNull(item.getSubjectName());
         assertNull(item.getMaxStudents());
         assertNull(item.getAiEnabled());
+    }
+
+    @Test
+    @DisplayName("fromColumn degrades malformed integer and date strings to null instead of throwing")
+    void fromColumn_malformedIntegerAndDateStrings_returnsNullFields() {
+        // GIVEN
+        final Map<String, Object> malformed = Map.of(
+                "from", FROM.toString(),
+                "to", TO.toString(),
+                "courses", List.of(Map.of(
+                        "id", "bad-1",
+                        "name", "Algoritmos",
+                        "max_students", "not-an-int",
+                        "enrolled_students", "12.5",
+                        "start_date", "not-a-date",
+                        "enrollment_deadline", "99/99")));
+
+        // WHEN
+        final CourseSummaryItemDto item = OrganizationSummaryColumn.fromColumn(malformed).getCourses().get(0);
+
+        // THEN
+        assertNull(item.getMaxStudents());
+        assertNull(item.getEnrolledStudents());
+        assertNull(item.getStartDate());
+        assertNull(item.getEnrollmentDeadline());
+    }
+
+    @Test
+    @DisplayName("CourseSummaryItemDto rejects out-of-range optional fields and ignores client enrolled_students")
+    void courseSummaryItemDto_validationAndReadOnlyEnrolledStudents_enforced() throws Exception {
+        // GIVEN
+        final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        final String payload = """
+                {
+                  "id": "c-1",
+                  "name": "Programación IV",
+                  "max_students": 100001,
+                  "enrolled_students": 999,
+                  "git_organization": "%s"
+                }
+                """.formatted("g".repeat(101));
+        final CourseSummaryItemDto dto = mapper.readValue(payload, CourseSummaryItemDto.class);
+        final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+
+        // WHEN
+        final Set<ConstraintViolation<CourseSummaryItemDto>> violations = validator.validate(dto);
+
+        // THEN
+        assertNull(dto.getEnrolledStudents());
+        assertEquals(2, violations.size());
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("maxStudents")));
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("gitOrganization")));
     }
 
     private static OrganizationSummaryFiltersDto filters(final List<CourseSummaryItemDto> courses) {

@@ -31,6 +31,28 @@ public final class OrganizationSummaryRows {
     }
 
     /**
+     * Localized ten operational headers for an ORGANIZATION_SUMMARY table.
+     *
+     * @param texts bundle resolved for the export language
+     * @return immutable ten-column header list
+     */
+    public static List<String> localizedHeaders(final ReportTexts texts) {
+        final ReportTexts effective = texts != null
+                ? texts : ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE);
+        return List.of(
+                effective.get("header.org_summary.subject"),
+                effective.get("header.org_summary.cohort"),
+                effective.get("header.org_summary.status"),
+                effective.get("header.org_summary.schedule"),
+                effective.get("header.org_summary.modality"),
+                effective.get("header.org_summary.visibility"),
+                effective.get("header.org_summary.enrollment"),
+                effective.get("header.org_summary.capacity"),
+                effective.get("header.org_summary.ai_calibration"),
+                effective.get("header.org_summary.git_org"));
+    }
+
+    /**
      * Refuses a period or a course list the summary cannot print.
      *
      * @param filters period and courses of the request
@@ -89,17 +111,7 @@ public final class OrganizationSummaryRows {
     }
 
     /**
-     * Turns the selected courses into rows using today in {@link #ZONE}.
-     *
-     * @param courses courses already selected
-     * @return one row per course, in the order of {@link #HEADERS}
-     */
-    public static List<List<String>> toRows(final List<CourseSummaryItemDto> courses) {
-        return toRows(courses, LocalDate.now(ZONE));
-    }
-
-    /**
-     * Turns selected courses into ten-column Spanish operational rows.
+     * Turns selected courses into ten-column operational rows in Spanish.
      *
      * @param courses courses already selected
      * @param today   reference day for enrollment window labels
@@ -107,10 +119,28 @@ public final class OrganizationSummaryRows {
      */
     public static List<List<String>> toRows(
             final List<CourseSummaryItemDto> courses, final LocalDate today) {
+        return toRows(courses, today, ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE));
+    }
+
+    /**
+     * Turns selected courses into localized ten-column operational rows.
+     *
+     * @param courses courses already selected
+     * @param today   reference day for enrollment window labels
+     * @param texts   localized label and date formatter bundle
+     * @return one row per course matching {@link #localizedHeaders}
+     */
+    public static List<List<String>> toRows(
+            final List<CourseSummaryItemDto> courses,
+            final LocalDate today,
+            final ReportTexts texts) {
         final List<List<String>> rows = new ArrayList<>();
         final LocalDate refDay = today != null ? today : LocalDate.now(ZONE);
+        final ReportTexts effectiveTexts = texts != null
+                ? texts : ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE);
         for (final CourseSummaryItemDto course : courses) {
-            rows.add(OrganizationSummaryCellFormatter.formatRow(course, refDay));
+            rows.add(OrganizationSummaryCellFormatter.formatRow(
+                    course, refDay, effectiveTexts));
         }
         return rows;
     }

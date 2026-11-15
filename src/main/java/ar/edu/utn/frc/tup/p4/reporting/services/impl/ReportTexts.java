@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -76,5 +77,35 @@ public final class ReportTexts {
      */
     public String get(final String prefix, final String type) {
         return bundle.getString(prefix + "." + type);
+    }
+
+    /**
+     * Language-aware full date formatter ({@code MM/dd/yyyy} in English,
+     * {@code dd/MM/yyyy} otherwise).
+     *
+     * @return date formatter for this language
+     */
+    public DateTimeFormatter dateFormatter() {
+        return DateTimeFormatter.ofPattern(get("format.date"));
+    }
+
+    /**
+     * Language-aware compact day/month formatter ({@code MM/dd} in English,
+     * {@code dd/MM} otherwise).
+     *
+     * @return short date formatter for this language
+     */
+    public DateTimeFormatter shortDateFormatter() {
+        return DateTimeFormatter.ofPattern(get("format.date_short"));
+    }
+
+    /**
+     * Language-aware timestamp formatter ({@code MM/dd/yyyy HH:mm} in English,
+     * {@code dd/MM/yyyy HH:mm} otherwise).
+     *
+     * @return date-time formatter for this language
+     */
+    public DateTimeFormatter dateTimeFormatter() {
+        return DateTimeFormatter.ofPattern(get("format.date_time"));
     }
 }

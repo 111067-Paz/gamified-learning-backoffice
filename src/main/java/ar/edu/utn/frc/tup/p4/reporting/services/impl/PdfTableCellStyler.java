@@ -20,27 +20,11 @@ final class PdfTableCellStyler {
     /** Semantic amber used for draft, pending and opening statuses. */
     private static final Color ACCENT_WARN_COLOR = new Color(180, 83, 9);
 
-    /** Exact cell texts highlighted in semantic green. */
-    private static final Set<String> ACTIVE_TEXTS =
-            Set.of("Activo", "Activa · Calibrada");
+    /** Em dash cell value treated as muted when semantic accents are active. */
+    private static final String EM_DASH = "—";
 
-    /** Exact cell texts highlighted in semantic amber. */
-    private static final Set<String> WARN_TEXTS = Set.of(
-            "Borrador", "Activa · Pendiente",
-            "Activa · Sin calibrar", "Activa · Rechazada");
-
-    /** Exact cell texts dimmed to muted grey. */
-    private static final Set<String> MUTED_TEXTS =
-            Set.of("Archivado", "Desactivada", "Sin ventana", "—");
-
-    /** Prefix matching open enrollment windows. */
-    private static final String OPEN_PREFIX = "Abierta";
-
-    /** Prefix matching scheduled future enrollment openings. */
-    private static final String OPENING_PREFIX = "Abre ";
-
-    /** Prefix matching closed enrollment windows. */
-    private static final String CLOSED_PREFIX = "Cerrada";
+    /** Separator between AI activity state and calibration label. */
+    private static final String AI_PART_SEPARATOR = " · ";
 
     /** Base font for regular data cells. */
     private final Font baseFont;
@@ -60,9 +44,28 @@ final class PdfTableCellStyler {
     /** Whether semantic foreground tinting is enabled. */
     private final boolean semanticAccents;
 
+    /** Localized exact cell texts highlighted in semantic green. */
+    private final Set<String> activeTexts;
+
+    /** Localized exact cell texts highlighted in semantic amber. */
+    private final Set<String> warnTexts;
+
+    /** Localized exact cell texts dimmed to muted grey. */
+    private final Set<String> mutedTexts;
+
+    /** Localized prefix matching open enrollment windows. */
+    private final String openPrefix;
+
+    /** Localized prefix matching scheduled future enrollment openings. */
+    private final String openingPrefix;
+
+    /** Localized prefix matching closed enrollment windows. */
+    private final String closedPrefix;
+
     private PdfTableCellStyler(final float fontSize,
                                final int maxTokenLen,
-                               final boolean useAccents) {
+                               final boolean useAccents,
+                               final ReportTexts texts) {
         this.baseFont = FontFactory.getFont(
                 FontFactory.HELVETICA, fontSize, Color.BLACK);
         this.activeFont = FontFactory.getFont(
@@ -73,6 +76,23 @@ final class PdfTableCellStyler {
                 FontFactory.HELVETICA, fontSize, PdfStyle.MUTED_TEXT_COLOR);
         this.wrapTokensAt = maxTokenLen;
         this.semanticAccents = useAccents;
+        final String aiPrefix = texts.get("cell.ai.active_prefix") + AI_PART_SEPARATOR;
+        this.activeTexts = Set.of(
+                texts.get("cell.status.active"),
+                aiPrefix + texts.get("cell.calibration.approved"));
+        this.warnTexts = Set.of(
+                texts.get("cell.status.draft"),
+                aiPrefix + texts.get("cell.calibration.pending"),
+                aiPrefix + texts.get("cell.calibration.uncalibrated"),
+                aiPrefix + texts.get("cell.calibration.rejected"));
+        this.mutedTexts = Set.of(
+                texts.get("cell.status.archived"),
+                texts.get("cell.ai.disabled"),
+                texts.get("kpi.enrollment.none"),
+                EM_DASH);
+        this.openPrefix = texts.get("cell.enrollment.open_prefix");
+        this.openingPrefix = texts.get("cell.enrollment.opening_prefix");
+        this.closedPrefix = texts.get("cell.enrollment.closed_prefix");
     }
 
     /** Creates cell styling rules for a PDF table from optional metadata.
@@ -82,10 +102,12 @@ final class PdfTableCellStyler {
     static PdfTableCellStyler from(final ExportReportMeta meta,
                                    final float fontSize) {
         if (meta == null) {
-            return new PdfTableCellStyler(fontSize, 0, false);
+            return new PdfTableCellStyler(fontSize, 0, false,
+                    ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE));
         }
         return new PdfTableCellStyler(
-                fontSize, meta.wrapTokensAt(), meta.semanticAccents());
+                fontSize, meta.wrapTokensAt(), meta.semanticAccents(),
+                ReportTexts.of(meta.language()));
     }
 
     /** Applies custom relative column weights if matching the table count.
@@ -114,19 +136,23 @@ final class PdfTableCellStyler {
         }
         final StringBuilder wrapped = new StringBuilder(text.length());
         int run = 0;
-        for (int i = 0; i < text.length(); i++) {
-            final char ch = text.charAt(i);
-            if (isBreakBoundary(ch)) {
-                wrapped.append(ch);
+        int index = 0;
+        while (index < text.length()) {
+            final int cp = text.codePointAt(index);
+            final int charCount = Character.charCount(cp);
+            if (isBreakBoundary(cp)) {
+                wrapped.appendCodePoint(cp);
                 run = 0;
+                index += charCount;
                 continue;
             }
             if (run == wrapTokensAt) {
                 wrapped.append('\n');
                 run = 0;
             }
-            wrapped.append(ch);
+            wrapped.appendCodePoint(cp);
             run++;
+            index += charCount;
         }
         return wrapped.toString();
     }
@@ -138,20 +164,20 @@ final class PdfTableCellStyler {
         if (!semanticAccents) {
             return baseFont;
         }
-        if (ACTIVE_TEXTS.contains(value) || value.startsWith(OPEN_PREFIX)) {
+        if (activeTexts.contains(value) || value.startsWith(openPrefix)) {
             return activeFont;
         }
-        if (WARN_TEXTS.contains(value) || value.startsWith(OPENING_PREFIX)) {
+        if (warnTexts.contains(value) || value.startsWith(openingPrefix)) {
             return warnFont;
         }
-        if (MUTED_TEXTS.contains(value) || value.startsWith(CLOSED_PREFIX)) {
+        if (mutedTexts.contains(value) || value.startsWith(closedPrefix)) {
             return mutedFont;
         }
         return baseFont;
     }
 
-    private static boolean isBreakBoundary(final char ch) {
-        return Character.isWhitespace(ch)
-                || ch == '-' || ch == '_' || ch == '/';
+    private static boolean isBreakBoundary(final int codePoint) {
+        return Character.isWhitespace(codePoint)
+                || codePoint == '-' || codePoint == '_' || codePoint == '/';
     }
 }

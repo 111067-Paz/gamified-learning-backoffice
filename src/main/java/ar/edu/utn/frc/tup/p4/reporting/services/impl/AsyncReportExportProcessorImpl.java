@@ -290,8 +290,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 ? generatedAt : OffsetDateTime.now(ZoneOffset.UTC);
         final LocalDate today = effectiveTime.atZoneSameInstant(zone)
                 .toLocalDate();
+        final ReportTexts texts = ReportTexts.of(job.getLanguage());
         final List<List<String>> rows = OrganizationSummaryRows.toRows(
-                enrichedCourses, today);
+                enrichedCourses, today, texts);
         final ExportReportMeta baseMeta = reportMetaFactory.build(
                 job, generatedAt, enrichedCourses.size(), organization);
         final OrganizationSummaryFiltersDto selectedSummary =
@@ -301,8 +302,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                         .courses(enrichedCourses)
                         .build();
         final ExportReportMeta enrichedMeta = organizationSummaryAssembler
-                .enrichMeta(baseMeta, selectedSummary, context, generatedAt);
-        return ExportTable.of(OrganizationSummaryRows.HEADERS, rows)
+                .enrichMeta(baseMeta, selectedSummary, context, effectiveTime);
+        return ExportTable.of(OrganizationSummaryRows.localizedHeaders(texts), rows)
                 .withMeta(enrichedMeta);
     }
 

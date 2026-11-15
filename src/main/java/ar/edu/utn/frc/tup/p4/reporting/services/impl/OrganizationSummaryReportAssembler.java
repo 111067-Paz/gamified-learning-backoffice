@@ -57,7 +57,7 @@ public class OrganizationSummaryReportAssembler {
     /** Service reading T05 Git provider integration status. */
     private final GitIntegrationService gitIntegrationService;
 
-    /** Repository counting active students in cohort_roster. */
+    /** Repository counting distinct enrolled students in cohort_roster. */
     private final CohortRosterRepository cohortRosterRepository;
 
     /** Queries external T01/PAR-26/SYS-02/T05 sources cleanly.
@@ -78,10 +78,14 @@ public class OrganizationSummaryReportAssembler {
                         gitIntegrationService, organizationId));
     }
 
-    /** Counts enrolled students per course ID in cohort_roster.
+    /**
+     * Counts distinct students per course in {@code cohort_roster} without
+     * filtering by status.
+     *
      * @param organizationId target organization identifier
      * @param courses selected courses in the export period
-     * @return map keyed by course ID to student count */
+     * @return map keyed by course ID to distinct student count
+     */
     public Map<String, Integer> countEnrolledByCourse(
             final UUID organizationId,
             final List<CourseSummaryItemDto> courses) {
@@ -103,11 +107,12 @@ public class OrganizationSummaryReportAssembler {
         return toCountMap(rows);
     }
 
-    /** Merges queried enrollment counts into copied course items.
-     * @param courses selected courses from the job filters
-     * @param enrolledByCourse queried roster counts by course ID
-     * @param rosterAvailable true when the roster query succeeded
-     * @return immutable list of courses updated with roster counts */
+    /**
+     * Merges queried roster counts, leaving absent or failed entries null.
+     * @param courses selected courses
+     * @param enrolledByCourse roster counts by course ID
+     * @param rosterAvailable whether the roster query succeeded
+     * @return immutable list with authoritative roster counts */
     public List<CourseSummaryItemDto> mergeEnrollment(
             final List<CourseSummaryItemDto> courses,
             final Map<String, Integer> enrolledByCourse,
@@ -122,12 +127,7 @@ public class OrganizationSummaryReportAssembler {
             if (course == null) {
                 continue;
             }
-            Integer count = safeMap.get(course.getId());
-            if (count == null) {
-                count = rosterAvailable
-                        ? Integer.valueOf(0)
-                        : course.getEnrolledStudents();
-            }
+            final Integer count = rosterAvailable ? safeMap.get(course.getId()) : null;
             merged.add(course.toBuilder().enrolledStudents(count).build());
         }
         return List.copyOf(merged);
@@ -173,6 +173,8 @@ public class OrganizationSummaryReportAssembler {
         final OffsetDateTime baseTime = generatedAt != null
                 ? generatedAt : OffsetDateTime.now(ZoneOffset.UTC);
         final LocalDate today = baseTime.atZoneSameInstant(zone).toLocalDate();
+        final String formattedTime = baseTime.atZoneSameInstant(zone)
+                .format(texts.dateTimeFormatter());
 
         final String subtitle = OrganizationSummaryKpiFormatter.buildSubtitle(
                 context, texts, zone, baseTime);
@@ -183,10 +185,12 @@ public class OrganizationSummaryReportAssembler {
                 OrganizationSummarySecondaryKpis.buildSecondaryCards(
                         safeCourses, context, texts, today);
         return safeBase
+                .withGeneratedAt(formattedTime)
                 .withInfo(primary)
                 .withSubtitle(subtitle)
                 .withSecondaryInfo(secondary)
-                .withTableFormatting(COLUMN_WIDTHS, WRAP_TOKENS_AT, true);
+                .withTableFormatting(COLUMN_WIDTHS, WRAP_TOKENS_AT, true)
+                .withWatermark(true);
     }
 
     private static Map<String, Integer> toCountMap(final List<Object[]> rows) {

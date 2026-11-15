@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -173,7 +174,14 @@ public final class OrganizationSummaryColumn {
         if (value instanceof Number number) {
             return number.intValue();
         }
-        return value instanceof String s && !s.isBlank() ? Integer.valueOf(s.trim()) : null;
+        if (value instanceof String s && !s.isBlank()) {
+            try {
+                return Integer.valueOf(s.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static Boolean bool(final Map<?, ?> source, final String key) {
@@ -186,6 +194,13 @@ public final class OrganizationSummaryColumn {
 
     private static LocalDate date(final Map<?, ?> source, final String key) {
         final String value = text(source, key);
-        return value == null || value.isBlank() ? null : LocalDate.parse(value);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
     }
 }

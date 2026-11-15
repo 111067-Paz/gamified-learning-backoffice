@@ -16,11 +16,9 @@ import java.io.IOException;
 import java.util.Locale;
 
 /**
- * Draws the footer of every page of a PDF report: the title at the left,
- * the generation date and "Pág. N de M" at the right, plus the subtle diagonal
- * organization-name watermark behind content on every page. M is known only
- * when the document closes, so it is written into a template placed on every
- * page.
+ * Draws the footer of every PDF page (title on the left, date and page count
+ * on the right) plus an optional diagonal organization-name watermark when
+ * enabled by {@link ExportReportMeta#watermark()}.
  */
 final class PdfReportFooter extends PdfPageEventHelper {
 
@@ -46,7 +44,7 @@ final class PdfReportFooter extends PdfPageEventHelper {
     private static final float WATERMARK_FONT_SIZE = 21f;
 
     /** Minimum scaled font size for very long organization names, in points. */
-    private static final float WATERMARK_MIN_FONT_SIZE = 9f;
+    private static final float WATERMARK_MIN_FONT_SIZE = 6f;
 
     /** Fill opacity of the diagonal organization watermark. */
     private static final float WATERMARK_OPACITY = 0.07f;
@@ -62,6 +60,9 @@ final class PdfReportFooter extends PdfPageEventHelper {
 
     /** Half divisor used to compute page center coordinates. */
     private static final float CENTER_DIVISOR = 2f;
+
+    /** Suffix appended when long watermark text must be truncated to fit width. */
+    private static final String WATERMARK_ELLIPSIS = "...";
 
     /** What the report says about itself: title and generation date. */
     private final ExportReportMeta meta;
@@ -96,7 +97,9 @@ final class PdfReportFooter extends PdfPageEventHelper {
 
     @Override
     public void onEndPage(final PdfWriter writer, final Document document) {
-        drawWatermark(writer, document);
+        if (meta.watermark()) {
+            drawWatermark(writer, document);
+        }
         final PdfContentByte canvas = writer.getDirectContent();
         canvas.saveState();
         canvas.setColorStroke(PdfStyle.RULE_COLOR);
@@ -122,9 +125,10 @@ final class PdfReportFooter extends PdfPageEventHelper {
                 || meta.organization().name().isBlank()) {
             return;
         }
-        final String text = meta.organization().name().trim().toUpperCase(Locale.ROOT);
+        final String rawText = meta.organization().name().trim().toUpperCase(Locale.ROOT);
         final float availableWidth = (document.right() - document.left()) * WATERMARK_WIDTH_RATIO;
-        final float fontSize = fitWatermarkFontSize(text, availableWidth);
+        final float fontSize = fitWatermarkFontSize(rawText, availableWidth);
+        final String text = fitWatermarkText(rawText, fontSize, availableWidth);
         final float centerX = (document.left() + document.right()) / CENTER_DIVISOR;
         final float centerY = writer.getPageNumber() == 1
                 ? document.bottom() + (document.top() - document.bottom()) * WATERMARK_FIRST_PAGE_Y_RATIO
@@ -149,6 +153,18 @@ final class PdfReportFooter extends PdfPageEventHelper {
         }
         final float scaled = WATERMARK_FONT_SIZE * (availableWidth / defaultWidth);
         return Math.max(WATERMARK_MIN_FONT_SIZE, scaled);
+    }
+
+    private String fitWatermarkText(final String text, final float fontSize, final float availableWidth) {
+        if (watermarkFont.getWidthPoint(text, fontSize) <= availableWidth) {
+            return text;
+        }
+        int end = text.length();
+        while (end > 1 && watermarkFont.getWidthPoint(
+                text.substring(0, end) + WATERMARK_ELLIPSIS, fontSize) > availableWidth) {
+            end--;
+        }
+        return text.substring(0, end) + WATERMARK_ELLIPSIS;
     }
 
     @Override

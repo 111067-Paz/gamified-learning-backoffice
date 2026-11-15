@@ -10,7 +10,6 @@ import java.text.MessageFormat;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -58,14 +57,6 @@ final class OrganizationSummaryKpiFormatter {
     private static final Set<String> INVITE_VISIBILITIES =
             Set.of("INVITE_ONLY", "INVITATION", "SOLO_INVITACION");
 
-    /** Day format shared by report period KPIs. */
-    private static final DateTimeFormatter DAY_FORMAT =
-            DateTimeFormatter.ofPattern("dd/MM/yyyy");
-
-    /** Timestamp format used in the institutional cover subtitle. */
-    private static final DateTimeFormatter GENERATED_FORMAT =
-            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-
     private OrganizationSummaryKpiFormatter() {
     }
 
@@ -89,7 +80,7 @@ final class OrganizationSummaryKpiFormatter {
         final OffsetDateTime baseTime = generatedAt != null
                 ? generatedAt : OffsetDateTime.now(ZoneOffset.UTC);
         final String formattedTime = baseTime.atZoneSameInstant(zone)
-                .format(GENERATED_FORMAT);
+                .format(texts.dateTimeFormatter());
         return MessageFormat.format(
                 texts.get("subtitle.organization_summary"),
                 orgText, domainsText, zone.getId(), formattedTime);
@@ -107,7 +98,7 @@ final class OrganizationSummaryKpiFormatter {
         return List.of(
                 new ExportReportMeta.Item(
                         texts.get("kpi.report_period"),
-                        formatPeriod(filters)),
+                        formatPeriod(filters, texts)),
                 new ExportReportMeta.Item(
                         texts.get("kpi.course_offering"),
                         formatCourseOffering(courses, texts)),
@@ -132,13 +123,14 @@ final class OrganizationSummaryKpiFormatter {
     }
 
     private static String formatPeriod(
-            final OrganizationSummaryFiltersDto filters) {
+            final OrganizationSummaryFiltersDto filters,
+            final ReportTexts texts) {
         if (filters == null || filters.getFrom() == null
                 || filters.getTo() == null) {
             return EM_DASH;
         }
-        return filters.getFrom().format(DAY_FORMAT) + " - "
-                + filters.getTo().format(DAY_FORMAT);
+        return filters.getFrom().format(texts.dateFormatter()) + " - "
+                + filters.getTo().format(texts.dateFormatter());
     }
 
     private static String formatCourseOffering(

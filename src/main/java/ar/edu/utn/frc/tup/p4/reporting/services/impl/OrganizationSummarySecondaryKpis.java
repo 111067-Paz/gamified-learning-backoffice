@@ -69,8 +69,8 @@ final class OrganizationSummarySecondaryKpis {
 
     private static String formatEnrollmentCapacity(
             final List<CourseSummaryItemDto> courses) {
-        int totalEnrolled = 0;
-        int totalMax = 0;
+        long totalEnrolled = 0L;
+        long totalMax = 0L;
         boolean hasEnrolled = false;
         for (final CourseSummaryItemDto course : courses) {
             if (course.getEnrolledStudents() != null) {

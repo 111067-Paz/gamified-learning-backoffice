@@ -56,6 +56,9 @@ public final class ExportReportMeta {
     /** Whether status/AI cells use semantic emphasis in PDF output. */
     private final boolean semanticAccents;
 
+    /** Whether a diagonal organization-name watermark is drawn in PDF output. */
+    private final boolean watermark;
+
     private ExportReportMeta(final Spec spec) {
         this.title = spec.title;
         this.description = spec.description;
@@ -70,6 +73,7 @@ public final class ExportReportMeta {
         this.columnWidths = spec.columnWidths;
         this.wrapTokensAt = spec.wrapTokensAt;
         this.semanticAccents = spec.semanticAccents;
+        this.watermark = spec.watermark;
     }
 
     /**
@@ -178,6 +182,30 @@ public final class ExportReportMeta {
         return new ExportReportMeta(copy);
     }
 
+    /**
+     * Updates the formatted generation timestamp shown in the footer.
+     *
+     * @param formattedGeneratedAt formatted generation date and time
+     * @return a copy with the updated timestamp
+     */
+    public ExportReportMeta withGeneratedAt(final String formattedGeneratedAt) {
+        final Spec copy = toSpec();
+        copy.generatedAt = orEmpty(formattedGeneratedAt);
+        return new ExportReportMeta(copy);
+    }
+
+    /**
+     * Enables or disables the diagonal organization watermark on PDF pages.
+     *
+     * @param enableWatermark true to draw the watermark
+     * @return a copy with watermark setting updated
+     */
+    public ExportReportMeta withWatermark(final boolean enableWatermark) {
+        final Spec copy = toSpec();
+        copy.watermark = enableWatermark;
+        return new ExportReportMeta(copy);
+    }
+
     private Spec toSpec() {
         final Spec copy = new Spec(title, description, organization,
                 generatedAt, info);
@@ -189,6 +217,7 @@ public final class ExportReportMeta {
         copy.columnWidths = columnWidths;
         copy.wrapTokensAt = wrapTokensAt;
         copy.semanticAccents = semanticAccents;
+        copy.watermark = watermark;
         return copy;
     }
 
@@ -205,7 +234,7 @@ public final class ExportReportMeta {
         private final Organization organization;
 
         /** Formatted generation timestamp. */
-        private final String generatedAt;
+        private String generatedAt;
 
         /** First row KPI cards. */
         private List<Item> info;
@@ -233,6 +262,9 @@ public final class ExportReportMeta {
 
         /** Whether PDF status/AI text gets semantic colors. */
         private boolean semanticAccents;
+
+        /** Whether PDF pages carry the diagonal organization watermark. */
+        private boolean watermark;
 
         private Spec(final String titleValue,
                      final String descriptionValue,
