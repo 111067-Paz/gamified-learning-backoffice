@@ -50,18 +50,27 @@ final class SystemSettingOrganizationLookup {
         final String raw = override
                 .map(OrganizationSystemSetting::getValue)
                 .orElse(catalog.get().getValue());
-        final Object decoded = decodeValue(catalog.get(), raw);
+        final Object decoded = decodeValue(catalog.get(), raw, objectMapper);
         return decoded instanceof String text && !text.isBlank()
                 ? Optional.of(text.trim()) : Optional.empty();
     }
 
-    private Object decodeValue(final SystemSetting setting,
-                               final String rawValue) {
+    /**
+     * Decodes a stored system setting value according to its catalog type.
+     *
+     * @param setting catalog metadata holding {@code valueType}
+     * @param rawValue persisted raw value string
+     * @param mapper JSON mapper used when type is {@code JSON}
+     * @return decoded value or the raw string when JSON parsing fails
+     */
+    static Object decodeValue(final SystemSetting setting,
+                              final String rawValue,
+                              final ObjectMapper mapper) {
         if (!SystemSetting.TYPE_JSON.equals(setting.getValueType())) {
             return rawValue;
         }
         try {
-            return objectMapper.readValue(rawValue, Object.class);
+            return mapper.readValue(rawValue, Object.class);
         } catch (JsonProcessingException ex) {
             return rawValue;
         }

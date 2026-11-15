@@ -32,8 +32,7 @@ final class T02CohortSettingsExtractor {
     /** Keys holding Git organization slugs in T02 settings. */
     private static final String[] GIT_ORG_KEYS = {
         "gitOrganization", "git_organization",
-        "githubOrganization", "github_organization",
-        "organization"
+        "githubOrganization", "github_organization"
     };
 
     /** Minimum string length of an ISO date prefix {@code yyyy-MM-dd}. */

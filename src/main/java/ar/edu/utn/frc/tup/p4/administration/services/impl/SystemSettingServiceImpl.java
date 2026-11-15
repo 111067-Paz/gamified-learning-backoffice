@@ -316,14 +316,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     private Object readValue(SystemSetting setting, String rawValue) {
-        if (!SystemSetting.TYPE_JSON.equals(setting.getValueType())) {
-            return rawValue;
-        }
-        try {
-            return objectMapper.readValue(rawValue, Object.class);
-        } catch (JsonProcessingException ex) {
-            return rawValue;
-        }
+        return SystemSettingOrganizationLookup.decodeValue(setting, rawValue, objectMapper);
     }
 
     private void publishAuditEvent(String key, Object previousValue, Object newValue, String actorId,

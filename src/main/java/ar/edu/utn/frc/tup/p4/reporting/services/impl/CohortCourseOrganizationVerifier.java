@@ -49,10 +49,6 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     /** Field of the problem body that holds the error code. */
     private static final String CODE_FIELD = "code";
 
-    /** Keys of the cohort settings that hold its display name, in order of preference. */
-    private static final List<String> DISPLAY_NAME_KEYS =
-            List.of("displayName", "display_name", "name", "cohortName", "cohort_name");
-
     /** Reads the error code of a rejected read. */
     private static final ObjectMapper JSON = new ObjectMapper();
 
