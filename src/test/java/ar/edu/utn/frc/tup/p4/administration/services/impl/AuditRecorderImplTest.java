@@ -247,8 +247,8 @@ class AuditRecorderImplTest {
         assertFalse(entry.getOccurredAt().isAfter(Instant.now()));
         assertNull(entry.getActorName());
         assertNull(entry.getId());
-        verify(sanitizer).sanitize(null, "oldValue");
-        verify(sanitizer).sanitize(null, "newValue");
+        verify(sanitizer).sanitize(null, "oldValue", "PAR-01");
+        verify(sanitizer).sanitize(null, "newValue", "PAR-01");
     }
 
     /** Verifies record completeRecord mapsEveryFieldAndSanitizes. */
@@ -262,8 +262,8 @@ class AuditRecorderImplTest {
         Map<String, Object> newValue = Map.of("token", "hidden");
         Map<String, Object> safeOld = Map.of("api_key", "****");
         Map<String, Object> safeNew = Map.of("token", "****");
-        when(sanitizer.sanitize(oldValue, "oldValue")).thenReturn(safeOld);
-        when(sanitizer.sanitize(newValue, "newValue")).thenReturn(safeNew);
+        when(sanitizer.sanitize(oldValue, "oldValue", "PAR-01")).thenReturn(safeOld);
+        when(sanitizer.sanitize(newValue, "newValue", "PAR-01")).thenReturn(safeNew);
         AuditRecord record = validRecord().occurredAt(occurredAt).entityLabel("Limit")
                 .actorId("actor-1").actorName("Administrator").actorRole("ADMIN")
                 .oldValue(oldValue).newValue(newValue).reason("Policy update").courseId(courseId)
@@ -327,12 +327,65 @@ class AuditRecorderImplTest {
     void record_nonPlainSnapshot_propagatesRejection() {
         // GIVEN
         Object value = new Object();
-        when(sanitizer.sanitize(value, "oldValue")).thenThrow(new IllegalArgumentException("Invalid snapshot"));
+        when(sanitizer.sanitize(value, "oldValue", "PAR-01"))
+                .thenThrow(new IllegalArgumentException("Invalid snapshot"));
         AuditRecord record = validRecord().oldValue(value).build();
         // WHEN
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> recorder.record(record));
         // THEN
         assertEquals("Invalid snapshot", error.getMessage());
         verifyNoInteractions(repository);
+    }
+
+    /** Supplies oversized identifier and type fields violating database column bounds.
+     * @return oversized audit write attempts
+     */
+    static Stream<AuditRecord> oversizedRecords() {
+        return Stream.of(
+                validRecord().eventType("A_" + "B".repeat(63)).build(),
+                validRecord().entityType("A_" + "B".repeat(63)).build(),
+                validRecord().entityKey("k".repeat(101)).build(),
+                validRecord().actorId("a".repeat(101)).build(),
+                validRecord().actorRole("R".repeat(21)).build(),
+                validRecord().source("s".repeat(51)).build(),
+                validRecord().sourceEventId("e".repeat(101)).build());
+    }
+
+    /** Rejects fields exceeding fixed identifier/type column bounds before writing.
+     * @param record invalid oversized audit record
+     */
+    @ParameterizedTest
+    @MethodSource("oversizedRecords")
+    @DisplayName("Fields exceeding database identifier or type limits fail before saving")
+    void record_oversizedFixedColumn_rejectsInput(AuditRecord record) {
+        // GIVEN / WHEN
+        assertThrows(IllegalArgumentException.class, () -> recorder.record(record));
+        // THEN
+        verifyNoInteractions(repository);
+    }
+
+    /** Strips NUL bytes, truncates long correlation IDs and clears blank reasons cleanly. */
+    @Test
+    @DisplayName("NUL characters are cleaned, correlationId is capped at 100 chars and blank reason becomes null")
+    void record_nulCorrelationAndBlankReason_normalizesFields() {
+        // GIVEN
+        AuditRecord record = validRecord()
+                .entityKey("PAR\u0000-01")
+                .entityLabel("Lab\u0000el")
+                .actorId("actor\u0000-1")
+                .actorName("Nom\u0000bre")
+                .reason("   ")
+                .correlationId("c".repeat(120))
+                .build();
+        // WHEN
+        recorder.record(record);
+        // THEN
+        AuditEntry saved = capturedEntry();
+        assertEquals("PAR-01", saved.getEntityKey());
+        assertEquals("Label", saved.getEntityLabel());
+        assertEquals("actor-1", saved.getActorId());
+        assertEquals("Nombre", saved.getActorName());
+        assertEquals("c".repeat(100), saved.getCorrelationId());
+        assertNull(saved.getReason());
     }
 }

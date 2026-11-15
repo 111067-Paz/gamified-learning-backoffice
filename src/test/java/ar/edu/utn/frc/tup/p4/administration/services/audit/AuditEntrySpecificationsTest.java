@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Nulls;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
@@ -80,12 +81,6 @@ class AuditEntrySpecificationsTest {
     /** Ascending order expression. */
     @Mock
     private Order ascending;
-    /** Null-last rank case expression. */
-    @Mock
-    private CriteriaBuilder.Case<Integer> nullRank;
-    /** Rank value expression. */
-    @Mock
-    private Expression<Integer> rank;
     /** Captures the ordered expressions sent to the select query. */
     @Captor
     private ArgumentCaptor<List<Order>> orders;
@@ -159,6 +154,7 @@ class AuditEntrySpecificationsTest {
         verify(builder).greaterThanOrEqualTo(root.<Instant>get("occurredAt"), boundary);
         verify(builder).lessThanOrEqualTo(root.<Instant>get("occurredAt"), boundary);
         verify(builder, times(4)).like(lower, "%a\\%\\_\\\\b%", '\\');
+        verify(builder).equal(attribute, "A%_\\B");
         verify(root).get("entityLabel");
         verify(root).get("actorName");
         verify(root).get("reason");
@@ -181,17 +177,19 @@ class AuditEntrySpecificationsTest {
         when(builder.desc(any())).thenReturn(descending);
         boolean actor = "actor_name".equals(field);
         boolean name = actor || "entity_name".equals(field);
-        if ("asc".equals(direction) || actor) {
+        boolean asc = "asc".equals(direction);
+        if (asc && !actor) {
             when(builder.asc(any())).thenReturn(ascending);
         }
         if (name) {
             when(builder.lower(any())).thenReturn(lower);
         }
         if (actor) {
-            when(builder.isNull(attribute)).thenReturn(combined);
-            when(builder.<Integer>selectCase()).thenReturn(nullRank);
-            when(nullRank.when(any(Expression.class), eq(1))).thenReturn(nullRank);
-            when(nullRank.otherwise(0)).thenReturn(rank);
+            if (asc) {
+                when(builder.asc(any(), eq(Nulls.LAST))).thenReturn(ascending);
+            } else {
+                when(builder.desc(any(), eq(Nulls.LAST))).thenReturn(descending);
+            }
         }
         // WHEN
         Predicate result = AuditEntrySpecifications.orderedBy(field + "," + direction)
@@ -200,17 +198,19 @@ class AuditEntrySpecificationsTest {
         assertNull(result);
         verify(query).orderBy(orders.capture());
         List<Order> actual = orders.getValue();
-        assertEquals(actor ? 4 : "occurred_at".equals(field) ? 2 : 3, actual.size());
-        assertSame("asc".equals(direction) ? ascending : descending, actual.get(actor ? 1 : 0));
+        assertEquals("occurred_at".equals(field) ? 2 : 3, actual.size());
+        assertSame(asc ? ascending : descending, actual.getFirst());
         assertSame(descending, actual.getLast());
         verify(builder).desc(id);
         if (!"occurred_at".equals(field)) {
             verify(builder).desc(occurredAt);
         }
         if (actor) {
-            assertSame(ascending, actual.getFirst());
-            verify(builder).asc(rank);
-            verify(builder).isNull(attribute);
+            if (asc) {
+                verify(builder).asc(lower, Nulls.LAST);
+            } else {
+                verify(builder).desc(lower, Nulls.LAST);
+            }
         }
         if (name) {
             verify(builder).lower(any());

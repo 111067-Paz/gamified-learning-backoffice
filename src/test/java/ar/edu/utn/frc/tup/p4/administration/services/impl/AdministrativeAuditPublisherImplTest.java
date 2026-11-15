@@ -33,6 +33,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
@@ -55,7 +56,8 @@ class AdministrativeAuditPublisherImplTest {
 
     @BeforeEach
     void setUp() {
-        lenient().when(sanitizer.sanitizeMap(anyMap(), anyString())).thenAnswer(call -> call.getArgument(0));
+        lenient().when(sanitizer.sanitizeMap(anyMap(), anyString(), nullable(String.class)))
+                .thenAnswer(call -> call.getArgument(0));
         publisher = new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic("identity.audit.events"), sanitizer);
     }
 
@@ -294,8 +296,8 @@ class AdministrativeAuditPublisherImplTest {
         // GIVEN
         Map<String, Object> snapshot = Map.of("api_key", "hidden");
         Map<String, Object> masked = Map.of("api_key", AuditSnapshotSanitizer.MASK);
-        when(sanitizer.sanitizeMap(snapshot, "oldValue")).thenReturn(masked);
-        when(sanitizer.sanitizeMap(snapshot, "newValue")).thenReturn(masked);
+        when(sanitizer.sanitizeMap(snapshot, "oldValue", "cred-42")).thenReturn(masked);
+        when(sanitizer.sanitizeMap(snapshot, "newValue", "cred-42")).thenReturn(masked);
         AdministrativeAuditEventDto event = validEvent();
         event.setOldValue(snapshot);
         event.setNewValue(snapshot);
@@ -306,7 +308,7 @@ class AdministrativeAuditPublisherImplTest {
         assertEquals(masked, payload.getOldValue());
         assertEquals(masked, payload.getNewValue());
         assertEquals(AuditSnapshotSanitizer.MASK, AdministrativeAuditPublisherImpl.MASK);
-        verify(sanitizer).sanitizeMap(snapshot, "oldValue");
-        verify(sanitizer).sanitizeMap(snapshot, "newValue");
+        verify(sanitizer).sanitizeMap(snapshot, "oldValue", "cred-42");
+        verify(sanitizer).sanitizeMap(snapshot, "newValue", "cred-42");
     }
 }

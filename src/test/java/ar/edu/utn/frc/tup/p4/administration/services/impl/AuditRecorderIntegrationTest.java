@@ -110,10 +110,15 @@ class AuditRecorderIntegrationTest {
         registry.add("spring.flyway.target", () -> "178");
     }
 
-    /** Truncates entries without invoking the append-only trigger. */
+    /** Truncates entries with trigger disabled only for test cleanup. */
     @AfterEach
     void cleanAuditEntries() {
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 
     /** Supplies a local administrative action.
@@ -189,8 +194,9 @@ class AuditRecorderIntegrationTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"UPDATE administration.audit_entry SET entity_label = 'changed'",
-            "DELETE FROM administration.audit_entry"})
-    @DisplayName("Append-only enforcement rejects both SQL UPDATE and DELETE")
+            "DELETE FROM administration.audit_entry",
+            "TRUNCATE TABLE administration.audit_entry"})
+    @DisplayName("Append-only enforcement rejects SQL UPDATE, DELETE and TRUNCATE")
     void migration_updateOrDelete_rejectsMutation(String sql) {
         // GIVEN
         transaction.executeWithoutResult(status -> recorder.record(action().build()));
@@ -322,6 +328,26 @@ class AuditRecorderIntegrationTest {
             jdbc.execute("DROP DATABASE audit_extension_test WITH (FORCE)");
             jdbc.execute("DROP ROLE audit_migrator");
         }
+    }
+
+    /** Verifies all four trigram search indexes exist on a superuser-migrated schema. */
+    @Test
+    @DisplayName("Flyway V178 creates all four GIN trigram search indexes")
+    void migration_defaultSuperuser_createsFourSearchGinIndexes() {
+        // GIVEN
+        String sql = "SELECT indexname FROM pg_indexes WHERE schemaname = 'administration' "
+                + "AND tablename = 'audit_entry' AND indexname LIKE 'idx_audit_entry_search_%' "
+                + "AND indexdef LIKE '%USING gin%' ORDER BY indexname";
+
+        // WHEN
+        List<String> indexes = jdbc.queryForList(sql, String.class);
+
+        // THEN
+        assertEquals(List.of(
+                "idx_audit_entry_search_actor",
+                "idx_audit_entry_search_key",
+                "idx_audit_entry_search_label",
+                "idx_audit_entry_search_reason"), indexes);
     }
 
     /** Creates a datasource for an isolated migration database.

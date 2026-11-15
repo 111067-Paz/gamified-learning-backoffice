@@ -100,6 +100,14 @@ class AuditSnapshotSanitizerTest {
         assertSame(value, actual);
     }
 
+    /** Verifies NUL bytes in CharSequence scalars are stripped while non-NUL scalars retain identity. */
+    @Test
+    @DisplayName("CharSequence scalars strip embedded NUL characters")
+    void sanitize_charSequenceWithNul_stripsNulCharacters() {
+        // GIVEN / WHEN / THEN
+        assertEquals("badtext", sanitizer.sanitize(new StringBuilder("bad\u0000text"), "newValue"));
+    }
+
     /** Verifies sanitize nullAndContainers preservesShape. */
     @Test
     @DisplayName("Null, empty containers and scalar lists are accepted")
@@ -139,5 +147,43 @@ class AuditSnapshotSanitizerTest {
         Object actual = sanitizer.sanitize(snapshot, "newValue");
         // THEN
         assertEquals(Map.of("token", AuditSnapshotSanitizer.MASK), actual);
+    }
+
+    /** Verifies scalar values belonging to sensitive parameter keys are masked cleanly. */
+    @Test
+    @DisplayName("Scalar secrets and carrier entries with a sensitive key hint are masked; MAX_TOKENS stays visible")
+    void sanitize_keyHint_masksScalarSecretsAndCarriersOnly() {
+        // GIVEN
+        Map<String, Object> definitionWithDefault = new HashMap<>();
+        definitionWithDefault.put("param_key", "OPENAI_API_KEY");
+        definitionWithDefault.put("name", "OpenAI API Token");
+        definitionWithDefault.put("default_value", "sk-live-secret");
+        Map<String, Object> definitionWithNullDefault = new HashMap<>();
+        definitionWithNullDefault.put("default_value", null);
+        // WHEN / THEN
+        assertEquals(AuditSnapshotSanitizer.MASK, sanitizer.sanitize("sk-raw", "newValue", "OPENAI_API_KEY"));
+        assertNull(sanitizer.sanitize(null, "newValue", "OPENAI_API_KEY"));
+        assertEquals(List.of(AuditSnapshotSanitizer.MASK, AuditSnapshotSanitizer.MASK),
+                sanitizer.sanitize(List.of("t1", "t2"), "newValue", "SLACK_TOKEN"));
+        assertEquals(4096, sanitizer.sanitize(4096, "newValue", "MAX_TOKENS"));
+        assertEquals(Map.of(
+                        "param_key", "OPENAI_API_KEY",
+                        "name", "OpenAI API Token",
+                        "default_value", AuditSnapshotSanitizer.MASK),
+                sanitizer.sanitize(definitionWithDefault, "newValue", "OPENAI_API_KEY"));
+        assertEquals(definitionWithNullDefault,
+                sanitizer.sanitize(definitionWithNullDefault, "newValue", "OPENAI_API_KEY"));
+    }
+
+    /** Verifies NUL characters are stripped from strings without altering normal values. */
+    @Test
+    @DisplayName("PostgreSQL-incompatible NUL characters are stripped from snapshot strings")
+    void sanitize_nulCharacters_stripsBeforePersistence() {
+        // GIVEN
+        Map<String, Object> snapshot = Map.of("k\u0000ey", List.of("val\u0000ue", 42));
+        // WHEN
+        Object sanitized = sanitizer.sanitize(snapshot, "newValue", "SAFE_KEY");
+        // THEN
+        assertEquals(Map.of("key", List.of("value", 42)), sanitized);
     }
 }

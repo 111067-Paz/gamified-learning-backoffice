@@ -187,7 +187,12 @@ class ReportExportCsvIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.survey_summary");
         jdbcTemplate.update("DELETE FROM administration.organization_parameter "
                 + "WHERE organization_id = ? AND param_key = 'PAR-18'", TestOrganizations.ORGANIZATION_ID);
-        jdbcTemplate.execute("TRUNCATE TABLE administration.audit_entry");
+        jdbcTemplate.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbcTemplate.execute("TRUNCATE TABLE administration.audit_entry");
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 
     // ------------------------------------------------------------------

@@ -253,14 +253,43 @@ class AuditEntryBackfillMigrationIntegrationTest {
         assertLabel(existingId, "Existing");
     }
 
-    /** Historical values are checked, never silently sanitized or printed. */
+    /** Historical sensitive values are masked during migration without emitting warnings. */
     @Test
-    @DisplayName("Nested sensitive keys produce a value-free warning without rewriting history")
-    void migrate_sensitiveKeys_warnsWithoutRewritingSnapshots() throws SQLException, IOException {
+    @DisplayName("Nested and scalar sensitive keys are masked during backfill without warnings")
+    void migrate_sensitiveKeys_masksSnapshotsWithoutWarning() throws SQLException, IOException {
         // GIVEN
-        String value = "{\"nested\":[{\"API_Key\":\"fixture-only\"}],\"max_tokens\":100}";
-        UUID id = history(ORGANIZATION, "org.sensitive", 1, value, "Changed", "admin");
+        String nestedValue = "{\"nested\":[{\"API_Key\":\"fixture-only\"}],\"max_tokens\":100}";
+        String expectedNested = "{\"nested\":[{\"API_Key\":\"****\"}],\"max_tokens\":100}";
+        UUID nestedId = history(ORGANIZATION, "org.sensitive", 1, nestedValue, "Changed", "admin");
+        UUID scalarId = history(ORGANIZATION, "OPENAI_API_KEY", 1, "\"sk-fixture-secret\"", "Changed", "admin");
         flyway(BACKFILL_VERSION).migrate();
+
+        // WHEN
+        SQLWarning warning = replayScript();
+
+        // THEN
+        assertNull(warning);
+        assertSnapshot(nestedId, "PARAMETER_CHANGED", "GLOBAL_PARAMETER", null, expectedNested);
+        assertSnapshot(scalarId, "PARAMETER_CHANGED", "GLOBAL_PARAMETER", null, "\"****\"");
+    }
+
+    /** Pre-existing unmasked audit rows warn without printing stored secret values. */
+    @Test
+    @DisplayName("Pre-existing unmasked audit rows emit a value-free warning on replay")
+    void replayScript_preExistingUnmaskedSnapshot_emitsValueFreeWarning() throws SQLException, IOException {
+        // GIVEN
+        flyway(BACKFILL_VERSION).migrate();
+        UUID id = UUID.randomUUID();
+        jdbc().update("""
+                INSERT INTO administration.audit_entry (
+                    id, organization_id, occurred_at, event_type, entity_type, entity_key, entity_label,
+                    actor_id, actor_kind, new_value, source, source_event_id
+                )
+                VALUES (?, ?, TIMESTAMP '2026-10-01 09:15:00' AT TIME ZONE 'UTC',
+                    'PARAMETER_CHANGED', 'GLOBAL_PARAMETER', 'org.sensitive', 'org.sensitive',
+                    'admin', 'PERSON', '{"API_Key":"raw-legacy-secret"}'::jsonb,
+                    'backoffice-service', ?)
+                """, id, ORGANIZATION, "organization_parameter_history:" + id);
 
         // WHEN
         SQLWarning warning = replayScript();
@@ -268,8 +297,22 @@ class AuditEntryBackfillMigrationIntegrationTest {
         // THEN
         assertNotNull(warning);
         assertTrue(warning.getMessage().contains("sensitive"));
-        assertFalse(warning.getMessage().contains("fixture-only"));
-        assertSnapshot(id, "PARAMETER_CHANGED", "GLOBAL_PARAMETER", null, value);
+        assertFalse(warning.getMessage().contains("raw-legacy-secret"));
+    }
+
+    /** Empty history reasons normalize to NULL instead of persisting blank strings. */
+    @Test
+    @DisplayName("Empty legacy history reason normalizes to NULL during backfill")
+    void migrate_emptyReason_normalizesToNull() {
+        // GIVEN
+        UUID id = history(ORGANIZATION, "org.empty_reason", 1, "10", "", "admin");
+
+        // WHEN
+        flyway(BACKFILL_VERSION).migrate();
+
+        // THEN
+        assertNull(jdbc().queryForObject(
+                "SELECT reason FROM administration.audit_entry WHERE id = ?", String.class, id));
     }
 
     /** JSON null, scalars and the allowed max_tokens key are not secrets. */

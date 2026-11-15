@@ -25,8 +25,20 @@ public class AuditRecorderImpl implements AuditRecorder {
     /** Stable default source used by local administrative actions. */
     private static final String DEFAULT_SOURCE = "backoffice-service";
 
+    /** Event and entity type column limit. */
+    private static final int TYPE_LENGTH = 64;
+
+    /** Key, actor, source event and correlation identifier column limit. */
+    private static final int IDENTIFIER_LENGTH = 100;
+
     /** Historical display name column limit. */
     private static final int DISPLAY_NAME_LENGTH = 200;
+
+    /** Actor role column limit. */
+    private static final int ROLE_LENGTH = 20;
+
+    /** Source column limit. */
+    private static final int SOURCE_LENGTH = 50;
 
     /** Uppercase words and digits separated by single underscores. */
     private static final Pattern TYPE_FORMAT = Pattern.compile("^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$");
@@ -51,38 +63,50 @@ public class AuditRecorderImpl implements AuditRecorder {
     public void record(AuditRecord record) {
         requireWritableTransaction();
         validate(record);
+        String entityKey = stripNul(record.getEntityKey());
+        String entityLabel = stripNul(record.getEntityLabel());
+        String actorId = stripNul(record.getActorId());
+        String actorRole = stripNul(record.getActorRole());
+        String source = StringUtils.hasText(record.getSource()) ? stripNul(record.getSource()) : DEFAULT_SOURCE;
+        String sourceEventId = stripNul(record.getSourceEventId());
+        String correlationId = stripNul(
+                record.getCorrelationId() == null ? correlationResolver.current() : record.getCorrelationId());
+        String reason = stripNul(record.getReason());
         AuditEntry entry = new AuditEntry();
         entry.setOrganizationId(record.getOrganizationId());
         entry.setOccurredAt(record.getOccurredAt() == null ? Instant.now() : record.getOccurredAt());
         entry.setEventType(record.getEventType());
         entry.setEntityType(record.getEntityType());
-        entry.setEntityKey(record.getEntityKey());
-        entry.setEntityLabel(truncate(StringUtils.hasText(record.getEntityLabel())
-                ? record.getEntityLabel() : record.getEntityKey()));
-        entry.setActorId(record.getActorId());
-        entry.setActorName(truncate(resolveActorName(record)));
-        entry.setActorRole(record.getActorRole());
+        entry.setEntityKey(entityKey);
+        entry.setEntityLabel(truncate(StringUtils.hasText(entityLabel) ? entityLabel : entityKey, DISPLAY_NAME_LENGTH));
+        entry.setActorId(actorId);
+        entry.setActorName(truncate(stripNul(resolveActorName(record, actorId)), DISPLAY_NAME_LENGTH));
+        entry.setActorRole(actorRole);
         entry.setActorKind(record.getActorKind().name());
-        entry.setOldValue(sanitizer.sanitize(record.getOldValue(), "oldValue"));
-        entry.setNewValue(sanitizer.sanitize(record.getNewValue(), "newValue"));
-        entry.setReason(record.getReason());
+        entry.setOldValue(sanitizer.sanitize(record.getOldValue(), "oldValue", entityKey));
+        entry.setNewValue(sanitizer.sanitize(record.getNewValue(), "newValue", entityKey));
+        entry.setReason(StringUtils.hasText(reason) ? reason : null);
         entry.setCourseId(record.getCourseId());
-        entry.setCorrelationId(record.getCorrelationId() == null ? correlationResolver.current() : record.getCorrelationId());
-        entry.setSource(StringUtils.hasText(record.getSource()) ? record.getSource() : DEFAULT_SOURCE);
-        entry.setSourceEventId(record.getSourceEventId());
+        entry.setCorrelationId(truncate(correlationId, IDENTIFIER_LENGTH));
+        entry.setSource(source);
+        entry.setSourceEventId(sourceEventId);
         repository.save(entry);
     }
 
     /** Applies explicit-name precedence and prevents cross-actor attribution.
      * @param record audit write contract
+     * @param actorId normalized actor id from record
      * @return explicit or matching request name, otherwise null
      */
-    private String resolveActorName(AuditRecord record) {
+    private String resolveActorName(AuditRecord record, String actorId) {
         if (record.getActorName() != null) {
             return record.getActorName();
         }
-        return record.getActorId() != null && record.getActorId().equals(actorContext.getActorId())
-                ? actorContext.getActorName() : null;
+        String contextActorId = stripNul(actorContext.getActorId());
+        boolean sameActor = actorId != null && contextActorId != null
+                && (actorId.equals(contextActorId)
+                || actorId.trim().equals(contextActorId.trim()));
+        return sameActor ? actorContext.getActorName() : null;
     }
 
     /** Rejects missing transactions before the repository can open its own. */
@@ -95,7 +119,7 @@ public class AuditRecorderImpl implements AuditRecorder {
         }
     }
 
-    /** Validates required routing and identity fields.
+    /** Validates required routing, format and bounded database column widths.
      * @param record audit write contract
      */
     private void validate(AuditRecord record) {
@@ -107,15 +131,22 @@ public class AuditRecorderImpl implements AuditRecorder {
         }
         requireType(record.getEventType(), "eventType");
         requireType(record.getEntityType(), "entityType");
-        if (!StringUtils.hasText(record.getEntityKey())) {
+        String entityKey = stripNul(record.getEntityKey());
+        if (!StringUtils.hasText(entityKey)) {
             throw new IllegalArgumentException("The audit record entityKey must not be blank");
         }
+        requireMaxLength(entityKey, IDENTIFIER_LENGTH, "entityKey");
         if (record.getActorKind() == null) {
             throw new IllegalArgumentException("The audit record actorKind must not be null");
         }
+        requireMaxLength(stripNul(record.getActorId()), IDENTIFIER_LENGTH, "actorId");
+        requireMaxLength(stripNul(record.getActorRole()), ROLE_LENGTH, "actorRole");
+        String source = StringUtils.hasText(record.getSource()) ? stripNul(record.getSource()) : DEFAULT_SOURCE;
+        requireMaxLength(source, SOURCE_LENGTH, "source");
+        requireMaxLength(stripNul(record.getSourceEventId()), IDENTIFIER_LENGTH, "sourceEventId");
     }
 
-    /** Validates one SCREAMING_SNAKE_CASE type name.
+    /** Validates one SCREAMING_SNAKE_CASE type name and its storage width.
      * @param value type name
      * @param field field name for diagnostics
      */
@@ -123,13 +154,35 @@ public class AuditRecorderImpl implements AuditRecorder {
         if (!StringUtils.hasText(value) || !TYPE_FORMAT.matcher(value).matches()) {
             throw new IllegalArgumentException("The audit record " + field + " must be in SCREAMING_SNAKE_CASE");
         }
+        requireMaxLength(value, TYPE_LENGTH, field);
     }
 
-    /** Limits historical display names to their storage width.
-     * @param value nullable display name
-     * @return original text or its first 200 characters
+    /** Enforces exact VARCHAR widths for fixed identifier and metadata columns.
+     * @param value nullable normalized field value
+     * @param maxLength database column width
+     * @param field field name for diagnostics
      */
-    private String truncate(String value) {
-        return value == null || value.length() <= DISPLAY_NAME_LENGTH ? value : value.substring(0, DISPLAY_NAME_LENGTH);
+    private void requireMaxLength(String value, int maxLength, String field) {
+        if (value != null && value.length() > maxLength) {
+            throw new IllegalArgumentException(
+                    "The audit record " + field + " exceeds " + maxLength + " characters");
+        }
+    }
+
+    /** Removes PostgreSQL-disallowed NUL bytes from persisted string fields.
+     * @param value nullable text field
+     * @return clean text without NUL characters
+     */
+    private String stripNul(String value) {
+        return value == null || value.indexOf('\u0000') < 0 ? value : value.replace("\u0000", "");
+    }
+
+    /** Limits nullable text values to their target storage width.
+     * @param value nullable string
+     * @param maxLength column character limit
+     * @return original text or its truncated prefix
+     */
+    private String truncate(String value, int maxLength) {
+        return value == null || value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 }

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Nulls;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -77,7 +78,8 @@ public final class AuditEntrySpecifications {
                     builder.like(builder.lower(root.get("entityKey")), pattern, LIKE_ESCAPE),
                     builder.like(builder.lower(root.get("entityLabel")), pattern, LIKE_ESCAPE),
                     builder.like(builder.lower(root.get("actorName")), pattern, LIKE_ESCAPE),
-                    builder.like(builder.lower(root.get("reason")), pattern, LIKE_ESCAPE)));
+                    builder.like(builder.lower(root.get("reason")), pattern, LIKE_ESCAPE),
+                    builder.equal(root.get("actorId"), filter.text())));
         }
     }
 
@@ -89,27 +91,60 @@ public final class AuditEntrySpecifications {
         AuditSortField field = AuditSortField.field(sort);
         boolean descending = AuditSortField.isDescending(sort);
         return (root, query, builder) -> {
-            Class<?> resultType = query.getResultType();
-            if (Long.class.equals(resultType) || long.class.equals(resultType)) {
-                return null;
+            if (!isCountQuery(query.getResultType())) {
+                query.orderBy(buildOrders(builder, root, field, descending));
             }
-            List<Order> orders = new ArrayList<>();
-            Expression<?> primary = root.get(field.getAttribute());
-            if (field == AuditSortField.ACTOR_NAME) {
-                orders.add(builder.asc(builder.selectCase()
-                        .when(builder.isNull(root.get(field.getAttribute())), 1).otherwise(0)));
-            }
-            if (field == AuditSortField.ACTOR_NAME || field == AuditSortField.ENTITY_NAME) {
-                primary = builder.lower(root.get(field.getAttribute()));
-            }
-            orders.add(descending ? builder.desc(primary) : builder.asc(primary));
-            if (field != AuditSortField.OCCURRED_AT) {
-                orders.add(builder.desc(root.get(OCCURRED_AT)));
-            }
-            orders.add(builder.desc(root.get("id")));
-            query.orderBy(orders);
             return null;
         };
+    }
+
+    /** Identifies Hibernate/Spring Data count queries.
+     * @param resultType JPA query result type
+     * @return true for count projections
+     */
+    private static boolean isCountQuery(Class<?> resultType) {
+        return Long.class.equals(resultType) || long.class.equals(resultType);
+    }
+
+    /** Builds deterministic ordering clauses with NULLS LAST for author names.
+     * @param builder JPA criteria builder
+     * @param root root audit entry path
+     * @param field validated sort field
+     * @param descending sort direction flag
+     * @return ordered list of JPA order clauses
+     */
+    private static List<Order> buildOrders(CriteriaBuilder builder,
+                                           Root<AuditEntry> root,
+                                           AuditSortField field,
+                                           boolean descending) {
+        List<Order> orders = new ArrayList<>();
+        orders.add(primaryOrder(builder, root, field, descending));
+        if (field != AuditSortField.OCCURRED_AT) {
+            orders.add(builder.desc(root.get(OCCURRED_AT)));
+        }
+        orders.add(builder.desc(root.get("id")));
+        return orders;
+    }
+
+    /** Builds the primary sort expression with case folding and null placement.
+     * @param builder JPA criteria builder
+     * @param root root audit entry path
+     * @param field validated sort field
+     * @param descending sort direction flag
+     * @return primary JPA order clause
+     */
+    private static Order primaryOrder(CriteriaBuilder builder,
+                                      Root<AuditEntry> root,
+                                      AuditSortField field,
+                                      boolean descending) {
+        Expression<?> primary = root.get(field.getAttribute());
+        if (field == AuditSortField.ACTOR_NAME || field == AuditSortField.ENTITY_NAME) {
+            primary = builder.lower(root.get(field.getAttribute()));
+        }
+        if (field == AuditSortField.ACTOR_NAME) {
+            return descending ? builder.desc(primary, Nulls.LAST) : builder.asc(primary, Nulls.LAST);
+        }
+        return descending ? builder.desc(primary) : builder.asc(primary);
     }
 
     /** Escapes every LIKE metacharacter before adding partial-match wildcards.

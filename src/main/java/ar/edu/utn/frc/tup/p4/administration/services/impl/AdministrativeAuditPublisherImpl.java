@@ -76,8 +76,10 @@ public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPubl
                 .action(event.getAction())
                 .target(event.getTarget())
                 .targetKey(event.getTargetKey())
-                .oldValue(event.getOldValue() == null ? null : sanitizer.sanitizeMap(event.getOldValue(), "oldValue"))
-                .newValue(event.getNewValue() == null ? null : sanitizer.sanitizeMap(event.getNewValue(), "newValue"))
+                .oldValue(event.getOldValue() == null ? null
+                        : sanitizer.sanitizeMap(event.getOldValue(), "oldValue", event.getTargetKey()))
+                .newValue(event.getNewValue() == null ? null
+                        : sanitizer.sanitizeMap(event.getNewValue(), "newValue", event.getTargetKey()))
                 .actorId(event.getActorId())
                 .actorRole(event.getActorRole())
                 .build();

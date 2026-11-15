@@ -115,11 +115,16 @@ class ExportAuditParityIntegrationTest {
                 "Reason", COURSE);
     }
 
-    /** Append-only triggers allow TRUNCATE, not DELETE. */
+    /** Releases audit fixture rows while keeping the append-only truncate trigger active after cleanup. */
     @AfterEach
     void cleanUp() {
         GatewayIdentityTestSupport.clear();
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 
     /** Compares all columns and order, including creation and deletion events.

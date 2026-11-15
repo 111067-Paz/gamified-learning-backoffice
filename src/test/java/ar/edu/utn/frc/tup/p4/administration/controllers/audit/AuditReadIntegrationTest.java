@@ -138,11 +138,16 @@ class AuditReadIntegrationTest {
         registry.add("spring.flyway.target", () -> "178");
     }
 
-    /** Clears append-only entries without violating the mutation trigger. */
+    /** Clears append-only entries by disabling the truncate trigger only during test cleanup. */
     @AfterEach
     void cleanAuditEntries() {
         GatewayIdentityTestSupport.clear();
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 
     /** Checks all primary directions over the full result, not just a page.
@@ -243,6 +248,26 @@ class AuditReadIntegrationTest {
         assertThat(ids(page)).containsExactly(match.getId().toString());
         assertThat(page.path("total").asInt()).isEqualTo(1);
         assertThat(page.path("next_offset").isNull()).isTrue();
+    }
+
+    /** Verifies {@code q} matches {@code actor_id} exactly without substring false positives.
+     * @throws Exception when the HTTP exchange fails
+     */
+    @Test
+    @DisplayName("Search matches exact actor_id without partial false positives")
+    void findAuditEvents_queryText_matchesExactActorId() throws Exception {
+        // GIVEN
+        seed(FIXTURE_SIZE);
+        FixtureRow match = row(EXTRA_ID, "KEY", "Label", null, null).toBuilder()
+                .actorId("actor-99").build();
+        FixtureRow substringDecoy = row(EXTRA_ID + 1, "KEY", "Label", null, null).toBuilder()
+                .actorId("actor-990").build();
+        insert(List.of(match, substringDecoy));
+        // WHEN
+        JsonNode page = request(audit().param("q", "  actor-99  "));
+        // THEN
+        assertThat(ids(page)).containsExactly(match.getId().toString());
+        assertThat(page.path("total").asInt()).isEqualTo(1);
     }
 
     /** Checks escaped LIKE metacharacters against a would-be wildcard match.

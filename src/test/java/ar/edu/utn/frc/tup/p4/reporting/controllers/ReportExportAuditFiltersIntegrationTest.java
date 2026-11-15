@@ -113,7 +113,12 @@ class ReportExportAuditFiltersIntegrationTest {
 
     private void clean() {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
-        jdbcTemplate.execute("TRUNCATE TABLE administration.audit_entry");
+        jdbcTemplate.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbcTemplate.execute("TRUNCATE TABLE administration.audit_entry");
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 
     @Test
