@@ -67,9 +67,11 @@ public class PlatformOrganizationSummaryExportController {
             summary = "Request the period report of an organization",
             description = "Platform session only, with `backoffice.platform-org-reports.read` (legacy: `ADMIN`). "
                     + "The body names only the period (`from`, `to`, both included, at most 366 days, not in the "
-                    + "future) and an optional `language`. The courses are those Courses published events for "
-                    + "under the organization; each one is read from course-service, and the PDF prints the name, "
-                    + "status and dates it answers for the courses that start or end in the period.")
+                    + "future) and an optional `language` (`es`, `en`, `pt`). The courses are those Courses published "
+                    + "events for under the organization; each one is read from course-service, enriched with "
+                    + "operational Day-0/Day-1 metadata and server-side roster counts, and rendered in PDF with the "
+                    + "organization logo (SYS-07 or T01 fallback), 2x4 KPIs, diagonal organization watermark and "
+                    + "localized table/date labels.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "202", description = "Job accepted",
                     content = @Content(schema = @Schema(implementation = ExportJobResponseDto.class))),

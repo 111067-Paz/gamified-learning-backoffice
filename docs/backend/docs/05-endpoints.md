@@ -397,7 +397,12 @@ solo `PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DY
 
 **Export `ORGANIZATION_SUMMARY`** (solo PDF): los cursos de una organización en un período.
 `organization_summary` lleva `from`, `to` (días inclusivos, a lo sumo 366, `to` no futuro) y `courses`
-(a lo sumo 200: `id`, `name`, `cohort`, `status`, `start_date`, `end_date`).
+(a lo sumo 200; campos base `id`, `name`, `cohort`, `status`, `start_date`, `end_date` y opcionales Day-0/Day-1
+`subject_name`, `cohort_label`, `modality`, `visibility`, `enrollment_start_date`, `enrollment_deadline`,
+`max_students`, `ai_enabled`, `authoring_enabled`, `calibration_status`, `git_organization`; `enrolled_students`
+es `READ_ONLY` en OpenAPI/Jackson y siempre se resuelve del lado servidor desde `reporting.cohort_roster`,
+dejando `null` cuando falta el dato). El PDF incluye el logo institucional (`SYS-07` con fallback global a T01),
+grilla 2x4 de KPIs y marca de agua diagonal exclusiva de `ORGANIZATION_SUMMARY`.
 
 | Sesión | Permiso | Organización |
 |---|---|---|
@@ -437,8 +442,9 @@ plataforma (tpi-api-gateway#94); el resto de `/reports/exports/**` sigue siendo 
 
 **Idioma (`language`).** `es` (default), `en` o `pt`; cualquier otro valor es un 400. El job lo guarda
 (`export_job.language`, V173) y el PDF y el Excel escriben en ese idioma lo que rodea a la tabla: título,
-descripción, etiquetas de las tarjetas, palabra «Reporte», pie de página, nombre de la hoja y nota. Los
-encabezados y los valores de la tabla siguen en español (los comparte el CSV).
+descripción, etiquetas de las tarjetas, palabra «Reporte», pie de página, nombre de la hoja y nota. En
+`ORGANIZATION_SUMMARY` también traduce encabezados, valores de celdas y fechas (`MM/dd/yyyy` en `en`,
+`dd/MM/yyyy` en `es`/`pt`); en los demás tipos los encabezados y valores de tabla siguen en español (comparten CSV).
 
 **Reporte sin datos.** Antes de crear el job, el backend cuenta las filas con la misma consulta y el mismo
 alcance que usará el archivo. Si no hay ninguna responde **422 `BACKOFFICE_EXPORT_NO_DATA`** y no crea el job,
