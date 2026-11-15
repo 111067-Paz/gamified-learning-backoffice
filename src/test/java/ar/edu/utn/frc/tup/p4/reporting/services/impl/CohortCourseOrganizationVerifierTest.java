@@ -316,4 +316,86 @@ class CohortCourseOrganizationVerifierTest {
         assertThrows(ExternalServiceUnavailableException.class, () -> newVerifier()
                 .readOrganizationCourses(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
     }
+
+    @Test
+    @DisplayName("Extracts operational T02 root and settings metadata into CourseSummaryItemDto")
+    void requireAllInOrganization_richT02Payload_extractsOperationalMetadata() {
+        // GIVEN
+        cohortAnswer(COURSE, 200, """
+                {
+                  "id": "%s",
+                  "course_base_id": "base-1",
+                  "course_base_name": "Programacion IV",
+                  "status": "ACTIVE",
+                  "start_date": "2026-08-01",
+                  "end_date": "2026-12-05",
+                  "ai_enabled": true,
+                  "authoring_enabled": true,
+                  "calibration_status": "APPROVED",
+                  "settings": {
+                    "displayName": "Comision 2W2",
+                    "modality": "HYBRID",
+                    "visibility": "PUBLIC",
+                    "enrollmentStartDate": "2026-07-01",
+                    "enrollmentDeadline": "2026-07-31",
+                    "maxStudents": 45,
+                    "gitOrganization": "utn-frc-tup"
+                  }
+                }
+                """.formatted(COURSE));
+
+        // WHEN
+        CourseSummaryItemDto verified = newVerifier()
+                .requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID)
+                .get(0);
+
+        // THEN
+        assertEquals("Programacion IV", verified.getSubjectName());
+        assertEquals("Comision 2W2", verified.getCohortLabel());
+        assertEquals("Comision 2W2", verified.getName());
+        assertEquals("HYBRID", verified.getModality());
+        assertEquals("PUBLIC", verified.getVisibility());
+        assertEquals(LocalDate.of(2026, 7, 1), verified.getEnrollmentStartDate());
+        assertEquals(LocalDate.of(2026, 7, 31), verified.getEnrollmentDeadline());
+        assertEquals(45, verified.getMaxStudents());
+        assertEquals(Boolean.TRUE, verified.getAiEnabled());
+        assertEquals(Boolean.TRUE, verified.getAuthoringEnabled());
+        assertEquals("APPROVED", verified.getCalibrationStatus());
+        assertEquals("utn-frc-tup", verified.getGitOrganization());
+    }
+
+    @Test
+    @DisplayName("Accepts snake_case settings aliases and degrades invalid optional settings cleanly")
+    void requireAllInOrganization_snakeCaseAndInvalidOptionalSettings_degradesCleanly() {
+        // GIVEN
+        cohortAnswer(COURSE, 200, """
+                {
+                  "course_base_name": "Algoritmos",
+                  "status": "DRAFT",
+                  "start_date": "2026-08-10",
+                  "end_date": "2026-12-10",
+                  "ai_enabled": false,
+                  "settings": {
+                    "enrollment_start_date": "not-a-date",
+                    "enrollment_deadline": "2026-08-05T23:59:00Z",
+                    "max_students": "not-a-number",
+                    "github_organization": "algoritmos-org"
+                  }
+                }
+                """);
+
+        // WHEN
+        CourseSummaryItemDto verified = newVerifier()
+                .requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID)
+                .get(0);
+
+        // THEN
+        assertEquals("Algoritmos", verified.getSubjectName());
+        assertNull(verified.getCohortLabel());
+        assertNull(verified.getEnrollmentStartDate());
+        assertEquals(LocalDate.of(2026, 8, 5), verified.getEnrollmentDeadline());
+        assertNull(verified.getMaxStudents());
+        assertEquals(Boolean.FALSE, verified.getAiEnabled());
+        assertEquals("algoritmos-org", verified.getGitOrganization());
+    }
 }

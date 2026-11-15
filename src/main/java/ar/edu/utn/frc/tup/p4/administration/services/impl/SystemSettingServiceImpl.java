@@ -271,18 +271,17 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     @Override
     @Transactional(readOnly = true)
     public Optional<String> findOrganizationLogo(UUID organizationId) {
-        if (organizationId == null) {
-            return Optional.empty();
-        }
-        Optional<SystemSetting> catalog = systemSettingRepository.findById(SystemSettingRules.ORGANIZATION_LOGO);
-        if (catalog.isEmpty()) {
-            return Optional.empty();
-        }
-        Optional<OrganizationSystemSetting> override = organizationSystemSettingRepository
-                .findByOrganizationIdAndSettingKey(organizationId, SystemSettingRules.ORGANIZATION_LOGO);
-        Object value = readValue(catalog.get(),
-                override.map(OrganizationSystemSetting::getValue).orElse(catalog.get().getValue()));
-        return value instanceof String logo && !logo.isBlank() ? Optional.of(logo) : Optional.empty();
+        return findSettingValueForOrganization(SystemSettingRules.ORGANIZATION_LOGO, organizationId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findSettingValueForOrganization(String settingKey, UUID organizationId) {
+        return new SystemSettingOrganizationLookup(
+                systemSettingRepository,
+                organizationSystemSettingRepository,
+                objectMapper).findTextValue(settingKey, organizationId);
     }
 
     private SystemSettingResponseDto toDto(SystemSetting setting) {
@@ -332,14 +331,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     private Object readValue(SystemSetting setting, String rawValue) {
-        if (!SystemSetting.TYPE_JSON.equals(setting.getValueType())) {
-            return rawValue;
-        }
-        try {
-            return objectMapper.readValue(rawValue, Object.class);
-        } catch (JsonProcessingException ex) {
-            return rawValue;
-        }
+        return SystemSettingOrganizationLookup.decodeValue(setting, rawValue, objectMapper);
     }
 
     private void publishAuditEvent(String key, Object previousValue, Object newValue, String actorId,

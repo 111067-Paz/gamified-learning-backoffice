@@ -204,4 +204,27 @@ class ExcelReportSheetTest {
             assertEquals("Pág. &P de &N", workbook.getSheetAt(0).getFooter().getRight());
         }
     }
+
+    @Test
+    @DisplayName("It writes optional subtitle and secondary KPI row before the table when configured")
+    void generateExcelBytes_withSubtitleAndSecondaryCards_writesThemBeforeTable() throws IOException {
+        // GIVEN
+        ExportReportMeta enriched = meta("UTN FRC", null, null)
+                .withSubtitle("Organización: utn-frc (ACTIVE) · Zona horaria: America/Argentina/Buenos_Aires")
+                .withSecondaryInfo(List.of(
+                        new ExportReportMeta.Item("Matrícula vs. cupo", "0 / 50 (0%)"),
+                        new ExportReportMeta.Item("Integración Git (T05)", "No configurada")));
+
+        // WHEN
+        try (XSSFWorkbook workbook = workbookOf(enriched)) {
+            XSSFSheet sheet = workbook.getSheetAt(0);
+            // THEN
+            assertEquals("Organización: utn-frc (ACTIVE) · Zona horaria: America/Argentina/Buenos_Aires",
+                    text(sheet, 5, 0));
+            assertEquals("Fecha de generación", text(sheet, 7, 0));
+            assertEquals("Matrícula vs. cupo", text(sheet, 9, 0));
+            assertEquals("0 / 50 (0%)", text(sheet, 10, 0));
+            assertEquals("Alumno", text(sheet, 12, 0));
+        }
+    }
 }

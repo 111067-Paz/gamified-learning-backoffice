@@ -20,6 +20,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Base64;
 import java.util.Iterator;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -64,8 +66,61 @@ final class ReportLogoPng {
     /** Group of the pattern that holds the base64 bytes. */
     private static final int BYTES_GROUP = 2;
 
+    /** Maximum raw byte length accepted for downloaded logos (512 KB). */
+    private static final int MAX_RAW_BYTES = 512 * 1024;
+
+    /** MIME type for PNG images. */
+    private static final String MIME_PNG = "image/png";
+
+    /** MIME type for SVG vector images. */
+    private static final String MIME_SVG = "image/svg+xml";
+
+    /** Raster MIME types decoded with ImageIO and re-encoded as PNG. */
+    private static final Set<String> RASTER_MIMES = Set.of(
+            "image/jpeg", "image/jpg", "image/webp");
+
     private ReportLogoPng() {
         // Static pieces only: nothing to build.
+    }
+
+    /**
+     * Converts raw downloaded image bytes into a normalized PNG data URL.
+     *
+     * @param bytes          raw image bytes from Tema 01, or null
+     * @param contentType    HTTP Content-Type header value
+     * @param organizationId organization id, for structured warnings
+     * @return PNG data URL, or null when missing or unreadable
+     */
+    static String bytesToPngDataUrl(final byte[] bytes, final String contentType, final UUID organizationId) {
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_RAW_BYTES) {
+            return null;
+        }
+        final String mime = normalizeMimeType(contentType);
+        if (mime == null) {
+            return null;
+        }
+        try {
+            if (MIME_PNG.equals(mime)) {
+                requireWithinBudget(bytes);
+                return PNG_PREFIX + Base64.getEncoder().encodeToString(bytes);
+            }
+            if (MIME_SVG.equals(mime)) {
+                if (!SvgLogoSanitizer.isSafeSvg(bytes)) {
+                    log.warn("Rejected unsafe SVG logo bytes for organization {}", organizationId);
+                    return null;
+                }
+                return PNG_PREFIX + Base64.getEncoder().encodeToString(fromSvg(bytes));
+            }
+            if (RASTER_MIMES.contains(mime)) {
+                return PNG_PREFIX + Base64.getEncoder().encodeToString(fromRaster(bytes));
+            }
+            log.warn("Unsupported logo MIME type {} for organization {}", mime, organizationId);
+            return null;
+        } catch (IOException | TranscoderException | RuntimeException unreadable) {
+            log.warn("The {} logo of organization {} could not be drawn as PNG: "
+                    + "left out of the report ({})", mime, organizationId, unreadable.getMessage());
+            return null;
+        }
     }
 
     /**
@@ -92,13 +147,27 @@ final class ReportLogoPng {
                 requireWithinBudget(bytes);
                 return dataUrl;
             }
-            final byte[] png = SVG_KIND.equals(kind) ? fromSvg(bytes) : fromWebp(bytes);
+            if (SVG_KIND.equals(kind) && !SvgLogoSanitizer.isSafeSvg(bytes)) {
+                log.warn("Rejected unsafe SVG logo data URL for organization {}", organizationId);
+                return null;
+            }
+            final byte[] png = SVG_KIND.equals(kind) ? fromSvg(bytes) : fromRaster(bytes);
             return PNG_PREFIX + Base64.getEncoder().encodeToString(png);
         } catch (IOException | TranscoderException | RuntimeException unreadable) {
             log.warn("The {} logo of organization {} could not be drawn as PNG: "
-                    + "left out of the report", kind, organizationId, unreadable);
+                    + "left out of the report ({})", kind, organizationId, unreadable.getMessage());
             return null;
         }
+    }
+
+    private static String normalizeMimeType(final String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return null;
+        }
+        final int semicolon = contentType.indexOf(';');
+        final String rawMime = semicolon >= 0 ? contentType.substring(0, semicolon) : contentType;
+        final String trimmed = rawMime.trim().toLowerCase(Locale.ROOT);
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     // A raster is decoded only after its header says it fits: a small, well
@@ -125,8 +194,8 @@ final class ReportLogoPng {
         }
     }
 
-    // A WebP, read by ImageIO through the TwelveMonkeys plugin.
-    private static byte[] fromWebp(final byte[] bytes) throws IOException {
+    // A raster (WebP or JPEG), read by ImageIO (WebP via TwelveMonkeys).
+    private static byte[] fromRaster(final byte[] bytes) throws IOException {
         requireWithinBudget(bytes);
         final BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
         if (image == null) {

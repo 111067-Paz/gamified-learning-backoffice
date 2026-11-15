@@ -119,11 +119,21 @@ final class ExcelReportCover {
         textRow(TITLE_ROW, TITLE_POINTS, meta.title(), last, styles.title());
         textRow(DESCRIPTION_ROW, DESCRIPTION_POINTS, meta.description(), last,
                 styles.description());
-        row(DESCRIPTION_GAP_ROW, SPACER_POINTS);
-        int next = FIRST_FREE_ROW;
+        int next = DESCRIPTION_GAP_ROW;
+        if (!meta.subtitle().isBlank()) {
+            textRow(next++, DESCRIPTION_POINTS, meta.subtitle(), last,
+                    styles.description());
+        }
+        row(next++, SPACER_POINTS);
         if (!meta.info().isEmpty()) {
             cards(next, meta.info(), last);
             next += 2;
+        }
+        if (!meta.secondaryInfo().isEmpty()) {
+            cards(next, meta.secondaryInfo(), last);
+            next += 2;
+        }
+        if (!meta.info().isEmpty() || !meta.secondaryInfo().isEmpty()) {
             row(next++, SPACER_POINTS);
         }
         return next;

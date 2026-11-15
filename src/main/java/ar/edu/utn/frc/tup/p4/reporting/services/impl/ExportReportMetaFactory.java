@@ -87,6 +87,8 @@ public class ExportReportMetaFactory {
                     .findOrganizationLogo(job.getOrganizationId())
                     .map(logo -> ReportLogoPng.toPngDataUrl(
                             logo, job.getOrganizationId()))
+                    .or(() -> organizationNamePort.logoDataUrl(
+                            job.getOrganizationId()))
                     .orElse(null);
         } catch (RuntimeException unreadable) {
             log.warn("Could not read the logo for export job {}",

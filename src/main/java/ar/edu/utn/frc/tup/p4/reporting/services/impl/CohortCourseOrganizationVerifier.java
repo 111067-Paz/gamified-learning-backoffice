@@ -49,10 +49,6 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     /** Field of the problem body that holds the error code. */
     private static final String CODE_FIELD = "code";
 
-    /** Keys of the cohort settings that hold its display name, in order of preference. */
-    private static final List<String> DISPLAY_NAME_KEYS =
-            List.of("displayName", "display_name", "name", "cohortName", "cohort_name");
-
     /** Reads the error code of a rejected read. */
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -162,30 +158,10 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
         }
     }
 
-    // The report prints what course-service says; the cohort label has no
-    // source there, so it is left empty rather than taken from the caller.
+    // The report prints what course-service says; the cohort label field
+    // stays null on legacy items while cohortLabel holds display_name.
     private static CourseSummaryItemDto toCourse(final String courseId, final T02CourseCohortDto cohort) {
-        return CourseSummaryItemDto.builder()
-                .id(courseId)
-                .name(nameOf(cohort))
-                .cohort(null)
-                .status(cohort.getStatus())
-                .startDate(cohort.getStartDate())
-                .endDate(cohort.getEndDate())
-                .build();
-    }
-
-    // The name the courses list shows: the display name of the cohort, or its course.
-    private static String nameOf(final T02CourseCohortDto cohort) {
-        final Map<String, Object> settings = cohort.getSettings();
-        if (settings != null) {
-            for (String key : DISPLAY_NAME_KEYS) {
-                if (settings.get(key) instanceof String name && !name.isBlank()) {
-                    return name.trim();
-                }
-            }
-        }
-        return cohort.getCourseBaseName();
+        return T02CohortSettingsExtractor.toCourseItem(courseId, cohort);
     }
 
     private static BackofficeException mismatch() {

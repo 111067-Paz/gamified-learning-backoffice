@@ -95,15 +95,136 @@ class OrganizationSummaryRowsTest {
     }
 
     @Test
-    @DisplayName("toRows_formatsDatesAndStatusInSpanish")
+    @DisplayName("HEADERS exposes the ten operational Day-0/Day-1 columns in Spanish")
+    void headers_matchApprovedTenColumns() {
+        assertEquals(List.of(
+                "Materia", "Cohorte", "Estado", "Cursado", "Modalidad",
+                "Visibilidad", "Inscripción", "Inscriptos / Cupo", "IA / Calib.", "Org. Git"),
+                OrganizationSummaryRows.HEADERS);
+    }
+
+    @Test
+    @DisplayName("toRows formats dates, operational metadata and Spanish labels across ten columns")
     void toRows_formatsDatesAndStatusInSpanish() {
         final CourseSummaryItemDto active = CourseSummaryItemDto.builder()
-                .id("a").name("Programación IV").cohort("2026-P4-A").status("ACTIVE")
-                .startDate(LocalDate.of(2026, 3, 10)).endDate(LocalDate.of(2026, 12, 15)).build();
+                .id("a")
+                .name("Programación IV - A")
+                .subjectName("Programación IV")
+                .cohortLabel("2026-P4-A")
+                .status("ACTIVE")
+                .startDate(LocalDate.of(2026, 3, 10))
+                .endDate(LocalDate.of(2026, 12, 15))
+                .modality("HYBRID")
+                .visibility("PUBLIC")
+                .enrollmentStartDate(LocalDate.of(2026, 10, 1))
+                .enrollmentDeadline(LocalDate.of(2026, 11, 20))
+                .enrolledStudents(24)
+                .maxStudents(40)
+                .aiEnabled(Boolean.TRUE)
+                .calibrationStatus("APPROVED")
+                .gitOrganization("utn-p4-2w2")
+                .build();
 
-        final List<List<String>> rows = OrganizationSummaryRows.toRows(List.of(active));
+        final List<List<String>> rows = OrganizationSummaryRows.toRows(List.of(active), TODAY);
 
-        assertEquals(List.of("Programación IV", "2026-P4-A", "Activo", "10/03/2026", "15/12/2026"), rows.get(0));
+        assertEquals(List.of(
+                "Programación IV",
+                "2026-P4-A",
+                "Activo",
+                "10/03/2026 - 15/12/2026",
+                "Híbrida",
+                "Pública",
+                "Abierta (hasta 20/11)",
+                "24 / 40 (60%)",
+                "Activa · Calibrada",
+                "utn-p4-2w2"),
+                rows.get(0));
+    }
+
+    @Test
+    @DisplayName("toRows handles Day-0 zero students, uncalibrated AI, closed/upcoming windows and legacy fallback")
+    void toRows_dayZeroAndFallbackVariants_formatCleanly() {
+        final CourseSummaryItemDto dayZero = CourseSummaryItemDto.builder()
+                .id("b")
+                .name("Redes de Información")
+                .status("DRAFT")
+                .startDate(LocalDate.of(2026, 12, 1))
+                .endDate(LocalDate.of(2027, 4, 15))
+                .modality("VIRTUAL")
+                .visibility("INVITE_ONLY")
+                .enrollmentStartDate(LocalDate.of(2026, 11, 20))
+                .enrollmentDeadline(LocalDate.of(2026, 11, 30))
+                .enrolledStudents(0)
+                .maxStudents(50)
+                .aiEnabled(Boolean.TRUE)
+                .calibrationStatus("PENDING")
+                .build();
+        final CourseSummaryItemDto noAi = CourseSummaryItemDto.builder()
+                .id("c")
+                .name("Sistemas Operativos")
+                .cohort("3K2")
+                .status("ARCHIVED")
+                .modality("IN_PERSON")
+                .visibility("PRIVATE")
+                .enrollmentDeadline(LocalDate.of(2026, 10, 15))
+                .enrolledStudents(18)
+                .aiEnabled(Boolean.FALSE)
+                .build();
+
+        final List<List<String>> rows = OrganizationSummaryRows.toRows(List.of(dayZero, noAi), TODAY);
+
+        assertEquals(List.of(
+                "Redes de Información", "—", "Borrador", "01/12/2026 - 15/04/2027",
+                "Virtual", "Por invitación", "Abre 20/11/2026", "0 / 50 (0%)",
+                "Activa · Pendiente", "—"), rows.get(0));
+        assertEquals(List.of(
+                "Sistemas Operativos", "3K2", "Archivado", "—",
+                "Presencial", "Privada", "Cerrada (15/10)", "18 / Sin cupo",
+                "Desactivada", "—"), rows.get(1));
+    }
+
+    @Test
+    @DisplayName("headers and toRows localize headers, cells and dates across es, en and pt")
+    void headersAndToRows_esEnPt_localizeLabelsAndDateFormats() {
+        // GIVEN
+        final CourseSummaryItemDto course = CourseSummaryItemDto.builder()
+                .id("c-i18n")
+                .subjectName("Algorithms")
+                .cohortLabel("2W1")
+                .status("ACTIVE")
+                .startDate(LocalDate.of(2026, 3, 10))
+                .endDate(LocalDate.of(2026, 12, 15))
+                .modality("HYBRID")
+                .visibility("PUBLIC")
+                .enrollmentStartDate(LocalDate.of(2026, 2, 1))
+                .enrollmentDeadline(LocalDate.of(2026, 11, 20))
+                .maxStudents(40)
+                .aiEnabled(Boolean.TRUE)
+                .calibrationStatus("APPROVED")
+                .gitOrganization("utn-frc")
+                .build();
+
+        // WHEN
+        final List<String> spanishHeaders = OrganizationSummaryRows.localizedHeaders(ReportTexts.of("es"));
+        final List<String> englishHeaders = OrganizationSummaryRows.localizedHeaders(ReportTexts.of("en"));
+        final List<String> portugueseHeaders = OrganizationSummaryRows.localizedHeaders(ReportTexts.of("pt"));
+        final List<String> englishRow = OrganizationSummaryRows.toRows(
+                List.of(course), TODAY, ReportTexts.of("en")).get(0);
+        final List<String> portugueseRow = OrganizationSummaryRows.toRows(
+                List.of(course), TODAY, ReportTexts.of("pt")).get(0);
+
+        // THEN
+        assertEquals(OrganizationSummaryRows.HEADERS, spanishHeaders);
+        assertEquals("Enrolled / Quota", englishHeaders.get(7));
+        assertEquals("Inscritos / Vagas", portugueseHeaders.get(7));
+        assertEquals(List.of(
+                "Algorithms", "2W1", "Active", "03/10/2026 - 12/15/2026",
+                "Hybrid", "Public", "Open (until 11/20)", "— / 40",
+                "Active · Calibrated", "utn-frc"), englishRow);
+        assertEquals(List.of(
+                "Algorithms", "2W1", "Ativo", "10/03/2026 - 15/12/2026",
+                "Híbrida", "Pública", "Aberta (até 20/11)", "— / 40",
+                "Ativa · Calibrada", "utn-frc"), portugueseRow);
     }
 
     private static OrganizationSummaryFiltersDto filters(final CourseSummaryItemDto... courses) {

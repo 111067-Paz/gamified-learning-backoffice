@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
+import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
@@ -664,5 +665,56 @@ class SystemSettingServiceImplTest {
 
         // WHEN / THEN
         assertSame(ReportLimits.DEFAULTS, service.findReportLimits());
+    }
+
+    @Test
+    @DisplayName("findSettingValueForOrganization prefers organization override over catalog value")
+    void findSettingValueForOrganization_override_winsOverCatalog() {
+        // GIVEN
+        when(repository.findById(SystemSettingService.TIME_ZONE_SETTING))
+                .thenReturn(Optional.of(setting("SYS-02", "America/Argentina/Buenos_Aires", SystemSetting.TYPE_TEXT)));
+        OrganizationSystemSetting override = new OrganizationSystemSetting();
+        override.setValue("America/Argentina/Cordoba");
+        when(organizationRepository.findByOrganizationIdAndSettingKey(
+                ORGANIZATION_ID, SystemSettingService.TIME_ZONE_SETTING))
+                .thenReturn(Optional.of(override));
+
+        // WHEN
+        Optional<String> zone = service.findSettingValueForOrganization(
+                SystemSettingService.TIME_ZONE_SETTING, ORGANIZATION_ID);
+
+        // THEN
+        assertEquals(Optional.of("America/Argentina/Cordoba"), zone);
+    }
+
+    @Test
+    @DisplayName("findSettingValueForOrganization returns catalog value when no override exists")
+    void findSettingValueForOrganization_noOverride_returnsCatalog() {
+        // GIVEN
+        when(repository.findById(SystemSettingService.TIME_ZONE_SETTING))
+                .thenReturn(Optional.of(setting("SYS-02", "America/Argentina/Buenos_Aires", SystemSetting.TYPE_TEXT)));
+        when(organizationRepository.findByOrganizationIdAndSettingKey(
+                ORGANIZATION_ID, SystemSettingService.TIME_ZONE_SETTING))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        Optional<String> zone = service.findSettingValueForOrganization(
+                SystemSettingService.TIME_ZONE_SETTING, ORGANIZATION_ID);
+
+        // THEN
+        assertEquals(Optional.of("America/Argentina/Buenos_Aires"), zone);
+    }
+
+    @Test
+    @DisplayName("findSettingValueForOrganization returns empty when key or organization is missing")
+    void findSettingValueForOrganization_missingInputs_returnsEmpty() {
+        // GIVEN
+        when(repository.findById("SYS-99")).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        assertEquals(Optional.empty(), service.findSettingValueForOrganization("SYS-99", ORGANIZATION_ID));
+        assertEquals(Optional.empty(),
+                service.findSettingValueForOrganization(SystemSettingService.TIME_ZONE_SETTING, null));
+        assertEquals(Optional.empty(), service.findSettingValueForOrganization(" ", ORGANIZATION_ID));
     }
 }

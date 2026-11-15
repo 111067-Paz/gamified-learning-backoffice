@@ -53,6 +53,27 @@ final class PdfReportCover {
     /** Widest the logo is drawn, in points. */
     private static final float LOGO_MAX_WIDTH = 160f;
 
+    /** Subtitle font size rendered below the description. */
+    private static final float SUBTITLE_FONT_SIZE = 9f;
+
+    /** Compact card label font size when four or more KPI cards appear. */
+    private static final float COMPACT_LABEL_FONT_SIZE = 8f;
+
+    /** Compact card value font size when four or more KPI cards appear. */
+    private static final float COMPACT_VALUE_FONT_SIZE = 10f;
+
+    /** Compact padding for denser KPI grids, in points. */
+    private static final float COMPACT_INFO_PADDING = 7f;
+
+    /** Line leading for the optional subtitle paragraph, in points. */
+    private static final float SUBTITLE_LEADING = 14f;
+
+    /** Spacing between primary and secondary KPI rows, in points. */
+    private static final float SECONDARY_CARD_SPACE_AFTER = 4f;
+
+    /** Card count threshold at which compact card sizing activates. */
+    private static final int COMPACT_THRESHOLD = 4;
+
     /** Space between the page header and the title, in points. */
     private static final float TITLE_SPACE_BEFORE = 16f;
 
@@ -78,10 +99,20 @@ final class PdfReportCover {
     static void add(final Document document, final ExportReportMeta meta) {
         document.add(buildPageHeader(meta));
         document.add(buildTitleBlock(meta));
+        final boolean hasSecondary = !meta.secondaryInfo().isEmpty();
+        final boolean compact = hasSecondary
+                || meta.info().size() >= COMPACT_THRESHOLD;
         if (!meta.info().isEmpty()) {
-            final PdfPTable card = buildInfoCard(meta.info());
-            card.setSpacingAfter(CARD_SPACE_AFTER);
+            final PdfPTable card = buildInfoCard(meta.info(), compact);
+            card.setSpacingAfter(hasSecondary
+                    ? SECONDARY_CARD_SPACE_AFTER : CARD_SPACE_AFTER);
             document.add(card);
+        }
+        if (hasSecondary) {
+            final PdfPTable secondary =
+                    buildInfoCard(meta.secondaryInfo(), true);
+            secondary.setSpacingAfter(CARD_SPACE_AFTER);
+            document.add(secondary);
         }
     }
 
@@ -136,6 +167,11 @@ final class PdfReportCover {
                     FontFactory.getFont(FontFactory.HELVETICA,
                             DESCRIPTION_FONT_SIZE, PdfStyle.MUTED_TEXT_COLOR)));
         }
+        if (!meta.subtitle().isBlank()) {
+            cell.addElement(new Paragraph(SUBTITLE_LEADING, meta.subtitle(),
+                    FontFactory.getFont(FontFactory.HELVETICA,
+                            SUBTITLE_FONT_SIZE, PdfStyle.RULE_COLOR)));
+        }
         final PdfPTable block = new PdfPTable(1);
         block.setWidthPercentage(PdfStyle.FULL_WIDTH);
         block.addCell(cell);
@@ -144,28 +180,32 @@ final class PdfReportCover {
 
     // One cell per fact, label above value, all inside one tinted band.
     private static PdfPTable buildInfoCard(
-            final List<ExportReportMeta.Item> info) {
+            final List<ExportReportMeta.Item> info, final boolean compact) {
         final PdfPTable card = new PdfPTable(info.size());
         card.setWidthPercentage(PdfStyle.FULL_WIDTH);
         final Font labelFont = FontFactory.getFont(FontFactory.HELVETICA,
-                LABEL_FONT_SIZE, PdfStyle.MUTED_TEXT_COLOR);
+                compact ? COMPACT_LABEL_FONT_SIZE : LABEL_FONT_SIZE,
+                PdfStyle.MUTED_TEXT_COLOR);
         final Font valueFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD,
-                VALUE_FONT_SIZE, PdfStyle.TITLE_COLOR);
+                compact ? COMPACT_VALUE_FONT_SIZE : VALUE_FONT_SIZE,
+                PdfStyle.TITLE_COLOR);
+        final float padding = compact ? COMPACT_INFO_PADDING : INFO_PADDING;
         for (ExportReportMeta.Item item : info) {
-            card.addCell(infoCell(item, labelFont, valueFont));
+            card.addCell(infoCell(item, labelFont, valueFont, padding));
         }
         return card;
     }
 
     private static PdfPCell infoCell(final ExportReportMeta.Item item,
                                      final Font labelFont,
-                                     final Font valueFont) {
+                                     final Font valueFont,
+                                     final float padding) {
         final PdfPCell cell = new PdfPCell();
         cell.addElement(new Paragraph(item.label(), labelFont));
         cell.addElement(new Paragraph(item.value(), valueFont));
         cell.setBackgroundColor(PdfStyle.HEADER_BACKGROUND);
         cell.setBorderColor(PdfStyle.BORDER_COLOR);
-        cell.setPadding(INFO_PADDING);
+        cell.setPadding(padding);
         return cell;
     }
 
