@@ -334,6 +334,26 @@ class AuditEntryBackfillMigrationIntegrationTest {
         assertSnapshot(allowed, "PARAMETER_CHANGED", "GLOBAL_PARAMETER", null, value);
     }
 
+    /** Non-textual parameter values stay unmasked even when entity_key contains sensitive words. */
+    @Test
+    @DisplayName("Numeric and boolean values with sensitive entity_key survive backfill unmasked without warnings")
+    void migrate_nonTextualValueWithSensitiveEntityKey_preservesValuesWithoutWarning() throws SQLException, IOException {
+        // GIVEN
+        UUID numericTokenCap = history(ORGANIZATION, "t07.chat.max_tokens_per_message", 1, "800", "Changed", "admin");
+        UUID booleanAuthFlag = history(ORGANIZATION, "auth.requires_authorization", 1, "true", "Changed", "admin");
+        UUID stringToken = history(ORGANIZATION, "t07.chat.service_token", 1, "\"tok-secret\"", "Changed", "admin");
+        flyway(BACKFILL_VERSION).migrate();
+
+        // WHEN
+        SQLWarning warning = replayScript();
+
+        // THEN
+        assertNull(warning);
+        assertSnapshot(numericTokenCap, "PARAMETER_CHANGED", "GLOBAL_PARAMETER", null, "800");
+        assertSnapshot(booleanAuthFlag, "PARAMETER_CHANGED", "GLOBAL_PARAMETER", null, "true");
+        assertSnapshot(stringToken, "PARAMETER_CHANGED", "GLOBAL_PARAMETER", null, "\"****\"");
+    }
+
     /** Builds Flyway with a non-UTC session to detect implicit timestamp casts.
      * @param target final schema version
      * @return configured migration runner
