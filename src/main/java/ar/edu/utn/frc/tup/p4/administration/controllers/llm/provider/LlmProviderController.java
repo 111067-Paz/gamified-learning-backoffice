@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.CreateProviderCredentialRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.DiscoveredModelDto;
@@ -174,6 +175,7 @@ public class LlmProviderController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/provider-credentials")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public ResponseEntity<ProviderCredentialSummaryDto> createCredential(
             @Valid @RequestBody CreateProviderCredentialRequestDto request) {
         ProviderCredentialSummaryDto created = providerService.createCredential(request);
@@ -215,6 +217,7 @@ public class LlmProviderController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/provider-credentials/{credentialId}")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public ResponseEntity<Void> disableCredential(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         providerService.disableCredential(credentialId);

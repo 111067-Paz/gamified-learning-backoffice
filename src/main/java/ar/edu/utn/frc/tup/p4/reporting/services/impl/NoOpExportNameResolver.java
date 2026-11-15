@@ -38,6 +38,14 @@ public class NoOpExportNameResolver implements ExportNameResolver {
      * {@inheritDoc}
      */
     @Override
+    public Optional<String> courseName(final String courseId, final UUID organizationId) {
+        return Optional.empty();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public Map<String, String> courseNames(final Collection<String> courseIds) {
         return Map.of();
     }

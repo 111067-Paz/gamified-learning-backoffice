@@ -212,14 +212,20 @@ siempre `true`; `sort=actor_id` no existe); un valor distinto de los listados re
 equivale a no enviarlo). `entity_name` y `actor_name` ordenan sin distinguir mayúsculas de minúsculas («alfa» va
 antes que «Zeta»; los acentos sí cuentan), y `actor_name` deja los nulos al final (`NULLS LAST`) en ambos sentidos;
 dentro de un mismo valor manda `occurred_at desc, id desc`. La tabla `administration.audit_entry` (V178/V179) es
-estrictamente por organización (`organization_id NOT NULL`): las mutaciones puras de plataforma siguen sin fila
-local en `audit_entry`. La exportación `PARAMETERS_AUDIT` (`CSV`, `PDF` y `XLSX`) **sí aplica** los mismos
+estrictamente por organización (`organization_id NOT NULL`): las mutaciones puras de plataforma y las exportaciones de
+plataforma sin cabecera `X-Organization-Id` quedan fuera de `audit_entry` (el omite emite `WARN` y suma la métrica
+`backoffice_audit_skipped_total`). La exportación `PARAMETERS_AUDIT` (`CSV`, `PDF` y `XLSX`) **sí aplica** los mismos
 filtros que `GET /audit` (`resource`, `actor_id`, `event_type`, `entity_type`, `course_id`, `from`, `to`, `q` y
 `sort`) con tope de `20 000` filas (422 `BACKOFFICE_REPORT_TOO_LARGE` si los supera).
 
 ## Gobernanza LLM
 
-Base: `/api/backoffice/llm`, todo `ADMIN`.
+Base: `/api/backoffice/llm`, todo `ADMIN` (alcance de organización vía permiso `backoffice.llm.write`).
+Las mutaciones que escriben auditoría local (`POST /llm/models`, `POST /llm/models/{id}/activate`, `DELETE /llm/models/{id}`,
+`POST /llm/provider-credentials`, `DELETE /llm/provider-credentials/{credentialId}`) validan `X-Organization-Id`, actor y
+correlación **antes** de invocar a T07 para fallar antes de mutar el servicio remoto si falta contexto organizacional;
+mientras T07 continúe operando con estado global único, la fila de `audit_entry` atribuye la acción al tenant activo y su
+traza en `audit_entry` no implica aislamiento multi-tenant dentro de T07.
 
 ### Proveedores y credenciales
 

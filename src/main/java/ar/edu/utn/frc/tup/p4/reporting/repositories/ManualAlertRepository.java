@@ -30,6 +30,13 @@ public interface ManualAlertRepository extends JpaRepository<ManualAlert, UUID>,
      */
     Optional<ManualAlert> findByCreatedByAndIdempotencyKey(String createdBy, String idempotencyKey);
 
+    /** Loads tenant-scoped metadata before logical deletion.
+     * @param id manual alert identifier
+     * @param organizationId organization administered by the caller
+     * @return visible alert, or empty when missing or outside the scope
+     */
+    Optional<ManualAlert> findByIdAndOrganizationId(UUID id, UUID organizationId);
+
     /**
      * Lists the not removed alerts of one course of an organization, newest first.
      *

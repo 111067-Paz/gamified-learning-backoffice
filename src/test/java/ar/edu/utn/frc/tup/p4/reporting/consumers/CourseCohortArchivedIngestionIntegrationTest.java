@@ -58,7 +58,7 @@ import static org.mockito.Mockito.verify;
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest
+@SpringBootTest(properties = "audit.course-events.enabled=false")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @DisplayName("COURSE_COHORT_ARCHIVED ingestion and promotion and dropout rates through courses.events")
 class CourseCohortArchivedIngestionIntegrationTest {

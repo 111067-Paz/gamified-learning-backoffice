@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriter;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
@@ -44,6 +45,12 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
     /** Scope written in the log for the platform export. */
     private static final String PLATFORM_SCOPE = "platform";
 
+    /** Readable type for synchronous CSAT exports. */
+    private static final String EXPORT_TYPE = "CSAT";
+
+    /** Language of the fixed headers and row labels. */
+    private static final String EXPORT_LANGUAGE = "es";
+
     /** KPIs with the visibility and scope rules applied. */
     private final CsatKpiService csatKpiService;
 
@@ -55,6 +62,9 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
 
     /** Clock of the generation timestamp in the file name. */
     private final Clock clock;
+
+    /** Commits audit metadata before returning the generated file. */
+    private final ExportAuditor exportAuditor;
 
     /**
      * {@inheritDoc}
@@ -69,7 +79,7 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
         final String name = nameResolver.courseName(courseId).filter(ExportCells::isUsableName).orElse(null);
         final List<List<String>> rows = CsatKpiRows.forCourse(kpi, name);
         final String slug = name == null ? "" : ExportFileNames.slug(name);
-        return build(writer, rows, slug, COURSE_SCOPE);
+        return build(writer, rows, slug, courseId);
     }
 
     /**
@@ -86,13 +96,21 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
                 .distinct()
                 .toList();
         final Map<String, String> names = courseIds.isEmpty() ? Map.of() : nameResolver.courseNames(courseIds);
-        return build(writer, CsatKpiRows.forPlatform(kpis, names), "", PLATFORM_SCOPE);
+        return build(writer, CsatKpiRows.forPlatform(kpis, names), "", null);
     }
 
+    /** Builds and audits the scoped file before exposing its bytes.
+     * @param writer selected format writer
+     * @param rows visible KPI rows
+     * @param slug optional course name slug
+     * @param courseId optional course scope
+     * @return audited download */
     private ExportDownloadDto build(final ExportFileWriter writer, final List<List<String>> rows,
-                                    final String slug, final String scope) {
+                                    final String slug, final String courseId) {
         final byte[] content = writer.write(new ExportTable(CsatKpiRows.HEADERS, rows, CsatKpiRows.NUMERIC_COLUMNS));
         final String timestamp = OffsetDateTime.now(clock).format(FILE_TS_FORMATTER);
+        final String scope = courseId == null ? PLATFORM_SCOPE : COURSE_SCOPE;
+        exportAuditor.recordSync(EXPORT_TYPE, writer.format(), EXPORT_LANGUAGE, courseId, Map.of("scope", scope));
         log.info("csat_kpi_export actor={} scope={} format={} rows={} outcome=ok",
                 actor(), scope, writer.format(), rows.size());
         return ExportDownloadDto.builder()

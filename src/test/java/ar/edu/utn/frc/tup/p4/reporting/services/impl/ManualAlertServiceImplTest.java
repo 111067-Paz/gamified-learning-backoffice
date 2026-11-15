@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ManualAlertRecipients;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ManualAlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ManualAlertAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import org.junit.jupiter.api.AfterEach;
@@ -45,6 +46,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -83,13 +85,23 @@ class ManualAlertServiceImplTest {
     @Mock
     private ReportScopeResolver reportScopeResolver;
 
+    /** Records successful mutations only. */
+    @Mock
+    private ManualAlertAuditor auditor;
+
+    /** Response mapper isolated from the service logic. */
+    @Mock
+    private ModelMapper modelMapper;
+
     private ManualAlertServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new ManualAlertServiceImpl(manualAlertRepository, manualNoticeService,
                 new ManualAlertRecipientResolver(cohortSummaryQuery),
-                reportScopeResolver, new ModelMapper());
+                reportScopeResolver, modelMapper, auditor);
+        lenient().when(modelMapper.map(any(ManualAlert.class), eq(ManualAlertResponseDto.class)))
+                .thenAnswer(invocation -> response(invocation.getArgument(0)));
         lenient().when(reportScopeResolver.resolve(any())).thenReturn(ReportScope.forOrganization(ORGANIZATION));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(ACTOR, null, List.of()));
@@ -119,6 +131,11 @@ class ManualAlertServiceImplTest {
         final ArgumentCaptor<ManualAlert> stored = ArgumentCaptor.forClass(ManualAlert.class);
         verify(manualAlertRepository).insertIfAbsent(stored.capture());
         final ManualAlert alert = stored.getValue();
+        verify(auditor).created(alert);
+        InOrder ordered = inOrder(manualAlertRepository, manualNoticeService, auditor);
+        ordered.verify(manualAlertRepository).insertIfAbsent(alert);
+        ordered.verify(manualNoticeService, times(2)).notify(any(), anyString(), eq(ACTOR), eq(ORGANIZATION));
+        ordered.verify(auditor).created(alert);
         assertEquals(KEY, alert.getIdempotencyKey());
         assertEquals(COURSE, alert.getCourseId());
         assertEquals("Recuperatorio", alert.getTitle());
@@ -260,9 +277,10 @@ class ManualAlertServiceImplTest {
 
         // THEN
         assertTrue(response.isReplayed());
+        verifyNoInteractions(auditor);
         assertEquals(stored.getId(), response.getId());
         verify(manualAlertRepository, never()).insertIfAbsent(any());
-        verifyNoInteractions(manualNoticeService, cohortSummaryQuery);
+        verifyNoInteractions(auditor, manualNoticeService, cohortSummaryQuery);
     }
 
     @Test
@@ -280,8 +298,9 @@ class ManualAlertServiceImplTest {
 
         // THEN
         assertEquals(KEY_REUSED, exception.getReason());
+        verifyNoInteractions(auditor);
         verify(manualAlertRepository, never()).insertIfAbsent(any());
-        verifyNoInteractions(manualNoticeService, cohortSummaryQuery);
+        verifyNoInteractions(auditor, manualNoticeService, cohortSummaryQuery);
     }
 
     @Test
@@ -299,6 +318,7 @@ class ManualAlertServiceImplTest {
 
         // THEN
         assertEquals(KEY_REUSED, exception.getReason());
+        verifyNoInteractions(auditor);
         verify(reportScopeResolver).resolve(OTHER_COURSE);
         verifyNoInteractions(manualNoticeService);
     }
@@ -357,6 +377,7 @@ class ManualAlertServiceImplTest {
 
         // THEN
         assertTrue(response.isReplayed());
+        verifyNoInteractions(auditor);
         assertEquals(stored.getId(), response.getId());
         verifyNoInteractions(manualNoticeService);
     }
@@ -376,6 +397,7 @@ class ManualAlertServiceImplTest {
 
         // THEN
         assertEquals(KEY_REUSED, exception.getReason());
+        verifyNoInteractions(auditor);
         verifyNoInteractions(manualNoticeService);
     }
 
@@ -602,7 +624,7 @@ class ManualAlertServiceImplTest {
         service.create(request, KEY);
         final ArgumentCaptor<ManualAlert> stored = ArgumentCaptor.forClass(ManualAlert.class);
         verify(manualAlertRepository).insertIfAbsent(stored.capture());
-        clearInvocations(manualAlertRepository, manualNoticeService, cohortSummaryQuery, reportScopeResolver);
+        clearInvocations(manualAlertRepository, manualNoticeService, cohortSummaryQuery, reportScopeResolver, auditor);
         return stored.getValue();
     }
 
@@ -645,6 +667,7 @@ class ManualAlertServiceImplTest {
 
         // THEN
         assertEquals(KEY_REUSED, exception.getReason());
+        verifyNoInteractions(auditor);
         verifyNoInteractions(manualNoticeService);
     }
 
@@ -661,6 +684,9 @@ class ManualAlertServiceImplTest {
     void delete_existingAlert_marksItRemovedWithoutPhysicalDeletion() {
         // GIVEN
         final UUID id = UUID.randomUUID();
+        ManualAlert before = new ManualAlert();
+        before.setId(id);
+        when(manualAlertRepository.findByIdAndOrganizationId(id, ORGANIZATION)).thenReturn(Optional.of(before));
         when(manualAlertRepository.markDeleted(eq(id), eq(ORGANIZATION), any(OffsetDateTime.class))).thenReturn(1);
 
         // WHEN
@@ -671,6 +697,10 @@ class ManualAlertServiceImplTest {
         verify(manualAlertRepository).markDeleted(eq(id), eq(ORGANIZATION), any(OffsetDateTime.class));
         verify(manualAlertRepository, never()).deleteById(any());
         verifyNoInteractions(manualNoticeService);
+        InOrder ordered = inOrder(manualAlertRepository, auditor);
+        ordered.verify(manualAlertRepository).findByIdAndOrganizationId(id, ORGANIZATION);
+        ordered.verify(manualAlertRepository).markDeleted(eq(id), eq(ORGANIZATION), any(OffsetDateTime.class));
+        ordered.verify(auditor).deleted(before);
     }
 
     @Test
@@ -678,7 +708,6 @@ class ManualAlertServiceImplTest {
     void delete_missingAlert_reportsNotFound() {
         // GIVEN
         final UUID id = UUID.randomUUID();
-        when(manualAlertRepository.markDeleted(eq(id), eq(ORGANIZATION), any(OffsetDateTime.class))).thenReturn(0);
 
         // WHEN
         final ResourceNotFoundException error =
@@ -687,6 +716,82 @@ class ManualAlertServiceImplTest {
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND, error.getErrorCode());
         assertEquals(String.valueOf(id), error.getParams().get("manual_alert_id"));
+        verifyNoInteractions(auditor);
+    }
+
+    /** Builds the response fixture without running reflection-based mapping.
+     * @param alert source alert
+     * @return response supplied by the mapper mock
+     */
+    private ManualAlertResponseDto response(final ManualAlert alert) {
+        return ManualAlertResponseDto.builder().id(alert.getId()).courseId(alert.getCourseId())
+                .title(alert.getTitle()).message(alert.getMessage()).recipients(alert.getRecipients())
+                .noticesCount(alert.getNoticesCount()).createdBy(alert.getCreatedBy())
+                .createdAt(alert.getCreatedAt()).build();
+    }
+
+    /** A concurrent logical deletion must not generate a second audit. */
+    @Test
+    @DisplayName("Concurrent deletion returns 404 without audit")
+    void delete_removedAfterPreRead_recordsNothing() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        when(manualAlertRepository.findByIdAndOrganizationId(id, ORGANIZATION))
+                .thenReturn(Optional.of(new ManualAlert()));
+        // WHEN
+        assertThrows(ResourceNotFoundException.class, () -> service.delete(id));
+        // THEN
+        verify(manualAlertRepository).markDeleted(eq(id), eq(ORGANIZATION), any());
+        verifyNoInteractions(auditor);
+    }
+
+    /** Notice failure prevents the success audit. */
+    @Test
+    @DisplayName("Notice failure does not record creation")
+    void create_noticeFailure_recordsNothing() {
+        // GIVEN
+        givenANewAlertForOneStudent(ACTOR);
+        doThrow(new IllegalStateException("Outbox unavailable")).when(manualNoticeService)
+                .notify(any(), anyString(), eq(ACTOR), eq(ORGANIZATION));
+        // WHEN
+        assertThrows(IllegalStateException.class,
+                () -> service.create(request(ManualAlertRecipients.ALL_COURSE, null), KEY));
+        // THEN
+        verifyNoInteractions(auditor);
+    }
+
+    /** Creation audit failures must reach the transaction interceptor. */
+    @Test
+    @DisplayName("Creation audit failure propagates for rollback")
+    void create_auditFailure_propagatesException() {
+        // GIVEN
+        givenANewAlertForOneStudent(ACTOR);
+        IllegalStateException failure = new IllegalStateException("Audit unavailable");
+        doThrow(failure).when(auditor).created(any());
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> service.create(request(ManualAlertRecipients.ALL_COURSE, null), KEY));
+        // THEN
+        assertEquals(failure, thrown);
+        verify(auditor).created(any());
+    }
+
+    /** Deletion audit failures must reach the transaction interceptor. */
+    @Test
+    @DisplayName("Deletion audit failure propagates for rollback")
+    void delete_auditFailure_propagatesException() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        ManualAlert before = new ManualAlert();
+        when(manualAlertRepository.findByIdAndOrganizationId(id, ORGANIZATION)).thenReturn(Optional.of(before));
+        when(manualAlertRepository.markDeleted(eq(id), eq(ORGANIZATION), any())).thenReturn(1);
+        IllegalStateException failure = new IllegalStateException("Audit unavailable");
+        doThrow(failure).when(auditor).deleted(before);
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> service.delete(id));
+        // THEN
+        assertEquals(failure, thrown);
+        verify(auditor).deleted(before);
     }
 
     @Test

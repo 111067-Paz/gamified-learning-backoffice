@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
@@ -97,6 +98,7 @@ public class ManualAlertController {
     @PostMapping
     @RequirePermission(value = BackofficePermissions.ALERTS_WRITE,
             legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+    @ResolveAuditActor
     public ResponseEntity<ManualAlertResponseDto> createManualAlert(
             @RequestHeader("Idempotency-Key") final String idempotencyKey,
             @Valid @RequestBody final ManualAlertRequestDto request) {
@@ -153,6 +155,7 @@ public class ManualAlertController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public void deleteManualAlert(@PathVariable final UUID id) {
         manualAlertService.delete(id);
     }

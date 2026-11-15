@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -87,6 +88,9 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Refuses a report with no rows before its job is created. */
     private final ExportDataPrecheck dataPrecheck;
 
+    /** Records acceptance within the job creation transaction. */
+    private final ExportAuditor exportAuditor;
+
     /**
      * {@inheritDoc}
      */
@@ -126,6 +130,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         tenantContext.apply(ReportScope.forOrganization(organizationId));
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId, organizationId, definition);
         final ExportJob savedJob = exportJobRepository.save(job);
+        exportAuditor.requested(savedJob, request);
         dispatchAfterCommit(savedJob.getId());
 
         return modelMapper.map(savedJob, ExportJobResponseDto.class);

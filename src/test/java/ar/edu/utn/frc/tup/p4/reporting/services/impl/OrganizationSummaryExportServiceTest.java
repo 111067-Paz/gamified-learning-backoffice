@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.CourseOrganizationVerifier;
@@ -99,6 +100,10 @@ class OrganizationSummaryExportServiceTest {
     @Mock
     private CourseOrganizationRepository courseOrganizationRepository;
 
+    /** Records accepted exports before dispatch. */
+    @Mock
+    private ExportAuditor exportAuditor;
+
     private final AuthzProperties authzProperties = new AuthzProperties();
 
     private OrganizationSummaryExportService service;
@@ -111,7 +116,7 @@ class OrganizationSummaryExportServiceTest {
         authzProperties.getHeaders().setRoles("X-User-Roles");
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
                 accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties, courseVerifier,
-                transactionManager, courseOrganizationRepository);
+                transactionManager, courseOrganizationRepository, exportAuditor);
     }
 
     @AfterEach
@@ -142,6 +147,7 @@ class OrganizationSummaryExportServiceTest {
         verify(tenantContext).apply(ReportScope.forOrganization(SESSION_ORG));
         verify(permissionEvaluator).require(any(), eq(BackofficePermissions.ORGANIZATION_REPORTS_READ),
                 eq(new String[] {"ADMIN"}));
+        verify(exportAuditor).requested(saved, null);
         verify(asyncProcessor).processExportAsync(saved.getId());
         assertSame(expectedResponse, response);
     }
@@ -177,7 +183,7 @@ class OrganizationSummaryExportServiceTest {
         // THEN
         assertEquals(403, exception.getStatusCode().value());
         assertEquals(BackofficeErrorCode.ORGANIZATION_MISMATCH, exception.getErrorCode());
-        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+        verifyNoInteractions(exportAuditor, exportJobRepository, tenantContext, asyncProcessor);
     }
 
     @Test
@@ -192,7 +198,7 @@ class OrganizationSummaryExportServiceTest {
         // WHEN / THEN
         assertThrows(AccessDeniedException.class,
                 () -> service.requestExport(request(null, ExportFormat.PDF)));
-        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+        verifyNoInteractions(exportAuditor, exportJobRepository, tenantContext, asyncProcessor);
     }
 
     @Test
@@ -242,7 +248,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(400, exception.getStatusCode().value());
-        verifyNoInteractions(exportJobRepository);
+        verifyNoInteractions(exportAuditor, exportJobRepository);
     }
 
     @Test
@@ -255,7 +261,7 @@ class OrganizationSummaryExportServiceTest {
         // WHEN / THEN
         assertThrows(AccessDeniedException.class,
                 () -> service.requestExport(request(OTHER_ORG, ExportFormat.PDF)));
-        verifyNoInteractions(exportJobRepository, tenantContext, courseVerifier, permissionEvaluator);
+        verifyNoInteractions(exportAuditor, exportJobRepository, tenantContext, courseVerifier, permissionEvaluator);
     }
 
     @Test
@@ -272,7 +278,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(404, exception.getStatusCode().value());
-        verifyNoInteractions(exportJobRepository, tenantContext);
+        verifyNoInteractions(exportAuditor, exportJobRepository, tenantContext);
     }
 
     // ---- Courses must belong to the organization -----------------------------------------
@@ -375,7 +381,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, exception.getErrorCode());
-        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor, transactionManager);
+        verifyNoInteractions(exportAuditor, exportJobRepository, tenantContext, asyncProcessor, transactionManager);
     }
 
     @Test
@@ -392,11 +398,12 @@ class OrganizationSummaryExportServiceTest {
         service.requestExport(request(null, ExportFormat.PDF));
 
         // THEN
-        InOrder order = inOrder(courseVerifier, transactionManager, tenantContext, exportJobRepository);
+        InOrder order = inOrder(courseVerifier, transactionManager, tenantContext, exportJobRepository, exportAuditor);
         order.verify(courseVerifier).requireAllInOrganization(any(), eq(SESSION_ORG));
         order.verify(transactionManager).getTransaction(any());
         order.verify(tenantContext).apply(ReportScope.forOrganization(SESSION_ORG));
         order.verify(exportJobRepository).save(any(ExportJob.class));
+        order.verify(exportAuditor).requested(any(ExportJob.class), eq(null));
     }
 
     @Test
@@ -416,7 +423,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(BackofficeErrorCode.ORGANIZATION_MISMATCH, exception.getErrorCode());
-        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+        verifyNoInteractions(exportAuditor, exportJobRepository, tenantContext, asyncProcessor);
     }
 
     @Test
@@ -435,7 +442,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(503, exception.getStatusCode().value());
-        verifyNoInteractions(exportJobRepository, tenantContext, asyncProcessor);
+        verifyNoInteractions(exportAuditor, exportJobRepository, tenantContext, asyncProcessor);
     }
 
     @Test
@@ -444,7 +451,7 @@ class OrganizationSummaryExportServiceTest {
         // GIVEN
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
                 accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties,
-                new UnverifiedCourseOrganizationVerifier(), transactionManager, courseOrganizationRepository);
+                new UnverifiedCourseOrganizationVerifier(), transactionManager, courseOrganizationRepository, exportAuditor);
         session(SESSION_ORG, "ADMIN");
         Authentication caller = caller("ROLE_ADMIN");
         when(accessGuard.currentCaller()).thenReturn(caller);
@@ -458,6 +465,31 @@ class OrganizationSummaryExportServiceTest {
         assertSame(expectedResponse, response);
         assertEquals(SESSION_ORG, savedJob().getOrganizationId());
         verifyNoInteractions(courseVerifier);
+    }
+
+    /** Audit failures roll back the short acceptance transaction. */
+    @Test
+    @DisplayName("Summary audit failure rolls back and prevents dispatch")
+    void requestExport_auditFailure_rollsBackAndDoesNotDispatch() {
+        // GIVEN
+        session(SESSION_ORG, "ADMIN");
+        Authentication caller = caller("ROLE_ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller);
+        when(accessGuard.isAdmin(caller)).thenReturn(true);
+        when(organizationStatusRepository.exists(SESSION_ORG)).thenReturn(true);
+        when(courseVerifier.requireAllInOrganization(any(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(exportJobRepository.save(any(ExportJob.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        IllegalStateException failure = new IllegalStateException("Audit storage unavailable");
+        doThrow(failure).when(exportAuditor).requested(any(ExportJob.class), eq(null));
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> service.requestExport(request(null, ExportFormat.PDF)));
+        // THEN
+        assertSame(failure, thrown);
+        verify(transactionManager).rollback(any());
+        verifyNoInteractions(asyncProcessor, modelMapper);
     }
 
     // ---- Platform route: the organization comes from the path, the courses from Courses ---
@@ -484,6 +516,7 @@ class OrganizationSummaryExportServiceTest {
         assertEquals(List.of(COURSE_ID), storedCourseIds(saved));
         verify(courseVerifier).readOrganizationCourses(List.of(COURSE_ID, OUTSIDE_COURSE_ID), OTHER_ORG);
         verify(tenantContext).apply(ReportScope.forOrganization(OTHER_ORG));
+        verify(exportAuditor).requested(saved, null);
         verify(asyncProcessor).processExportAsync(saved.getId());
         verifyNoInteractions(permissionEvaluator);
         assertSame(expectedResponse, response);
@@ -499,7 +532,7 @@ class OrganizationSummaryExportServiceTest {
         // WHEN / THEN
         assertThrows(AccessDeniedException.class,
                 () -> service.requestPlatformExport(OTHER_ORG, platformRequest(TODAY)));
-        verifyNoInteractions(courseOrganizationRepository, courseVerifier, exportJobRepository);
+        verifyNoInteractions(exportAuditor, courseOrganizationRepository, courseVerifier, exportJobRepository);
     }
 
     @Test
@@ -516,7 +549,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(404, exception.getStatusCode().value());
-        verifyNoInteractions(courseOrganizationRepository, courseVerifier, exportJobRepository);
+        verifyNoInteractions(exportAuditor, courseOrganizationRepository, courseVerifier, exportJobRepository);
     }
 
     @Test
@@ -533,7 +566,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(400, exception.getStatusCode().value());
-        verifyNoInteractions(courseOrganizationRepository, courseVerifier, exportJobRepository);
+        verifyNoInteractions(exportAuditor, courseOrganizationRepository, courseVerifier, exportJobRepository);
     }
 
     @Test
@@ -552,7 +585,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, exception.getErrorCode());
-        verifyNoInteractions(exportJobRepository, transactionManager);
+        verifyNoInteractions(exportAuditor, exportJobRepository, transactionManager);
     }
 
     @Test
@@ -575,7 +608,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(400, exception.getStatusCode().value());
-        verifyNoInteractions(exportJobRepository, transactionManager);
+        verifyNoInteractions(exportAuditor, exportJobRepository, transactionManager);
     }
 
     @Test
@@ -592,7 +625,7 @@ class OrganizationSummaryExportServiceTest {
         // WHEN / THEN
         assertThrows(ExternalServiceUnavailableException.class,
                 () -> service.requestPlatformExport(OTHER_ORG, platformRequest(TODAY)));
-        verifyNoInteractions(exportJobRepository, transactionManager);
+        verifyNoInteractions(exportAuditor, exportJobRepository, transactionManager);
     }
 
     @Test
@@ -601,7 +634,7 @@ class OrganizationSummaryExportServiceTest {
         // GIVEN
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
                 accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties,
-                new UnverifiedCourseOrganizationVerifier(), transactionManager, courseOrganizationRepository);
+                new UnverifiedCourseOrganizationVerifier(), transactionManager, courseOrganizationRepository, exportAuditor);
         session(null, "ADMIN");
         when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
         when(organizationStatusRepository.exists(OTHER_ORG)).thenReturn(true);
@@ -610,7 +643,7 @@ class OrganizationSummaryExportServiceTest {
         // WHEN / THEN
         assertThrows(ExternalServiceUnavailableException.class,
                 () -> service.requestPlatformExport(OTHER_ORG, platformRequest(TODAY)));
-        verifyNoInteractions(exportJobRepository);
+        verifyNoInteractions(exportAuditor, exportJobRepository);
     }
 
     // ---- Helpers ---------------------------------------------------------------------------

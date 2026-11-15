@@ -51,4 +51,27 @@ class CourseOrganizationGuardTest {
         // THEN
         assertTrue(accepted);
     }
+
+    @Test
+    void isForeignCourse_detectsOnlyConflictingOwner() {
+        // GIVEN
+        UUID organizationId = UUID.randomUUID();
+        UUID otherOrgId = UUID.randomUUID();
+        CourseOrganization same = new CourseOrganization();
+        same.setOrganizationId(organizationId);
+        CourseOrganization foreign = new CourseOrganization();
+        foreign.setOrganizationId(otherOrgId);
+        CourseOrganizationGuard guard = new CourseOrganizationGuard(repository);
+        when(repository.findById("course-same")).thenReturn(Optional.of(same));
+        when(repository.findById("course-other")).thenReturn(Optional.of(foreign));
+        when(repository.findById("course-new")).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        assertFalse(guard.isForeignCourse(null, organizationId));
+        assertFalse(guard.isForeignCourse("  ", organizationId));
+        assertFalse(guard.isForeignCourse("course-other", null));
+        assertFalse(guard.isForeignCourse("course-new", organizationId));
+        assertFalse(guard.isForeignCourse("course-same", organizationId));
+        assertTrue(guard.isForeignCourse(" course-other ", organizationId));
+    }
 }

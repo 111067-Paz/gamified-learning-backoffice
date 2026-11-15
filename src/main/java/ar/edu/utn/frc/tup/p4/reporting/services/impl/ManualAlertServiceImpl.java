@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ManualAlert;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ManualAlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualAlertService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ManualAlertAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
@@ -62,6 +63,9 @@ public class ManualAlertServiceImpl implements ManualAlertService {
     /** Maps alerts to their response. */
     private final ModelMapper modelMapper;
 
+    /** Records successful mutations in this action's transaction. */
+    private final ManualAlertAuditor auditor;
+
     /**
      * {@inheritDoc}
      */
@@ -101,6 +105,7 @@ public class ManualAlertServiceImpl implements ManualAlertService {
             manualNoticeService.notify(notice, NOTICE_KEY_PREFIX + alert.getId() + NOTICE_KEY_STUDENT + studentId,
                     alert.getCreatedBy(), organizationId);
         }
+        auditor.created(alert);
         return toResponse(alert, false);
     }
 
@@ -130,11 +135,22 @@ public class ManualAlertServiceImpl implements ManualAlertService {
         }
         // Organization-wide scope: only an ADMIN of the organization removes.
         final UUID organizationId = reportScopeResolver.resolve(null).getOrganizationId();
+        final ManualAlert before = manualAlertRepository.findByIdAndOrganizationId(alertId, organizationId)
+                .orElseThrow(() -> manualAlertNotFound(alertId));
         if (manualAlertRepository.markDeleted(alertId, organizationId, OffsetDateTime.now(ZoneOffset.UTC)) == 0) {
-            throw new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND,
-                    Map.of("manual_alert_id", String.valueOf(alertId)),
-                    "Manual alert not found with ID: " + alertId);
+            throw manualAlertNotFound(alertId);
         }
+        auditor.deleted(before);
+    }
+
+    /** Builds the same not-found response for missing or concurrently removed rows.
+     * @param alertId requested manual alert identifier
+     * @return domain exception without disclosing another tenant's metadata
+     */
+    private ResourceNotFoundException manualAlertNotFound(final UUID alertId) {
+        return new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND,
+                Map.of("manual_alert_id", String.valueOf(alertId)),
+                "Manual alert not found with ID: " + alertId);
     }
 
     private String requireIdempotencyKey(final String idempotencyKey) {
