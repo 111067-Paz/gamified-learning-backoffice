@@ -2168,4 +2168,49 @@ class GlobalParameterServiceImplTest {
                 () -> globalParameterService.validateOrganizationDomains(domains));
         verifyNoInteractions(organizationParameterRepository, parameterValidationService);
     }
+
+    @Test
+    @DisplayName("initializeOrganizationDomains records a SYSTEM audit entry on first seed and stays idempotent")
+    void initializeOrganizationDomains_newOrganization_recordsSystemAudit() {
+        // GIVEN
+        List<String> domains = List.of("frc.utn.edu.ar");
+        GlobalParameter platformParam = GlobalParameter.builder()
+                .paramKey("PAR-26").version(2).name("Institutional email domains").build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-26").name("Institutional email domains")
+                .valueType("ARRAY").parameterType("SYSTEM").build();
+        OrganizationParameter savedOverride = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey("PAR-26")
+                .value(domains).version(3).updatedBy("SYSTEM").build();
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-26"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(savedOverride));
+        when(globalParameterRepository.findByParamKey("PAR-26")).thenReturn(Optional.of(platformParam));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyOrderByVersionDesc(ORGANIZATION_ID, "PAR-26"))
+                .thenReturn(Optional.empty());
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
+                .thenReturn(savedOverride);
+        when(parameterDefinitionRepository.findById("PAR-26")).thenReturn(Optional.of(definition));
+
+        // WHEN
+        globalParameterService.initializeOrganizationDomains(ORGANIZATION_ID, domains);
+        globalParameterService.initializeOrganizationDomains(ORGANIZATION_ID, List.of("ignored.edu.ar"));
+
+        // THEN
+        ArgumentCaptor<AuditRecord> captor = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(captor.capture());
+        AuditRecord recorded = captor.getValue();
+        assertEquals(ORGANIZATION_ID, recorded.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_CHANGED, recorded.getEventType());
+        assertEquals(AuditEntityTypes.GLOBAL_PARAMETER, recorded.getEntityType());
+        assertEquals("PAR-26", recorded.getEntityKey());
+        assertEquals("Institutional email domains", recorded.getEntityLabel());
+        assertEquals("SYSTEM", recorded.getActorId());
+        assertNull(recorded.getActorRole());
+        assertEquals(AuditActorKind.SYSTEM, recorded.getActorKind());
+        assertNull(recorded.getOldValue());
+        assertEquals(domains, recorded.getNewValue());
+        assertEquals("Initial organization email domain rules", recorded.getReason());
+    }
 }

@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
@@ -342,6 +343,18 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .parameterType(definition.getParameterType()).updatedBy(saved.getUpdatedBy())
                 .updatedAt(saved.getUpdatedAt()).build();
         parameterChangeRecorder.record(event, List.of(), organizationId);
+        auditRecorder.record(AuditRecord.builder()
+                .organizationId(organizationId)
+                .eventType(AuditActions.PARAMETER_CHANGED)
+                .entityType(AuditEntityTypes.GLOBAL_PARAMETER)
+                .entityKey(INSTITUTIONAL_DOMAINS_PARAMETER)
+                .entityLabel(definition.getName())
+                .actorId(saved.getUpdatedBy())
+                .actorKind(AuditActorKind.SYSTEM)
+                .oldValue(null)
+                .newValue(normalizedDomains)
+                .reason("Initial organization email domain rules")
+                .build());
     }
 
     /**

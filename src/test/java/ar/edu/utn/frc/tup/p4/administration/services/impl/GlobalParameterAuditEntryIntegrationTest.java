@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.MDC;
@@ -36,9 +37,12 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -177,6 +181,53 @@ class GlobalParameterAuditEntryIntegrationTest {
         assertEquals(action.outboxRows(), countOutbox());
     }
 
+    /** Verifies organization domain initialization records a single SYSTEM audit row. */
+    @Test
+    @DisplayName("Initializing organization domains records one SYSTEM audit entry without HTTP request")
+    void initializeOrganizationDomains_newOrganization_recordsSystemAuditEntry() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        clearAuditAndOutbox();
+        UUID organizationId = UUID.randomUUID();
+
+        // WHEN
+        parameters.initializeOrganizationDomains(organizationId, List.of("frc.utn.edu.ar"));
+
+        // THEN
+        assertEquals(1L, entries.count());
+        AuditEntry entry = entries.findAll().getFirst();
+        assertEquals(organizationId, entry.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_CHANGED, entry.getEventType());
+        assertEquals(AuditEntityTypes.GLOBAL_PARAMETER, entry.getEntityType());
+        assertEquals("PAR-26", entry.getEntityKey());
+        assertEquals(AuditActorKind.SYSTEM.name(), entry.getActorKind());
+        assertEquals("SYSTEM", entry.getActorId());
+        assertNull(entry.getOldValue());
+        assertEquals(List.of("frc.utn.edu.ar"), entry.getNewValue());
+        assertEquals("Initial organization email domain rules", entry.getReason());
+    }
+
+    /** Verifies platform-wide parameter updates remain outside organization audit_entry. */
+    @Test
+    @DisplayName("Platform-level parameter update writes zero organization audit entries")
+    void update_platformParameterWithoutOrganization_writesZeroAuditEntries() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        clearAuditAndOutbox();
+
+        // WHEN
+        try {
+            parameters.update(PARAMETER_KEY, UpdateParameterRequestDto.builder()
+                    .value(UPDATED_VALUE).reason("Platform update").build(), null, ACTOR_ID);
+
+            // THEN
+            assertEquals(0L, entries.count());
+        } finally {
+            parameters.update(PARAMETER_KEY, UpdateParameterRequestDto.builder()
+                    .value(ORIGINAL_VALUE).reason("Restore baseline").build(), null, ACTOR_ID);
+        }
+    }
+
     /** Verifies a failure after the real audit INSERT rolls everything back.
      * @param action administrative action to exercise
      */
@@ -248,9 +299,14 @@ class GlobalParameterAuditEntryIntegrationTest {
         }
     }
 
-    /** Uses TRUNCATE because the audit table rejects DELETE. */
+    /** Disables the truncate guard only during test fixture cleanup. */
     private void clearAuditAndOutbox() {
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry, administration.outbox_message");
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE TABLE administration.audit_entry, administration.outbox_message");
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
     }
 
     /** Counts every outbox topic, including parameter configuration events.
