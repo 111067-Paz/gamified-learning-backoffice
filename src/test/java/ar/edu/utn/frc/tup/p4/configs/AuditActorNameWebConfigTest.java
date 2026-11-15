@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
-/** Verifies path scoping and ordering independent of configuration discovery. */
+/** Verifies path scoping across private/legacy administrative paths and ordering after organization attestation. */
 @Tag("unit")
 @DisplayName("Audit actor interceptor registration")
 @ExtendWith(MockitoExtension.class)
@@ -38,10 +38,10 @@ class AuditActorNameWebConfigTest {
     @InjectMocks
     private AuditActorNameWebConfig configuration;
 
-    /** Verifies explicit ordering and private path scoping. */
+    /** Verifies explicit ordering, private/legacy parameter & settings coverage, and exclusion of validate/public paths. */
     @Test
-    @DisplayName("Actor resolution follows organization attestation only on private paths")
-    void addInterceptors_reverseRegistration_ordersAfterOrganization() {
+    @DisplayName("Cleanup interceptor covers private and legacy parameter/settings routes excluding validate")
+    void addInterceptors_reverseRegistration_ordersAfterOrganizationAndScopesPaths() {
         // GIVEN
         when(environment.getRequiredProperty("app.api.private-path")).thenReturn("/private");
         ExposedRegistry registry = new ExposedRegistry();
@@ -53,12 +53,23 @@ class AuditActorNameWebConfigTest {
         assertSame(organizationInterceptor, registrations.getFirst());
         MappedInterceptor mapped = (MappedInterceptor) registrations.getLast();
         assertSame(interceptor, mapped.getInterceptor());
-        MockHttpServletRequest privateRequest = new MockHttpServletRequest("POST", "/private/x");
-        ServletRequestPathUtils.parseAndCache(privateRequest);
-        MockHttpServletRequest publicRequest = new MockHttpServletRequest("POST", "/public/x");
-        ServletRequestPathUtils.parseAndCache(publicRequest);
-        assertTrue(mapped.matches(privateRequest));
-        assertFalse(mapped.matches(publicRequest));
+
+        assertTrue(matches(mapped, "PUT", "/private/parameters/PAR-01"));
+        assertTrue(matches(mapped, "POST", "/private/parameters"));
+        assertTrue(matches(mapped, "PUT", "/private/system-settings/SYS-01"));
+        assertTrue(matches(mapped, "PUT", "/api/administration/parameters/PAR-01"));
+        assertTrue(matches(mapped, "POST", "/api/administration/parameters"));
+
+        assertFalse(matches(mapped, "POST", "/private/parameters/PAR-01/validate"));
+        assertFalse(matches(mapped, "POST", "/api/administration/parameters/PAR-01/validate"));
+        assertFalse(matches(mapped, "POST", "/private/unrelated"));
+        assertFalse(matches(mapped, "POST", "/public/x"));
+    }
+
+    private static boolean matches(MappedInterceptor mapped, String method, String path) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        ServletRequestPathUtils.parseAndCache(request);
+        return mapped.matches(request);
     }
 
     /** Exposes the actual MVC-sorted registrations. */
@@ -71,4 +82,3 @@ class AuditActorNameWebConfigTest {
         }
     }
 }
-

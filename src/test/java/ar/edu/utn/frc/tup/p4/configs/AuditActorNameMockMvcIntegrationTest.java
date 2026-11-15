@@ -8,9 +8,15 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResol
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.AuditActorNameLookup;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.AuditRecorderImpl;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,7 +28,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
@@ -31,9 +46,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -48,8 +68,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -131,8 +153,14 @@ class AuditActorNameMockMvcIntegrationTest {
     /** Releases persisted fixtures and request-local state. */
     @AfterEach
     void cleanUp() {
-        jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        jdbc.execute("ALTER TABLE administration.audit_entry DISABLE TRIGGER trg_audit_entry_append_only_truncate");
+        try {
+            jdbc.execute("TRUNCATE TABLE administration.audit_entry");
+        } finally {
+            jdbc.execute("ALTER TABLE administration.audit_entry ENABLE TRIGGER trg_audit_entry_append_only_truncate");
+        }
         actorContext.clear();
+        SecurityContextHolder.clearContext();
     }
 
     /** Proves lookup happens before, and persistence inside, the transaction.
@@ -170,6 +198,105 @@ class AuditActorNameMockMvcIntegrationTest {
         assertNull(savedEntry().getActorName());
     }
 
+    /** Proves valid authorized administration parameter updates resolve actor names.
+     * @throws Exception if MVC invocation fails
+     */
+    @Test
+    @DisplayName("Authorized administration parameter update resolves actor name through aspect")
+    void updateAdministrationParameter_authorizedValidRequest_resolvesActorName() throws Exception {
+        // GIVEN
+        authenticate("ROLE_ADMIN");
+        when(lookup.namesOf(List.of(ACTOR_ID), ORGANIZATION_ID)).thenReturn(Map.of(ACTOR_ID, ACTOR_NAME));
+
+        // WHEN
+        mvc.perform(put("/api/administration/parameters/PAR-01")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\":\"updated\"}")
+                        .header(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "user")
+                        .header(GatewayAuthenticationFilter.HEADER_USER_ID, ACTOR_ID)
+                        .header(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString()))
+                .andExpect(status().isOk());
+
+        // THEN
+        assertEquals(ACTOR_NAME, savedEntry().getActorName());
+    }
+
+    /** Proves validation failures return 400 before invoking the directory lookup.
+     * @throws Exception if MVC invocation fails
+     */
+    @Test
+    @DisplayName("Invalid request body skips directory lookup")
+    void updateAdministrationParameter_invalidBody_skipsDirectoryLookup() throws Exception {
+        // GIVEN
+        authenticate("ROLE_ADMIN");
+
+        // WHEN
+        mvc.perform(put("/api/administration/parameters/PAR-01")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\":\"\"}")
+                        .header(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "user")
+                        .header(GatewayAuthenticationFilter.HEADER_USER_ID, ACTOR_ID)
+                        .header(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString()))
+                .andExpect(status().isBadRequest());
+
+        // THEN
+        verifyNoInteractions(lookup);
+        assertEquals(0, repository.count());
+        assertNull(actorContext.getActorId());
+    }
+
+    /** Proves @PreAuthorize denials return 403 before invoking the directory lookup.
+     * @throws Exception if MVC invocation fails
+     */
+    @Test
+    @DisplayName("Denied caller skips directory lookup")
+    void updateAdministrationParameter_deniedRole_skipsDirectoryLookup() throws Exception {
+        // GIVEN
+        authenticate("ROLE_STUDENT");
+
+        // WHEN
+        mvc.perform(put("/api/administration/parameters/PAR-01")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\":\"updated\"}")
+                        .header(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "user")
+                        .header(GatewayAuthenticationFilter.HEADER_USER_ID, ACTOR_ID)
+                        .header(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString()))
+                .andExpect(status().isForbidden());
+
+        // THEN
+        verifyNoInteractions(lookup);
+        assertEquals(0, repository.count());
+        assertNull(actorContext.getActorId());
+    }
+
+    /** Proves unaudited endpoints never call the directory lookup.
+     * @throws Exception if MVC invocation fails
+     */
+    @Test
+    @DisplayName("Unaudited validation endpoint skips directory lookup")
+    void validateParameter_unauditedEndpoint_skipsDirectoryLookup() throws Exception {
+        // GIVEN / WHEN
+        mvc.perform(post("/api/backoffice/parameters/PAR-01/validate")
+                        .header(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "user")
+                        .header(GatewayAuthenticationFilter.HEADER_USER_ID, ACTOR_ID)
+                        .header(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString()))
+                .andExpect(status().isOk());
+
+        // THEN
+        verifyNoInteractions(lookup);
+        assertEquals(0, repository.count());
+        assertNull(actorContext.getActorId());
+    }
+
+    /** Populates method-security context for PreAuthorize checks in MockMvc.
+     * @param role granted authority name
+     */
+    private static void authenticate(String role) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(ACTOR_ID, null,
+                        List.of(new SimpleGrantedAuthority(role))));
+    }
+
     /** Sends the trusted person and tenant headers through the MVC chain.
      * @throws Exception if MVC invocation fails
      */
@@ -198,18 +325,33 @@ class AuditActorNameMockMvcIntegrationTest {
         return entry;
     }
 
-    /** Loads only MVC, persistence and the WU-3 production components. */
+    /** Starts the real MVC, security, aspect, interceptor and persistence components. */
     @Configuration
     @EnableAutoConfiguration
+    @EnableMethodSecurity
     @EntityScan(basePackageClasses = AuditEntry.class)
     @EnableJpaRepositories(basePackageClasses = AuditEntryRepository.class)
     @Import({AuditRecorderImpl.class, AuditSnapshotSanitizer.class, AuditCorrelationResolver.class,
-            AuditActorContext.class, AuditActorNameInterceptor.class, AuditActorNameWebConfig.class,
-            MutationController.class, MutationService.class})
+            AuditActorContext.class, AuditActorNameAspect.class, AuditActorNameInterceptor.class,
+            AuditActorNameWebConfig.class, MutationController.class, MutationService.class,
+            SecurityExceptionAdvice.class})
     static class AuditWebConfiguration {
     }
 
-    /** Minimal test-only path until WU-4 wires parameter call sites. */
+    /** Maps method-security denials to 403 when standalone MockMvc omits the security filter chain. */
+    @RestControllerAdvice
+    static class SecurityExceptionAdvice {
+        /** Returns HTTP 403 on access denied exceptions.
+         * @param ignored exception thrown by method security
+         * @return empty 403 response
+         */
+        @ExceptionHandler(AccessDeniedException.class)
+        ResponseEntity<Void> handleDenied(AccessDeniedException ignored) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+    }
+
+    /** Minimal controller exposing audited and unaudited paths. */
     @RestController
     @RequiredArgsConstructor
     static class MutationController {
@@ -219,10 +361,44 @@ class AuditActorNameMockMvcIntegrationTest {
         /** Delegates the simulated mutation to its transactional service.
          * @param actorId trusted Gateway person identifier
          */
+        @ResolveAuditActor
         @PutMapping(PATH)
         public void update(@RequestHeader(GatewayAuthenticationFilter.HEADER_USER_ID) String actorId) {
             service.update(actorId);
         }
+
+        /** Simulates the secured administration parameter endpoint with validation and actor resolution.
+         * @param key parameter key
+         * @param actorId trusted Gateway person identifier
+         * @param body validated request body
+         */
+        @PreAuthorize("hasRole('ADMIN')")
+        @ResolveAuditActor
+        @PutMapping("/api/administration/parameters/{key}")
+        public void updateAdministrationParameter(@PathVariable String key,
+                                                  @RequestHeader(GatewayAuthenticationFilter.HEADER_USER_ID)
+                                                  String actorId,
+                                                  @Valid @RequestBody UpdateBody body) {
+            service.update(actorId);
+        }
+
+        /** Simulates the excluded validation endpoint without actor resolution.
+         * @param key parameter key
+         */
+        @PostMapping("/api/backoffice/parameters/{key}/validate")
+        public void validateParameter(@PathVariable String key) {
+            // Unaudited read-only check.
+        }
+    }
+
+    /** Minimal request payload for bean validation ordering checks. */
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    static class UpdateBody {
+        /** Non-blank parameter value. */
+        @NotBlank
+        private String value;
     }
 
     /** Simulates a caller-owned transaction without changing WU-4 code. */

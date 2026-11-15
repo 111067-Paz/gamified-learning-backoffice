@@ -22,8 +22,17 @@ public class AuditActorNameWebConfig implements WebMvcConfigurer {
 
     @Override
     public final void addInterceptors(InterceptorRegistry registry) {
+        String privatePath = environment.getRequiredProperty(PRIVATE_PATH_PROPERTY);
         registry.addInterceptor(interceptor)
-                .addPathPatterns(environment.getRequiredProperty(PRIVATE_PATH_PROPERTY) + "/**")
+                .addPathPatterns(
+                        privatePath + "/parameters",
+                        privatePath + "/parameters/*",
+                        privatePath + "/system-settings/*",
+                        "/api/administration/parameters",
+                        "/api/administration/parameters/*")
+                .excludePathPatterns(
+                        privatePath + "/parameters/*/validate",
+                        "/api/administration/parameters/*/validate")
                 .order(ACTOR_NAME_ORDER);
     }
 }
