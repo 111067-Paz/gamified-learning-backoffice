@@ -170,16 +170,23 @@ queda fuera porque no permite atribuir una acción humana con valores auditables
 
 - **Idempotencia:** consumidor propio `courses-audit-consumer` en `reporting.processed_event`,
   consulta `existsBySourceAndSourceEventId` y respaldo del índice único parcial
-  `(source, source_event_id)` de `audit_entry` (V178). Un duplicado no vuelve a resolver nombres.
-- **Fallos:** una excepción de proyección revierte toda la transacción; `DefaultErrorHandler`
-  reintenta por defecto 3 veces cada 2000 ms y, si persiste, envía a `courses.events.DLT` y registra
-  el fallo. Un payload malformado o una cohorte que no coincide con la key va directamente a DLT
-  con diagnóstico, sin reservar el `event_id`. Los fallos al resolver nombres no abortan.
-- **Flag independiente:** `audit.course-events.enabled` vale `true` por defecto. La auditoría corre
-  después de validar organización y pertenencia del curso, pero **antes** de
-  `reporting.ingestion.t02-cohort-archived-enabled`: apagar los conteos no apaga la auditoría.
-  Apagar la auditoría no detiene la ingesta; al reactivarla no recupera eventos ya consumidos.
-  Solo una nueva ejecución del SQL de V180 puede recuperar lo retenido en `ingested_event`.
+  `(source, source_event_id)` de `audit_entry` (V178). Un duplicado, un payload inválido o un
+  curso perteneciente a otra organización no vuelve a resolver nombres.
+- **Fallos:** fuera de `COURSE_COHORT_ARCHIVED` con conteos habilitados, una excepción de
+  proyección revierte toda la transacción (`DefaultErrorHandler` reintenta por defecto 3 veces
+  cada 2000 ms y envía a `courses.events.DLT`). En `COURSE_COHORT_ARCHIVED` con
+  `reporting.ingestion.t02-cohort-archived-enabled=true`, los conteos finales y el marcador de ciclo
+  de vida se confirman en TX A y la proyección de auditoría corre en TX B separada: si TX B falla,
+  los conteos no se revierten ni van al DLT (se registra `WARN`, la métrica
+  `backoffice_audit_write_failures_total` y un fallo `PROCESSING_ERROR` con `dead_lettered=false`).
+  Un payload malformado o una cohorte que no coincide con la key va directamente a DLT con
+  diagnóstico, sin reservar el `event_id`. Los fallos al resolver nombres no abortan.
+- **Flag independiente:** `audit.course-events.enabled` (`AUDIT_COURSE_EVENTS_ENABLED`) vale
+  `true` por defecto. La auditoría corre después de validar organización y pertenencia del curso y
+  es independiente de `reporting.ingestion.t02-cohort-archived-enabled`: apagar los conteos no
+  apaga la auditoría. Apagar la auditoría no detiene la ingesta; al reactivarla no recupera eventos
+  ya consumidos. Solo una nueva ejecución del SQL de V180 puede recuperar lo retenido en
+  `ingested_event`.
 - **Historial:** V180 recupera los cinco tipos retenidos, sin nombres históricos. Para los límites
   del archivado previo y la consulta de conteos obligatoria antes de desplegar, ver el
   [plan, Fase 3](../../Task/plan-auditoria-admin.md#fase-3--cursos-camino-b-lo-que-ya-llega-por-coursesevents-m).
