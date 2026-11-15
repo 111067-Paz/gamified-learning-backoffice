@@ -28,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -79,15 +81,16 @@ class AuditExportReadServiceImplTest {
         assertThat(error).hasMessage("The audit export covers more than 1 entries; narrow its filters or period");
     }
 
-    /** Count precheck reports overflow only when matching rows exceed the cap. */
+    /** Offset probe reports overflow only when at least one row exists beyond the cap. */
     @Test
-    @DisplayName("exceedsLimit uses repository count without loading rows")
-    void exceedsLimit_matchingCount_returnsExpectedBoolean() {
+    @DisplayName("exceedsLimit probes offset at cap with limit 1 without counting or loading rows")
+    void exceedsLimit_matchingOffsetProbe_returnsExpectedBoolean() {
         // GIVEN
-        when(repository.count(anySpecification())).thenReturn(2L, 3L);
+        when(repository.existsAtOrBeyondOffset(anySpecification(), eq(2))).thenReturn(false, true);
         // WHEN / THEN
         assertFalse(service.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, 2));
         assertTrue(service.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, 2));
+        verify(repository, times(2)).existsAtOrBeyondOffset(anySpecification(), eq(2));
     }
 
     /** Invalid caps must not execute an unbounded query.
@@ -101,6 +104,8 @@ class AuditExportReadServiceImplTest {
         // WHEN
         assertThrows(IllegalArgumentException.class,
                 () -> service.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, limit));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, limit));
         // THEN
         verifyNoInteractions(repository);
     }

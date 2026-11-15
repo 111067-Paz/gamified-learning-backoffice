@@ -52,7 +52,7 @@ public class AuditExportReadServiceImpl implements AuditExportReadService {
     @Override
     public boolean exceedsLimit(AuditHistoryFilter filter, UUID organizationId, int maxRows) {
         validateMaxRows(maxRows);
-        return repository.count(AuditEntrySpecifications.of(filter, organizationId)) > maxRows;
+        return repository.existsAtOrBeyondOffset(AuditEntrySpecifications.of(filter, organizationId), maxRows);
     }
 
     /** Ensures row caps are strictly positive and bounded.

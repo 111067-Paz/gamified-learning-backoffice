@@ -7,7 +7,8 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import java.util.UUID;
 
 /** Persistence and organization-scoped search boundary for audit entries. */
-public interface AuditEntryRepository extends JpaRepository<AuditEntry, UUID>, JpaSpecificationExecutor<AuditEntry> {
+public interface AuditEntryRepository extends JpaRepository<AuditEntry, UUID>,
+        JpaSpecificationExecutor<AuditEntry>, AuditEntryRepositoryCustom {
 
     /** Tests whether an originating service event has already been recorded.
      * @param source originating service
