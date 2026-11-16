@@ -7,11 +7,8 @@ import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Optional;
 
-// Local copy of the PAR-12 rule of administration (LivesRules), so reporting
-// does not depend on its implementation package: whole numbers that fit an
-// int with 0 <= initial_lives <= max_lives. Other fields are ignored.
 /**
- * Reads a PAR-12 value: initial_lives and max_lives, whole and ordered.
+ * Reads a PAR-12 value: initial_lives and max_lives (0..10).
  */
 final class LivesConfigValues {
 
@@ -24,8 +21,8 @@ final class LivesConfigValues {
     /** Field with the upper bound of the lives. */
     static final String MAX_LIVES = "max_lives";
 
-    /** Highest number of lives: the bound of LivesRules (a Java int). */
-    private static final BigDecimal MAX_LIVES_VALUE = BigDecimal.valueOf(Integer.MAX_VALUE);
+    /** Highest number of lives: the bound of LivesRules (PAR-12 allows at most 10). */
+    private static final BigDecimal MAX_LIVES_VALUE = BigDecimal.valueOf(10);
 
     /** Static helpers only: it must not be instantiated. */
     private LivesConfigValues() {

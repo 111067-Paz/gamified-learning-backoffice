@@ -344,6 +344,7 @@ class CourseParameterEndpointsIntegrationTest {
             PAR-13 | {"value": 2.5}                                      | NOT_WHOLE_NUMBER
             PAR-13 | {}                                                  | EMPTY_VALUE
             PAR-12 | {"value": {"initial_lives": 5, "max_lives": 3}}     | RULE_VIOLATION
+            PAR-12 | {"value": {"initial_lives": 3, "max_lives": 11}}    | RULE_VIOLATION
             PAR-01 | {"value": {"easy": 300, "medium": 250, "hard": 500}} | RULE_VIOLATION
             """)
     @DisplayName("validate with an invalid value answers 200, valid=false and the stable code of section 9.3")
@@ -422,6 +423,10 @@ class CourseParameterEndpointsIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(asUser(post(BASE_URL + "/PAR-13/validate"), "ADMIN").content("{\"value\": -1}"))
                 .andExpect(status().isOk());
+        mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-12/validate"), READ_SCOPE)
+                .content("{\"value\": {\"initial_lives\": 10, \"max_lives\": 10}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true));
 
         // THEN
         assertThat(globalRow("PAR-13")).isEqualTo(before);

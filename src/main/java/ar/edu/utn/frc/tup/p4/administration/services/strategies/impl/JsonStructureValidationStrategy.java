@@ -59,11 +59,13 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             return wrongType(paramKey, value);
         }
 
-        applyRule(paramKey, value, rules, errors);
+        boolean ruleApplied = applyRule(paramKey, value, rules, errors);
         validatePropertyCount(paramKey, map, rules, errors);
         validateRequiredKeys(paramKey, map, rules, errors);
         validateNumericValues(paramKey, map, rules, errors);
-        StructureRelationRules.validate(paramKey, map, rules, errors);
+        if (!ruleApplied) {
+            StructureRelationRules.validate(paramKey, map, rules, errors);
+        }
 
         return resultOf(errors);
     }

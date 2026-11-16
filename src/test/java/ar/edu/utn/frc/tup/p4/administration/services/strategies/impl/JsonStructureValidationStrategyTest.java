@@ -195,6 +195,19 @@ class JsonStructureValidationStrategyTest {
         ValidationResult decimalRes = strategy.validate(key, decimalMap, null);
         assertFalse(decimalRes.isValid());
         assertEquals(ValidationErrorCode.NOT_WHOLE_NUMBER, decimalRes.getErrors().get(0).getCode());
+
+        // With canonical rule definition ("rule": "lives") as configured in V35:
+        Map<String, Object> livesRuleDef = Map.of("type", "object", "rule", "lives");
+        ValidationResult withDefValid = strategy.validate(key, Map.of("initial_lives", 10, "max_lives", 10), livesRuleDef);
+        assertTrue(withDefValid.isValid());
+
+        ValidationResult withDefAbove10 = strategy.validate(key, Map.of("initial_lives", 3, "max_lives", 11), livesRuleDef);
+        assertFalse(withDefAbove10.isValid());
+        assertEquals(1, withDefAbove10.getErrors().size(), "Must emit exactly ONE canonical error, without duplicates");
+        assertEquals("value", withDefAbove10.getErrors().get(0).getField());
+        assertEquals(ValidationErrorCode.RULE_VIOLATION, withDefAbove10.getErrors().get(0).getCode());
+        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10 (integers)",
+                withDefAbove10.getErrors().get(0).getMessage());
     }
 
     @Test

@@ -18,13 +18,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StructureRelationRulesTest {
 
     private static List<ValidationError> run(Map<String, Object> value, Map<String, Object> rules) {
+        return run("PAR-12", value, rules);
+    }
+
+    private static List<ValidationError> run(String paramKey, Map<String, Object> value, Map<String, Object> rules) {
         List<ValidationError> errors = new ArrayList<>();
-        StructureRelationRules.validate("PAR-X", value, rules, errors);
+        StructureRelationRules.validate(paramKey, value, rules, errors);
         return errors;
     }
 
     @Test
-    @DisplayName("lives relation is inferred from the keys even with no declarative rule")
+    @DisplayName("lives relation is inferred for PAR-12 from the keys even with no declarative rule")
     void livesInferredFromKeys() {
         assertTrue(run(Map.of("initial_lives", 3, "max_lives", 5), Map.of()).isEmpty());
 
@@ -32,13 +36,13 @@ class StructureRelationRulesTest {
         assertEquals(1, errors.size());
         assertEquals("lives", errors.get(0).getField());
         assertEquals(ValidationErrorCode.INVALID_STRUCTURE, errors.get(0).getCode());
-        assertEquals("Value for PAR-X must satisfy 0 <= initial_lives <= max_lives <= 10", errors.get(0).getMessage());
+        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10", errors.get(0).getMessage());
 
         List<ValidationError> maxAbove10 = run(Map.of("initial_lives", 3, "max_lives", 11), Map.of());
         assertEquals(1, maxAbove10.size());
         assertEquals("lives", maxAbove10.get(0).getField());
         assertEquals(ValidationErrorCode.INVALID_STRUCTURE, maxAbove10.get(0).getCode());
-        assertEquals("Value for PAR-X must satisfy 0 <= initial_lives <= max_lives <= 10", maxAbove10.get(0).getMessage());
+        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10", maxAbove10.get(0).getMessage());
     }
 
     @Test
@@ -60,28 +64,31 @@ class StructureRelationRulesTest {
     }
 
     @Test
-    @DisplayName("the relation or rule text forces the lives check even when keys are missing")
+    @DisplayName("the relation text forces the lives check even when keys are missing")
     void livesForcedByDeclarativeRule() {
-        List<ValidationError> viaRelation = run(Map.of(), Map.of("relation", "initial_lives <= max_lives"));
-        List<ValidationError> viaRule = run(Map.of(), Map.of("rule", "LIVES"));
-
+        List<ValidationError> viaRelation = run("PAR-CUSTOM", Map.of(), Map.of("relation", "initial_lives <= max_lives"));
         assertEquals(ValidationErrorCode.WRONG_TYPE, viaRelation.get(0).getCode());
-        assertEquals(ValidationErrorCode.WRONG_TYPE, viaRule.get(0).getCode());
     }
 
     @Test
-    @DisplayName("tolerance requires 0 < average <= dimension <= 100")
+    @DisplayName("arbitrary dynamic parameters with initial_lives and max_lives keys are not constrained by PAR-12 rule")
+    void arbitraryParametersNotConstrained() {
+        assertTrue(run("PAR-CUSTOM", Map.of("initial_lives", 3, "max_lives", 50), Map.of()).isEmpty());
+    }
+
+    @Test
+    @DisplayName("tolerance requires 0 < average <= dimension <= 100 for PAR-14 or declarative relation")
     void toleranceBounds() {
-        assertTrue(run(Map.of("average", 50, "dimension", 100), Map.of()).isEmpty());
-        assertEquals(1, run(Map.of("average", 60, "dimension", 50), Map.of()).size());
-        assertEquals(1, run(Map.of("average", 0, "dimension", 50), Map.of()).size());
-        assertEquals(1, run(Map.of("average", 50, "dimension", 101), Map.of()).size());
+        assertTrue(run("PAR-14", Map.of("average", 50, "dimension", 100), Map.of()).isEmpty());
+        assertEquals(1, run("PAR-14", Map.of("average", 60, "dimension", 50), Map.of()).size());
+        assertEquals(1, run("PAR-14", Map.of("average", 0, "dimension", 50), Map.of()).size());
+        assertEquals(1, run("PAR-14", Map.of("average", 50, "dimension", 101), Map.of()).size());
     }
 
     @Test
     @DisplayName("tolerance values must be numbers")
     void toleranceWrongType() {
-        List<ValidationError> errors = run(Map.of("average", "x", "dimension", 50), Map.of());
+        List<ValidationError> errors = run("PAR-14", Map.of("average", "x", "dimension", 50), Map.of());
 
         assertEquals("tolerance", errors.get(0).getField());
         assertEquals(ValidationErrorCode.WRONG_TYPE, errors.get(0).getCode());
@@ -90,6 +97,6 @@ class StructureRelationRulesTest {
     @Test
     @DisplayName("unrelated maps and non-string rules produce no errors")
     void unrelatedValueIsIgnored() {
-        assertTrue(run(Map.of("foo", 1), Map.of("relation", 42, "rule", 7)).isEmpty());
+        assertTrue(run("PAR-X", Map.of("foo", 1), Map.of("relation", 42, "rule", 7)).isEmpty());
     }
 }

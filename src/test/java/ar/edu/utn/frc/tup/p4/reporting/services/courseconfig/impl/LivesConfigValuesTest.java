@@ -73,10 +73,10 @@ class LivesConfigValuesTest {
     }
 
     @Test
-    @DisplayName("Zero lives and the int bound are inside the rule")
+    @DisplayName("Zero lives and the maximum bound of 10 are inside the rule")
     void parse_bounds_returnsCapacity() {
         // GIVEN
-        Map<String, Object> value = Map.of("initial_lives", 0L, "max_lives", (long) Integer.MAX_VALUE);
+        Map<String, Object> value = Map.of("initial_lives", 0L, "max_lives", 10L);
 
         // WHEN
         Optional<CohortLivesConfigDto> lives = LivesConfigValues.parse(value, LivesConfigSource.GLOBAL);
@@ -84,7 +84,7 @@ class LivesConfigValuesTest {
         // THEN
         assertTrue(lives.isPresent());
         assertEquals(0, lives.get().getInitialLives());
-        assertEquals(Integer.MAX_VALUE, lives.get().getMaxLives());
+        assertEquals(10, lives.get().getMaxLives());
     }
 
     private static Map<String, Object> nullMaxLives() {
@@ -107,6 +107,8 @@ class LivesConfigValuesTest {
                 Arguments.of("text values", Map.of("initial_lives", "3", "max_lives", "3")),
                 Arguments.of("a list", List.of(3, 3)),
                 Arguments.of("max_lives null", nullMaxLives()),
+                Arguments.of("above 10 lives", Map.of("initial_lives", 3, "max_lives", 11)),
+                Arguments.of("historical 100 lives", Map.of("initial_lives", 3, "max_lives", 100)),
                 Arguments.of("above the int bound", Map.of("initial_lives", 3, "max_lives", 3_000_000_000L)),
                 Arguments.of("not a number", Map.of("initial_lives", Double.NaN, "max_lives", 3)),
                 Arguments.of("infinite", Map.of("initial_lives", 3, "max_lives", Double.POSITIVE_INFINITY)));

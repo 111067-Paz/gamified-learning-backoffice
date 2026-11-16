@@ -233,7 +233,7 @@ class ParameterValueRulesTest {
 
     @ParameterizedTest(name = "LivesRules on {0} -> {1}")
     @MethodSource("livesBoundaryCases")
-    @DisplayName("LivesRules enforces the zero and int-max boundaries when invoked directly")
+    @DisplayName("LivesRules enforces the zero and max-10 boundaries when invoked directly")
     void livesRules_boundaries_areEnforced(Object value, String expectedMessage) {
         // WHEN / THEN
         assertOutcome(expectedMessage, () -> LivesRules.validate("PAR-12", value));

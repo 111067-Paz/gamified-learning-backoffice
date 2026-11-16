@@ -83,7 +83,7 @@ class ParameterValidationIntegrationTest {
     private static final String STORED_VALUE_SQL =
             "SELECT value::text FROM administration.global_parameter WHERE param_key = ?";
     private static final String OVERRIDE_VALUE_SQL =
-            "SELECT value::text FROM administration.organization_parameter WHERE param_key = ?";
+            "SELECT value::text FROM administration.organization_parameter WHERE param_key = ? AND organization_id = ?";
     private static final String COUNT_OVERRIDE_HISTORY_SQL =
             "SELECT count(*) FROM administration.organization_parameter_history WHERE param_key = ?";
     private static final String COUNT_HISTORY_SQL =
@@ -136,6 +136,17 @@ class ParameterValidationIntegrationTest {
         jdbcTemplate.update("DELETE FROM administration.organization_parameter_definition"
                 + " WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);
+
+        // Keep PAR-12 isolated across tests: clean any organization override or outbox created for PAR-12
+        cleanPar12OrganizationState();
+    }
+
+    private void cleanPar12OrganizationState() {
+        jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE aggregate_id = 'PAR-12'");
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE param_key = 'PAR-12'"
+                + " AND organization_id = ?", TestOrganizations.ORGANIZATION_ID);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter WHERE param_key = 'PAR-12'"
+                + " AND organization_id = ?", TestOrganizations.ORGANIZATION_ID);
     }
 
     // ------------------------------------------------------------------
@@ -156,7 +167,7 @@ class ParameterValidationIntegrationTest {
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
         // THEN the organization override, its history and the outbox moved together; the shared default did not
-        assertSameJson(number(8), objectMapper.readTree(jdbcTemplate.queryForObject(OVERRIDE_VALUE_SQL, String.class, key)));
+        assertSameJson(number(8), objectMapper.readTree(jdbcTemplate.queryForObject(OVERRIDE_VALUE_SQL, String.class, key, TestOrganizations.ORGANIZATION_ID)));
         assertSameJson(number(5), storedJson(key));
         assertThat(count(COUNT_OVERRIDE_HISTORY_SQL, key)).isEqualTo(1);
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
@@ -174,7 +185,7 @@ class ParameterValidationIntegrationTest {
 
         // THEN it is accepted and stored as the integer 7, not as 7.0
         result.andExpect(status().isOk());
-        String stored = jdbcTemplate.queryForObject(OVERRIDE_VALUE_SQL, String.class, key);
+        String stored = jdbcTemplate.queryForObject(OVERRIDE_VALUE_SQL, String.class, key, TestOrganizations.ORGANIZATION_ID);
         assertSameJson(number(7), objectMapper.readTree(stored));
         assertSameJson(number(5), storedJson(key));
     }
@@ -306,21 +317,85 @@ class ParameterValidationIntegrationTest {
     }
 
     @Test
-    @DisplayName("PUT of PAR-12 with more initial lives than the maximum answers 400 and keeps the seeded value")
+    @DisplayName("PUT of PAR-12 with valid 10 lives answers 200, creates organization override and cleans up")
+    void update_par12ValidBoundary10_answers200() throws Exception {
+        try {
+            // GIVEN PAR-12 as seeded
+            int versionBefore = count(VERSION_SQL, "PAR-12");
+            int outboxBefore = count(COUNT_OUTBOX_SQL, "PAR-12");
+
+            // WHEN boundary value of 10 lives is sent to create an organization override
+            ResultActions result = mockMvc.perform(updateOf("PAR-12", "{\"initial_lives\":10,\"max_lives\":10}"));
+
+            // THEN it is accepted and returns next version
+            result.andExpect(status().isOk())
+                    .andExpect(jsonPath("$.version").value(versionBefore + 1));
+
+            // THEN organization override is persisted with the new value, while global parameter stays untouched
+            assertSameJson(objectMapper.readTree("{\"initial_lives\":10,\"max_lives\":10}"),
+                    objectMapper.readTree(jdbcTemplate.queryForObject(OVERRIDE_VALUE_SQL, String.class,
+                            "PAR-12", TestOrganizations.ORGANIZATION_ID)));
+            assertSameJson(objectMapper.readTree("{\"initial_lives\":3,\"max_lives\":3}"), storedJson("PAR-12"));
+            assertThat(count(COUNT_OVERRIDE_HISTORY_SQL, "PAR-12")).isEqualTo(1);
+            assertThat(count(COUNT_OUTBOX_SQL, "PAR-12")).isGreaterThan(outboxBefore);
+        } finally {
+            cleanPar12OrganizationState();
+        }
+    }
+
+    @Test
+    @DisplayName("PUT of PAR-12 with max lives 11 answers 400 ProblemDetail and persists nothing")
+    void update_par12MaxLivesAbove10_answers400() throws Exception {
+        // GIVEN PAR-12 as seeded
+        int versionBefore = count(VERSION_SQL, "PAR-12");
+        JsonNode valueBefore = storedJson("PAR-12");
+        int overrideCountBefore = count("SELECT count(*) FROM administration.organization_parameter WHERE param_key = ?", "PAR-12");
+        int outboxBefore = count(COUNT_OUTBOX_SQL, "PAR-12");
+
+        // WHEN max_lives exceeding 10 is sent
+        ResultActions result = mockMvc.perform(updateOf("PAR-12", "{\"initial_lives\":3,\"max_lives\":11}"));
+
+        // THEN it is refused with 400 ProblemDetail and structured errors
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").isNotEmpty())
+                .andExpect(jsonPath("$.errors[0].field").value("value"))
+                .andExpect(jsonPath("$.errors[0].code").value("BACKOFFICE_PARAMETER_VALUE_INVALID_FORMAT"));
+
+        // THEN neither global parameter nor organization override nor outbox moved
+        assertThat(count(VERSION_SQL, "PAR-12")).isEqualTo(versionBefore);
+        assertSameJson(valueBefore, storedJson("PAR-12"));
+        assertThat(count("SELECT count(*) FROM administration.organization_parameter WHERE param_key = ?", "PAR-12"))
+                .isEqualTo(overrideCountBefore);
+        assertThat(count(COUNT_OUTBOX_SQL, "PAR-12")).isEqualTo(outboxBefore);
+    }
+
+    @Test
+    @DisplayName("PUT of PAR-12 with initial lives above max answers 400 ProblemDetail and persists nothing")
     void update_initialLivesAboveMax_answers400() throws Exception {
         // GIVEN PAR-12 as seeded
         int versionBefore = count(VERSION_SQL, "PAR-12");
         JsonNode valueBefore = storedJson("PAR-12");
+        int overrideCountBefore = count("SELECT count(*) FROM administration.organization_parameter WHERE param_key = ?", "PAR-12");
+        int outboxBefore = count(COUNT_OUTBOX_SQL, "PAR-12");
 
         // WHEN more initial lives than the maximum are sent
         ResultActions result = mockMvc.perform(updateOf("PAR-12", "{\"initial_lives\":5,\"max_lives\":3}"));
 
-        // THEN it is refused and the parameter does not move
-        result.andExpect(status().isBadRequest());
+        // THEN it is refused with 400 ProblemDetail and structured errors
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").isNotEmpty())
+                .andExpect(jsonPath("$.errors[0].field").value("value"))
+                .andExpect(jsonPath("$.errors[0].code").value("BACKOFFICE_PARAMETER_VALUE_INVALID_FORMAT"));
+
+        // THEN neither global parameter nor organization override nor outbox moved
         assertThat(count(VERSION_SQL, "PAR-12")).isEqualTo(versionBefore);
         assertSameJson(valueBefore, storedJson("PAR-12"));
+        assertThat(count("SELECT count(*) FROM administration.organization_parameter WHERE param_key = ?", "PAR-12"))
+                .isEqualTo(overrideCountBefore);
+        assertThat(count(COUNT_OUTBOX_SQL, "PAR-12")).isEqualTo(outboxBefore);
     }
-
     // ------------------------------------------------------------------
     // PUT /parameters/{key}: the doors around the strategy
     // ------------------------------------------------------------------
