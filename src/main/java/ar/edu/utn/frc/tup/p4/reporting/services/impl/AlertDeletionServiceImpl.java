@@ -4,8 +4,10 @@ import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
+import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertDeletionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.AlertAuditor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,9 @@ public class AlertDeletionServiceImpl implements AlertDeletionService {
     /** Applies the authenticated administrator's database scope. */
     private final ReportScopeResolver reportScopeResolver;
 
+    /** Records successful logical deletion in the business transaction. */
+    private final AlertAuditor alertAuditor;
+
     /** {@inheritDoc} */
     @Override
     @Transactional
@@ -34,11 +39,24 @@ public class AlertDeletionServiceImpl implements AlertDeletionService {
         if (alertId == null) {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
-        if (alertRepository.markDeleted(alertId, OrganizationContext.requireOrganizationId(),
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
+        final Alert alert = alertRepository.findById(alertId)
+                .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
+                .orElseThrow(() -> alertNotFound(alertId));
+        if (alertRepository.markDeleted(alertId, organizationId,
                 OffsetDateTime.now(ZoneOffset.UTC)) == 0) {
-            throw new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND,
-                    Map.of("alert_id", String.valueOf(alertId)),
-                    "Alert not found with ID: " + alertId);
+            throw alertNotFound(alertId);
         }
+        alertAuditor.deleted(alert);
+    }
+
+    /** Preserves the existing error contract for missing or removed alerts.
+     * @param alertId requested identifier
+     * @return not-found exception with the stable alert error code
+     */
+    private ResourceNotFoundException alertNotFound(final UUID alertId) {
+        return new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND,
+                Map.of("alert_id", String.valueOf(alertId)),
+                "Alert not found with ID: " + alertId);
     }
 }

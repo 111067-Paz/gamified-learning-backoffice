@@ -46,6 +46,54 @@ final class CohortCourseNameLookup {
      * @return the known names; an unknown or nameless course is absent
      */
     Map<String, String> namesOf(final Collection<String> courseIds) {
+        final Set<String> candidates = canonicalCandidates(courseIds);
+        final Map<String, String> names = new HashMap<>();
+        if (candidates.isEmpty()) {
+            return names;
+        }
+        for (CourseOrganization owner : courseOrganizationRepository.findAllById(candidates)) {
+            if (!collectName(names, owner.getCourseId(), owner.getOrganizationId())) {
+                break;
+            }
+        }
+        return names;
+    }
+
+    /**
+     * Names of the courses under an explicit organization without requiring
+     * a prior local registration row.
+     *
+     * @param courseIds identifiers; non-canonical UUIDs are skipped
+     * @param organizationId owning organization asserted by the service token
+     * @return the known names; an unknown or nameless course is absent
+     */
+    Map<String, String> namesOf(final Collection<String> courseIds, final UUID organizationId) {
+        final Set<String> candidates = canonicalCandidates(courseIds);
+        final Map<String, String> names = new HashMap<>();
+        if (organizationId == null || candidates.isEmpty()) {
+            return names;
+        }
+        for (String courseId : candidates) {
+            if (!collectName(names, courseId, organizationId)) {
+                break;
+            }
+        }
+        return names;
+    }
+
+    private boolean collectName(final Map<String, String> names, final String courseId,
+                                final UUID organizationId) {
+        final CohortLookup lookup = lookUp(courseId, organizationId);
+        if (lookup.stop()) {
+            return false;
+        }
+        if (lookup.name() != null) {
+            names.put(courseId, lookup.name());
+        }
+        return true;
+    }
+
+    private static Set<String> canonicalCandidates(final Collection<String> courseIds) {
         final Set<String> candidates = new LinkedHashSet<>();
         if (courseIds != null) {
             for (String courseId : courseIds) {
@@ -54,20 +102,7 @@ final class CohortCourseNameLookup {
                 }
             }
         }
-        final Map<String, String> names = new HashMap<>();
-        if (candidates.isEmpty()) {
-            return names;
-        }
-        for (CourseOrganization owner : courseOrganizationRepository.findAllById(candidates)) {
-            final CohortLookup lookup = lookUp(owner.getCourseId(), owner.getOrganizationId());
-            if (lookup.stop()) {
-                break;
-            }
-            if (lookup.name() != null) {
-                names.put(owner.getCourseId(), lookup.name());
-            }
-        }
-        return names;
+        return candidates;
     }
 
     private CohortLookup lookUp(final String courseId, final UUID organizationId) {

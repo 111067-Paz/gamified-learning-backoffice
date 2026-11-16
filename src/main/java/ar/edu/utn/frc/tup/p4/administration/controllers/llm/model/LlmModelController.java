@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.model;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto;
@@ -169,6 +170,7 @@ public class LlmModelController {
     @PostMapping("/models")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public ResponseEntity<LlmModelDto> deployModel(@Valid @RequestBody DeployModelRequestDto request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(modelService.deployModel(request));
     }
@@ -212,6 +214,7 @@ public class LlmModelController {
     @PostMapping("/models/{id}/activate")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public ResponseEntity<LlmModelDto> activateModel(
             @Parameter(description = "Model identifier UUID") @PathVariable("id") UUID id) {
         return ResponseEntity.ok(modelService.activateModel(id));
@@ -251,6 +254,7 @@ public class LlmModelController {
     @DeleteMapping("/models/{id}")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public ResponseEntity<Void> deleteModel(
             @Parameter(description = "Model identifier UUID") @PathVariable("id") UUID id) {
         modelService.deleteModel(id);

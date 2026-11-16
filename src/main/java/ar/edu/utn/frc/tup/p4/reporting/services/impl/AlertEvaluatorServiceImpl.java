@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.AlertAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -27,6 +28,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.Assert;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -71,6 +73,9 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
     /** Dispatcher managing student notifications and resolution (S3-28). */
     private final AlertNotificationDispatcher alertNotificationDispatcher;
+
+    /** Records successful manual alert administration in this transaction. */
+    private final AlertAuditor alertAuditor;
 
     /**
      * {@inheritDoc}
@@ -171,16 +176,18 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     public AlertResponseDto resolveAlert(final UUID alertId) {
         final UUID organizationId = OrganizationContext.requireOrganizationId();
         applyAdminScope();
-        if (alertId == null) {
-            throw new IllegalArgumentException("Alert ID must not be null");
-        }
+        Assert.notNull(alertId, "Alert ID must not be null");
 
         // Organization is validated here in case write transactions bypass RLS.
         final Alert alert = alertRepository.findById(alertId)
                 .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 
+        final AlertStatus statusBefore = alert.getStatus();
         final Alert resolved = alertEvaluationEngine.resolveManually(alert);
+        if (statusBefore != AlertStatus.RESOLVED) {
+            alertAuditor.resolved(resolved, statusBefore);
+        }
         return mapToResponse(resolved);
     }
 

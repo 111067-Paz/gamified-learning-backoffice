@@ -77,6 +77,24 @@ public class JpaProcessedEventRegistry implements ProcessedEventRegistry {
                 && record(null, eventId, eventType, sourceTopic, consumer);
     }
 
+    /**
+     * Checks without reserving ids whether the consumer already processed an event.
+     * @param organizationId owning tenant identifier
+     * @param eventId unique event identifier
+     * @param consumer logical consumer identifier
+     * @return true when the event is already recorded for the organization
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isProcessed(UUID organizationId, String eventId, String consumer) {
+        if (organizationId == null || eventId == null || eventId.isBlank()
+                || consumer == null || consumer.isBlank()) {
+            return false;
+        }
+        return processedEventRepository.existsByOrganizationIdAndConsumerAndEventId(
+                organizationId, consumer, eventId);
+    }
+
     private boolean record(UUID organizationId, String eventId, String eventType,
                            String sourceTopic, String consumer) {
         ProcessedEvent processedEvent = new ProcessedEvent();

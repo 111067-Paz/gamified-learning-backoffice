@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
@@ -139,6 +140,7 @@ public class ReportExportController {
     @PostMapping
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"},
             sensitive = true)
+    @ResolveAuditActor
     public ResponseEntity<ExportJobResponseDto> requestExport(
             @Valid @RequestBody final ExportRequestDto request) {
         final ExportJobResponseDto response = request.getExportType() == ExportType.ORGANIZATION_SUMMARY

@@ -43,9 +43,11 @@ class NoOpExportNameResolverTest {
     void courseName_anyCourse_returnsEmpty() {
         // GIVEN / WHEN
         Optional<String> name = resolver.courseName("C-1");
+        Optional<String> scoped = resolver.courseName("C-1", UUID.randomUUID());
 
         // THEN
         assertEquals(Optional.empty(), name);
+        assertEquals(Optional.empty(), scoped);
     }
 
     @Test

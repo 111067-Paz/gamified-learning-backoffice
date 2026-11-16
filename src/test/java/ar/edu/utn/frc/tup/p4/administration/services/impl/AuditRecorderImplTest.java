@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -387,5 +388,17 @@ class AuditRecorderImplTest {
         assertEquals("Nombre", saved.getActorName());
         assertEquals("c".repeat(100), saved.getCorrelationId());
         assertNull(saved.getReason());
+    }
+
+    /** Delegates source-event existence checks without exposing the repository. */
+    @Test
+    @DisplayName("existsBySourceAndSourceEventId delegates cleanly to repository")
+    void existsBySourceAndSourceEventId_delegatesToRepository() {
+        // GIVEN
+        when(repository.existsBySourceAndSourceEventId("course-service", "evt-1")).thenReturn(true);
+        when(repository.existsBySourceAndSourceEventId("course-service", "evt-2")).thenReturn(false);
+        // WHEN / THEN
+        assertTrue(recorder.existsBySourceAndSourceEventId("course-service", "evt-1"));
+        assertFalse(recorder.existsBySourceAndSourceEventId("course-service", "evt-2"));
     }
 }

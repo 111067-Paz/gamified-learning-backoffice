@@ -16,6 +16,31 @@ public final class AuditEntityTypes {
     /** A system setting SYS-XX (HU19); served once its history is stored. */
     public static final String SYSTEM_SETTING = "SYSTEM_SETTING";
 
+    /** An evaluator model governed through T07. */
+    public static final String LLM_MODEL = "LLM_MODEL";
+
+    /** A provider credential governed through T07, never its secret. */
+    public static final String LLM_CREDENTIAL = "LLM_CREDENTIAL";
+
+    /** A global or course-scoped indicator threshold. */
+    public static final String ALERT_THRESHOLD = "ALERT_THRESHOLD";
+
+    /** A requested or generated report export. */
+    public static final String REPORT_EXPORT = "REPORT_EXPORT";
+
+    /** The organization's Git integration configuration. */
+    public static final String GIT_INTEGRATION = "GIT_INTEGRATION";
+
+    /** An automatically evaluated alert. */
+    public static final String ALERT = "ALERT";
+
+    /** A manually created alert. */
+    public static final String MANUAL_ALERT = "MANUAL_ALERT";
+
+    /** A course cohort governed by Courses (T02). */
+    public static final String COURSE_COHORT = "COURSE_COHORT";
+
+    /** Prevents instantiation of the shared vocabulary. */
     private AuditEntityTypes() {
     }
 }

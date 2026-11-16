@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.CourseOrganizationVerifier;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -124,6 +125,9 @@ public class OrganizationSummaryExportService {
     /** Courses registered for each organization by the Courses events. */
     private final CourseOrganizationRepository courseOrganizationRepository;
 
+    /** Records summary acceptance under its target organization. */
+    private final ExportAuditor exportAuditor;
+
     /**
      * Validates, verifies the courses (403 foreign, 503 unverifiable) before
      * any transaction opens, then stores the job and starts it after commit.
@@ -203,6 +207,7 @@ public class OrganizationSummaryExportService {
         final ExportJob saved = new TransactionTemplate(transactionManager).execute(status -> {
             tenantContext.apply(ReportScope.forOrganization(job.getOrganizationId()));
             final ExportJob persisted = exportJobRepository.save(job);
+            exportAuditor.requested(persisted, null);
             dispatchAfterCommit(persisted.getId());
             return persisted;
         });
