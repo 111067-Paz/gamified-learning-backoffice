@@ -51,7 +51,7 @@ import java.time.ZoneOffset;
 @EntityScan(basePackageClasses = {AuditEntry.class, AlertThreshold.class})
 @EnableJpaRepositories(basePackageClasses = {AuditEntryRepository.class, AlertThresholdRepository.class},
         excludeFilters = @Filter(type = FilterType.REGEX,
-                pattern = ".*\\.(?!AuditEntryRepository$|AlertThresholdRepository$)[^.]+"))
+                pattern = ".*\\.(?!AuditEntryRepository$|AuditEntryRepositoryCustomImpl$|AlertThresholdRepository$)[^.]+"))
 @Import({AdministrativeAuditController.class, AdministrativeAuditQueryServiceImpl.class,
         AuditEntryMapper.class, AuditExportReadServiceImpl.class, AuditRecorderImpl.class,
         AuditSnapshotSanitizer.class, AuditActorResolver.class, AuditActorContext.class,

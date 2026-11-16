@@ -373,7 +373,7 @@ class CourseEventConsumerAuditIntegrationTest {
             assertNoProjection(event);
             assertThat(count("reporting.cohort_academic_outcome", "course_id", COHORT)).isEqualTo(1);
             assertThat(counter("events_processed")).isEqualTo(1);
-            assertThat(counter("events_dead_lettered")).isZero();
+            assertThat(counter("dead_lettered")).isZero();
         } finally {
             doCallRealMethod().when(target).project(any(), anyString(), any(), any());
         }
