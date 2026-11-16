@@ -8,7 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Reads a PAR-12 value: initial_lives and max_lives (0..10).
+ * Reads a PAR-12 value: initial_lives and max_lives (0..int bound).
+ * Accepts historical cohort values > 10 for read/reporting parity.
  */
 final class LivesConfigValues {
 
@@ -21,8 +22,8 @@ final class LivesConfigValues {
     /** Field with the upper bound of the lives. */
     static final String MAX_LIVES = "max_lives";
 
-    /** Highest number of lives: the bound of LivesRules (PAR-12 allows at most 10). */
-    private static final BigDecimal MAX_LIVES_VALUE = BigDecimal.valueOf(10);
+    /** Upper bound for lives in read path; preserves historical overrides. */
+    private static final BigDecimal MAX_LIVES_VALUE = BigDecimal.valueOf(Integer.MAX_VALUE);
 
     /** Static helpers only: it must not be instantiated. */
     private LivesConfigValues() {
