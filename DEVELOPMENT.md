@@ -235,21 +235,21 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 ### Procesos programados (`@Scheduled`)
 
-Todos los procesos programados comparten un pool de hilos: el publicador del outbox, el proyector del read model y su recálculo de riesgo, la limpieza de exportaciones, el evaluador de alertas de la HU14 y los que se agreguen. Spring Boot usa **un solo hilo** por defecto: un proceso lento (por ejemplo, un lote grande del proyector) atrasaba a los demás, y el outbox dejaba de publicar mientras tanto.
+Todos los procesos programados comparten un pool de hilos: el publicador del outbox, el proyector del read model y su recálculo de riesgo, la limpieza de exportaciones, el evaluador de alertas de la HU14, la sincronización del resumen de prácticas y los que se agreguen. Spring Boot usa **un solo hilo** por defecto: un proceso lento (por ejemplo, un lote grande del proyector) atrasaba a los demás, y el outbox dejaba de publicar mientras tanto.
 
 | Propiedad | Variable | Por defecto | Para qué |
 |---|---|---|---|
-| `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `5` | Hilos del scheduler: uno por proceso programado. Si se agrega un proceso, subir este valor **y** el pool de conexiones |
+| `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `6` | Hilos del scheduler: uno por proceso programado. Si se agrega un proceso, subir este valor **y** el pool de conexiones |
 | `spring.task.scheduling.shutdown.await-termination` / `-period` | — | `true` / `30s` | Al apagar, la corrida en curso (un lote del proyector, una publicación del outbox) termina en vez de cortarse |
-| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `33` | Conexiones a PostgreSQL, también en el perfil `prod` |
+| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `34` | Conexiones a PostgreSQL, también en el perfil `prod` |
 
 **Pool de conexiones.** Cada hilo en segundo plano puede tener una conexión tomada al mismo tiempo mientras corre su transacción:
-- uno por proceso programado (`@Scheduled`, hoy 5);
+- uno por proceso programado (`@Scheduled`, hoy 6);
 - los workers de exportación de HU09 (`AsyncConfig`, hasta 8);
 - los 2 hilos de la siembra de vidas de T08 (`LivesSeedExecutorConfig`, `lives-seed-*`);
 - uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `ParameterCatalogConsumer`, `EconomyTransactionConsumer`, `LlmEventConsumer`, `RoadmapEventConsumer` y `OrganizationLifecycleConsumer`, 8 contando los que están detrás de un flag).
 
-Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 2 + 8 + 10 = 33). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
+Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 6 + 8 + 2 + 8 + 10 = 34). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
 
 **Apagado.** Docker espera 10 segundos por defecto antes de matar el contenedor. Los dos compose del repo le dan 40 (`stop_grace_period: 40s`) para que entren los 30 de espera del scheduler: el local (`.compose/docker-compose.yml`) y el del despliegue en la plataforma (`.tpi/platform/docker-compose.yml`, servicio `app`). Este último sale de la plantilla de la plataforma: **al sincronizarla con una versión nueva hay que conservar esa línea.** Si se despliega con otra herramienta, darle al menos esos 40 segundos.
 
@@ -279,9 +279,9 @@ Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida;
 
 ### Pertenencia docente con T02 (Cursos)
 
-Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.access.t02-membership-enabled=false` (por defecto) responde `FailClosedTeacherMembershipAdapter` y el PROFESOR recibe 403; solo el ADMIN lee. Con `true` responde `T02TeacherMembershipAdapter`, que consulta a T02 (Cursos) por el Gateway:
+Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.access.t02-membership-enabled=true` (por defecto) responde `T02TeacherMembershipAdapter`, que consulta a T02 (Cursos) por el Gateway. Con `false` responde `FailClosedTeacherMembershipAdapter`: no se confirma ninguna membresía docente y se deniegan las lecturas que la requieren (quien tiene el permiso `backoffice.org-reports.read` no la necesita). Con el flag apagado el arranque lo avisa con un `WARN` y `/actuator/info` muestra `teacher_membership`. El adaptador real consulta:
 
-`GET /api/course/course-cohorts/{id}/teaching-memberships/{userId}` con el token de servicio del Backoffice (audience `course-service`, scope `course.teaching-membership.read`).
+`GET /api/course/course-cohorts/{id}/teaching-memberships/{userId}` con el token de servicio del Backoffice (audience `course-service`, scope `course.teaching-membership.read`), que asevera la organización del pedido (`OrganizationServiceTokenInterceptor`): el Gateway rechaza con `GATEWAY_ORGANIZATION_REQUIRED` un token de servicio sin organización en una ruta `service-tenant`.
 
 - **Es miembro** solo si T02 responde `200` con `active = true` y un `role` que esté en `teacher-roles` (por defecto `GESTOR`, `PROFESSOR` y `PROFESSOR_READ_ONLY`, los tres roles de staff de `CohortProfessorRole` de T02; el gestor de la cohorte también lee su panel docente, auditoría BO-006). Este endpoint solo conoce asignaciones docentes, así que un alumno nunca llega a ser miembro. T02 responde `404` si la cohorte no existe o está inactiva y si el usuario no tiene asignación activa; las cohortes `ARCHIVED` con asignación activa responden `200`, así que un PROFESOR sigue leyendo una cohorte archivada.
 - **Falla cerrada:** un `403`, un `404` (el caso normal de "no es docente de esa cohorte"), un `5xx`, un timeout, un cuerpo ilegible o un token que no se pudo obtener dan `false` (el PROFESOR recibe 403, nunca 500). Un `id` que no sea un UUID canónico se rechaza sin llamar a T02. Solo se reintentan las lecturas (una vez ante 502, 503 o 504).
@@ -295,14 +295,14 @@ Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.
   2. **Secreto del cliente de servicio provisionado.** La app lo lee de `SERVICE_CLIENT_SECRET` o, si no está, de `APP_CLIENT_SECRET`, que es el nombre que usan el template `.tpi/platform` y su Vault Agent (lo mismo con `SERVICE_CLIENT_ID` y `APP_CLIENT_ID`). Si falta, el arranque falla con el flag en `true`.
   3. ✅ **Endpoint `teaching-memberships` en T02:** ya está en `main` de `tpi-course`. Solo lo alcanzan servicios con rol `MS` y ese scope.
   4. ✅ **T02 ofrece `course.teaching-membership.read`** en el registro de la plataforma.
-- **Cómo encenderlo:** el flag queda en `false` por defecto y se enciende por entorno, nunca en el código.
-  - **Despliegue de la plataforma** (`.tpi/platform`): `REPORTING_T02_MEMBERSHIP_ENABLED=true` en su `.env`; el secreto lo inyecta Vault en `/run/secrets/app.env`.
-  - **Local** (`.compose`): copiá `.compose/.env.example` a `.compose/.env` (ignorado por Git) y completá `REPORTING_T02_MEMBERSHIP_ENABLED=true` y `SERVICE_CLIENT_SECRET`. El secreto nunca se escribe en un archivo versionado. `GATEWAY_URL` apunta por defecto a `http://host.docker.internal:3000`, el nginx de la plataforma en el host: adentro del contenedor, `localhost` es el propio backoffice. Sin secreto, su línea queda comentada: una variable vacía taparía al secreto de Vault.
+- **Cómo controlarlo:** el flag viene en `true` por defecto (`application.properties` y los dos compose) y sin el secreto del cliente de servicio el arranque falla. Se apaga por entorno con `REPORTING_T02_MEMBERSHIP_ENABLED=false`, nunca editando el código.
+  - **Despliegue de la plataforma** (`.tpi/platform`): el template ya trae `REPORTING_T02_MEMBERSHIP_ENABLED` en `true`; el secreto lo inyecta Vault en `/run/secrets/app.env`. **Al sincronizar el template con una versión nueva hay que conservar ese default.**
+  - **Local** (`.compose`): copiá `.compose/.env.example` a `.compose/.env` (ignorado por Git) y completá `SERVICE_CLIENT_SECRET`, o poné `REPORTING_T02_MEMBERSHIP_ENABLED=false` para correr sin T02. El secreto nunca se escribe en un archivo versionado. `GATEWAY_URL` apunta por defecto a `http://host.docker.internal:3000`, el nginx de la plataforma en el host: adentro del contenedor, `localhost` es el propio backoffice. Sin secreto, su línea queda comentada: una variable vacía taparía al secreto de Vault.
 - **Al encenderlo,** probá con un docente real de una cohorte: si siempre da 403, mirá primero el `warn` del log (scope o token) y después `T02_BASE_PATH`, porque un 404 del Gateway por una ruta mal puesta se ve igual que un "no es docente".
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
-| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Enciende el adaptador real |
+| `REPORTING_T02_MEMBERSHIP_ENABLED` | `true` | Con `true` responde el adaptador real de T02; con `false`, el fail-closed |
 | `SERVICE_CLIENT_SECRET` (o `APP_CLIENT_SECRET`) | vacío | Secreto del cliente de servicio; por Vault o por un `.env` ignorado, nunca versionado |
 | `T02_BASE_PATH` | `/api/course` | Ruta base de T02 detrás del Gateway |
 | `T02_AUDIENCE` | `course-service` | Audience del token de servicio |

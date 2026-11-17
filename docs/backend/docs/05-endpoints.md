@@ -32,6 +32,7 @@ autoriza localmente con `@PreAuthorize`.
 |---|---|
 | `ADMIN` | `hasRole('ADMIN')` |
 | `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
+| `ADMIN_PROFESSOR_OR_GESTOR` | `hasAnyRole('ADMIN','PROFESSOR','GESTOR')`: el GESTOR sin rol ADMIN ni PROFESSOR solo lee los cursos donde T02 confirma su asignación activa (`ReportScopeResolverImpl`); un permiso amplio de reportes no le da alcance de organización |
 | `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` (o el legacy `SCOPE_READ_PARAMS`) |
 | `GIT_ORGANIZATION_REPOSITORY_READER` | `MS` con `backoffice.git.organization-repository.read`; la organización llega en el query `organization_id` |
 | `SETTINGS_READERS` | `isAuthenticated()`: cualquier persona o servicio autenticado; sin scope específico |
@@ -41,7 +42,8 @@ Roles reconocidos por el filtro: `ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`; `MS`
 de servicio. `PROFESOR` y `ALUMNO` **no** son roles válidos: el contrato es `PROFESSOR`/`STUDENT`.
 
 Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
-`/actuator/info`, `/v3/api-docs*` y `/swagger-ui*`.
+`/actuator/info`, `/actuator/prometheus` (el scraper no envía los headers del Gateway; se alcanza por
+el puerto de management, que no sale por el Gateway), `/v3/api-docs*` y `/swagger-ui*`.
 
 ## Resumen por grupo
 
@@ -308,13 +310,13 @@ organización. Los fallos anteriores a V155 existen únicamente como `ingestion_
 
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
-| GET | `/reports/metrics` | `ADMIN_OR_PROFESSOR` | — | `List<ReportMetricInfoDto>` | 200 |
-| POST | `/reports/run` | `ADMIN_OR_PROFESSOR` | `ReportRunRequestDto` | `ReportRunResponseDto` | 200 / 400 / 422 |
-| GET | `/reports/templates` | `ADMIN_OR_PROFESSOR` | — | `List<ReportTemplateDto>` | 200 |
-| POST | `/reports/templates` | `ADMIN_OR_PROFESSOR` | `ReportTemplateDto` | `ReportTemplateDto` + `Location` | 201 |
-| PUT | `/reports/templates/{id}` | `ADMIN_OR_PROFESSOR` | `ReportTemplateDto` | `ReportTemplateDto` | 200 |
-| DELETE | `/reports/templates/{id}` | `ADMIN_OR_PROFESSOR` | — | — | 204 |
-| PATCH | `/reports/templates/{id}/favorite` | `ADMIN_OR_PROFESSOR` | `ReportTemplateFavoriteRequestDto` (`favorite`) | `ReportTemplateDto` | 200 |
+| GET | `/reports/metrics` | `ADMIN_PROFESSOR_OR_GESTOR` | — | `List<ReportMetricInfoDto>` | 200 |
+| POST | `/reports/run` | `ADMIN_PROFESSOR_OR_GESTOR` | `ReportRunRequestDto` | `ReportRunResponseDto` | 200 / 400 / 422 |
+| GET | `/reports/templates` | `ADMIN_PROFESSOR_OR_GESTOR` | — | `List<ReportTemplateDto>` | 200 |
+| POST | `/reports/templates` | `ADMIN_PROFESSOR_OR_GESTOR` | `ReportTemplateDto` | `ReportTemplateDto` + `Location` | 201 |
+| PUT | `/reports/templates/{id}` | `ADMIN_PROFESSOR_OR_GESTOR` | `ReportTemplateDto` | `ReportTemplateDto` | 200 |
+| DELETE | `/reports/templates/{id}` | `ADMIN_PROFESSOR_OR_GESTOR` | — | — | 204 |
+| PATCH | `/reports/templates/{id}/favorite` | `ADMIN_PROFESSOR_OR_GESTOR` | `ReportTemplateFavoriteRequestDto` (`favorite`) | `ReportTemplateDto` | 200 |
 
 **`ReportRunRequestDto`**: `template_id`, `config` (`ReportConfigDto`), `page` (≥ 0), `size` (1..100,
 50).
@@ -510,7 +512,7 @@ los mismos nombres y reglas que `/reports/run`:
 
 | Método | Path | Rol | Query | Response |
 |---|---|---|---|---|
-| GET | `/reports/courses/{courseId}/teacher` | `ADMIN_OR_PROFESSOR` | — | `TeacherPanelResponseDto` |
+| GET | `/reports/courses/{courseId}/teacher` | `ADMIN_PROFESSOR_OR_GESTOR` | — | `TeacherPanelResponseDto` |
 | GET | `/reports/courses/{courseId}/kpis` | `ADMIN_OR_PROFESSOR` | — | `CsatKpiDto` |
 | GET | `/reports/platform` | `ADMIN` | — | `List<CsatKpiDto>` |
 | GET | `/reports/platform/overview` | `ADMIN` | — | `PlatformOverviewDto` |
