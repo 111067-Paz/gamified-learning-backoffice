@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
@@ -8,6 +9,7 @@ import org.springframework.stereotype.Component;
  * Non-enrollment paths retain their existing key contracts.
  */
 @Component
+@NoArgsConstructor
 public class CourseEventIdentityResolver {
 
     /** Validated enrollment event published by Courses. */
@@ -30,13 +32,11 @@ public class CourseEventIdentityResolver {
             "Enrollment identity requires textual nonblank enrollment_id and course_cohort_id";
 
     /**
-     * Resolves an event's course identifier before ownership is written.
-     *
+     * Resolves the course of an event before ownership; throws on a bad identity.
      * @param eventType declared event type
      * @param recordKey producer's unchanged Kafka partition key
      * @param payload event payload
      * @return payload cohort for enrollment events, otherwise the existing key
-     * @throws IllegalArgumentException if enrollment identity is invalid
      */
     public String resolve(String eventType, String recordKey, JsonNode payload) {
         if (!STUDENT_ENROLLED.equals(eventType) && !STUDENT_UNENROLLED.equals(eventType)) {

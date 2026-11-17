@@ -48,7 +48,7 @@ public class CourseOrganization {
     @Column(name = "invalidated_at")
     private OffsetDateTime invalidatedAt;
 
-    /** Classification retained together with the original association and repair journal. */
+    /** Classification kept with the original association and its journal. */
     @Column(name = "invalidation_reason", length = INVALIDATION_REASON_LENGTH)
     private String invalidationReason;
 

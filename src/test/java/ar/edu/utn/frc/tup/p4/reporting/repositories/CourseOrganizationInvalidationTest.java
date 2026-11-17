@@ -41,7 +41,7 @@ class CourseOrganizationInvalidationTest {
 
     @Container
     private static final PostgreSQLContainer POSTGRES =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:16"));
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
     private static SessionFactory sessionFactory;
     private EntityManager entityManager;

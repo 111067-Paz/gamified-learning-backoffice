@@ -330,7 +330,7 @@ class CourseEventConsumerTest {
     void onCourseEvent_foreignEnrollmentCohort_rejectsOrganization() throws JsonProcessingException {
         // GIVEN
         ConsumerRecord<String, String> enrollment = enrollmentRecord("STUDENT_ENROLLED", "enrollment-1", "cohort-1");
-        when(courseOrganizationGuard.registerCourse("cohort-1", TestOrganizations.ORGANIZATION_ID)).thenReturn(false);
+        doReturn(false).when(courseOrganizationGuard).registerCourse("cohort-1", TestOrganizations.ORGANIZATION_ID);
 
         // WHEN
         courseEventConsumer.onCourseEvent(enrollment);
@@ -1066,7 +1066,7 @@ class CourseEventConsumerTest {
                         .cohortId(TestOrganizations.ORGANIZATION_ID).build()));
         when(courseOrganizationGuard.isForeignCourse(TestOrganizations.ORGANIZATION_ID.toString(),
                 TestOrganizations.ORGANIZATION_ID)).thenReturn(true);
-        when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(false);
+        doReturn(false).when(courseOrganizationGuard).registerCourse(anyString(), any(UUID.class));
         // WHEN
         courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ACTIVATED"));
         // THEN

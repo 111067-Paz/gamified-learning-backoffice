@@ -80,6 +80,10 @@ Rollback checks original owner/time and exact journal-matched invalidation befor
 
 **Rolling back this data repair deliberately makes the known bad IDs visible again and can reintroduce the original report 503.** It is not a recovery strategy for the report. Reverting the application to a version without the restriction also exposes quarantined rows, and reverting the consumer re-enables contamination. Coordinate application/data rollback, stop affected consumption if necessary and reassess the incident. Never drop V181 columns/journal, erase evidence or claim that a simple code revert is harmless.
 
+## Events of a quarantined identifier
+
+An invalidated row keeps its primary key, so `insertIfAbsent` inserts nothing, and the application no longer sees it (`@SQLRestriction("invalidated_at IS NULL")`). A later Courses event keyed by that identifier is therefore dead-lettered with reason `ORGANIZATION_MISMATCH`: this is the quarantine working, not a tenant conflict. Before replaying such a dead letter, check the repair journal (`reporting.course_organization_repair`) for the identifier.
+
 ## Local verification
 
 ```powershell

@@ -157,7 +157,7 @@ public class CourseEventConsumer {
      * Eligible non-duplicate events resolve names before the write transaction
      * so directory I/O stays outside database locks.
      *
-     * @param record the Kafka record (key follows its event contract, value = envelope)
+     * @param record Kafka record: key per event contract, value = envelope
      */
     @KafkaListener(
             topics = "${ingestion.topics.courses-events}",
@@ -393,7 +393,7 @@ public class CourseEventConsumer {
         return false;
     }
 
-    /** Rejects malformed enrollment identities before ownership or deduplication writes.
+    /** Rejects malformed enrollment identities before ownership writes.
      * @param record original Kafka record
      * @param envelope envelope with its trusted organization
      * @param reason safe contract failure detail without payload values
