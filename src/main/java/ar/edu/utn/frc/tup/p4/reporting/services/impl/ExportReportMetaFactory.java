@@ -70,7 +70,22 @@ public class ExportReportMetaFactory {
     public ExportReportMeta buildOnRequest(final String reportKey,
                                            final List<ExportReportMeta.Item> facts,
                                            final PdfTableLayout layout) {
-        final ReportTexts texts = ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE);
+        return buildOnRequest(reportKey, facts, layout, ReportTexts.DEFAULT_LANGUAGE);
+    }
+
+    /**
+     * The cover of a file exported on request, in the given language.
+     * @param reportKey key of the title and description of the report
+     * @param facts facts of the run after the generation date
+     * @param layout layout of the PDF table
+     * @param language es, en or pt; anything else gives Spanish
+     * @return the information the file shows around its table
+     */
+    public ExportReportMeta buildOnRequest(final String reportKey,
+                                           final List<ExportReportMeta.Item> facts,
+                                           final PdfTableLayout layout,
+                                           final String language) {
+        final ReportTexts texts = ReportTexts.of(language);
         final UUID organizationId = OrganizationContext.currentOrganizationId().orElse(null);
         final ExportReportMeta.Organization organization = organizationId == null
                 ? ExportReportMeta.Organization.NONE
@@ -83,7 +98,7 @@ public class ExportReportMetaFactory {
         return new ExportReportMeta(texts.get("title", reportKey), texts.get("description", reportKey),
                 organization, generated, info)
                 .withSheet(texts.get("sheet", reportKey), "")
-                .withLanguage(ReportTexts.DEFAULT_LANGUAGE)
+                .withLanguage(ReportTexts.normalize(language))
                 .withTableLayout(layout);
     }
 

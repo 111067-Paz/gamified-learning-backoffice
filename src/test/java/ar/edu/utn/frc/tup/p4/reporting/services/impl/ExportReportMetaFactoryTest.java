@@ -555,4 +555,19 @@ class ExportReportMetaFactoryTest {
         assertEquals("Parámetros de curso", meta.title());
         assertEquals(ExportReportMeta.Organization.NONE, meta.organization());
     }
+
+    @Test
+    @DisplayName("A file exported on request is worded in the language asked for")
+    void buildOnRequest_english_isWordedInEnglish() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+
+        // WHEN
+        ExportReportMeta meta = factory.buildOnRequest("USERS_AUDIT", List.of(), PdfTableLayout.CLASSIC, "en");
+
+        // THEN
+        assertEquals("Users and access audit", meta.title());
+        assertEquals("Generation date", meta.info().getFirst().label());
+        assertEquals("en", meta.language());
+    }
 }
