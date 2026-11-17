@@ -79,6 +79,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
+@DisplayName("Course event consumer")
 class CourseEventConsumerTest {
 
     /** Source team recorded by this consumer. */
@@ -125,6 +126,10 @@ class CourseEventConsumerTest {
 
     @Mock
     private CourseOrganizationGuard courseOrganizationGuard;
+
+    /** Real identity validation keeps orchestration regressions on the contract path. */
+    @Spy
+    private CourseEventIdentityResolver courseEventIdentityResolver = new CourseEventIdentityResolver();
 
     @Mock
     private DeadLetterPublisher deadLetterPublisher;
@@ -214,6 +219,167 @@ class CourseEventConsumerTest {
 
     private ConsumerRecord<String, String> record(String key, String value) {
         return new ConsumerRecord<>(TOPIC, 0, 0L, key, value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"STUDENT_ENROLLED", "STUDENT_UNENROLLED"})
+    @DisplayName("Enrollment ingestion registers only the payload cohort and retains the enrollment key")
+    void onCourseEvent_enrollmentKeyDiffersFromCohort_registersOnlyCohort(String eventType)
+            throws JsonProcessingException {
+        // GIVEN
+        String enrollmentId = "02f49488-634e-461b-b986-de4127583823";
+        String cohortId = "ae5f644b-d588-4ccc-bf8a-306a198f3632";
+        ConsumerRecord<String, String> enrollment = enrollmentRecord(eventType, enrollmentId, cohortId);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(enrollment);
+
+        // THEN
+        verify(courseOrganizationGuard).registerCourse(cohortId, TestOrganizations.ORGANIZATION_ID);
+        verify(courseOrganizationGuard, never()).registerCourse(eq(enrollmentId), any());
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verifyNoInteractions(deadLetterPublisher);
+        assertThat(enrollment.key()).isEqualTo(enrollmentId);
+    }
+
+    @Test
+    @DisplayName("An enrollment with a mismatched partition key is dead-lettered before ownership or deduplication")
+    void onCourseEvent_wrongEnrollmentKey_rejectsBeforeOwnership() throws JsonProcessingException {
+        // GIVEN
+        ConsumerRecord<String, String> enrollment = enrollmentRecord("STUDENT_ENROLLED", "enrollment-1", "cohort-1");
+        ConsumerRecord<String, String> mismatched = record("different-enrollment", enrollment.value());
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(mismatched);
+
+        // THEN
+        verifyNoInteractions(courseOrganizationGuard, processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq(mismatched.key()), eq(mismatched.value()), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(failure -> failure.deadLettered()
+                && failure.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "\"\"", "\" \"", "123", "true", "[]", "{}"})
+    @DisplayName("Malformed enrollment cohort fields are rejected without registering their partition key")
+    void onCourseEvent_invalidEnrollmentCohort_rejectsBeforeOwnership(String cohortJson)
+            throws JsonProcessingException {
+        // GIVEN
+        ConsumerRecord<String, String> enrollment = enrollmentRecord("STUDENT_ENROLLED", "enrollment-1", "cohort-1");
+        ObjectNode value = (ObjectNode) OBJECT_MAPPER.readTree(enrollment.value());
+        ((ObjectNode) value.get("payload")).set("course_cohort_id", OBJECT_MAPPER.readTree(cohortJson));
+        ConsumerRecord<String, String> invalid = record(enrollment.key(), value.toString());
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(invalid);
+
+        // THEN
+        verifyNoInteractions(courseOrganizationGuard, processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq(invalid.key()), eq(invalid.value()), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(failure -> failure.deadLettered()
+                && failure.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"different-cohort\"", "123", "true", "null", "\"\"", "[]", "{}"})
+    @DisplayName("A conflicting projection-priority alias cannot register ownership before rejection")
+    void onCourseEvent_conflictingEnrollmentAlias_rejectsBeforeOwnership(String aliasJson)
+            throws JsonProcessingException {
+        // GIVEN
+        ConsumerRecord<String, String> enrollment = enrollmentRecord("STUDENT_ENROLLED", "enrollment-1", "cohort-1");
+        ObjectNode value = (ObjectNode) OBJECT_MAPPER.readTree(enrollment.value());
+        ((ObjectNode) value.get("payload")).set("courseCohortId", OBJECT_MAPPER.readTree(aliasJson));
+        ConsumerRecord<String, String> invalid = record(enrollment.key(), value.toString());
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(invalid);
+
+        // THEN
+        verifyNoInteractions(courseOrganizationGuard, processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq(invalid.key()), eq(invalid.value()), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(failure -> failure.deadLettered()
+                && failure.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"enrollment_id", "course_cohort_id"})
+    @DisplayName("Padded canonical enrollment fields cannot create ownership that differs from projection")
+    void onCourseEvent_paddedEnrollmentIdentity_rejectsBeforeOwnership(String field)
+            throws JsonProcessingException {
+        // GIVEN
+        ConsumerRecord<String, String> enrollment = enrollmentRecord("STUDENT_ENROLLED", "enrollment-1", "cohort-1");
+        ObjectNode value = (ObjectNode) OBJECT_MAPPER.readTree(enrollment.value());
+        ObjectNode payload = (ObjectNode) value.get("payload");
+        payload.put(field, " " + payload.get(field).textValue() + " ");
+        ConsumerRecord<String, String> invalid = record(enrollment.key(), value.toString());
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(invalid);
+
+        // THEN
+        verifyNoInteractions(courseOrganizationGuard, processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq(invalid.key()), eq(invalid.value()), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(failure -> failure.deadLettered()
+                && failure.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    @Test
+    @DisplayName("An enrollment whose cohort is owned elsewhere never registers its enrollment identifier")
+    void onCourseEvent_foreignEnrollmentCohort_rejectsOrganization() throws JsonProcessingException {
+        // GIVEN
+        ConsumerRecord<String, String> enrollment = enrollmentRecord("STUDENT_ENROLLED", "enrollment-1", "cohort-1");
+        doReturn(false).when(courseOrganizationGuard).registerCourse("cohort-1", TestOrganizations.ORGANIZATION_ID);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(enrollment);
+
+        // THEN
+        verify(courseOrganizationGuard).registerCourse("cohort-1", TestOrganizations.ORGANIZATION_ID);
+        verify(courseOrganizationGuard, never()).registerCourse(eq("enrollment-1"), any());
+        verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq(enrollment.key()), eq(enrollment.value()), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(failure -> failure.deadLettered()
+                && failure.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH));
+    }
+
+    @Test
+    @DisplayName("Duplicate enrollment ingestion keeps cohort ownership and does not count a new processed event")
+    void onCourseEvent_duplicateEnrollment_keepsCohortOwnership() throws JsonProcessingException {
+        // GIVEN
+        ConsumerRecord<String, String> enrollment = enrollmentRecord("STUDENT_UNENROLLED", "enrollment-1", "cohort-1");
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(enrollment);
+
+        // THEN
+        verify(courseOrganizationGuard).registerCourse("cohort-1", TestOrganizations.ORGANIZATION_ID);
+        verify(courseOrganizationGuard, never()).registerCourse(eq("enrollment-1"), any());
+        verify(ingestionRecorder).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(eq(SOURCE_TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verifyNoInteractions(deadLetterPublisher);
+    }
+
+    /** Builds a canonical enrollment envelope without changing its Kafka key.
+     * @param eventType enrollment event type
+     * @param enrollmentId Kafka partition key and payload enrollment identity
+     * @param cohortId owning cohort identity
+     * @return canonical enrollment record
+     * @throws JsonProcessingException if a fixture cannot be parsed
+     */
+    private ConsumerRecord<String, String> enrollmentRecord(String eventType, String enrollmentId, String cohortId)
+            throws JsonProcessingException {
+        ObjectNode envelope = (ObjectNode) OBJECT_MAPPER.readTree(ROSTER_UPDATED_ENVELOPE);
+        envelope.put("event_type", eventType);
+        envelope.put("producer", "tema-02-cursos-matricula");
+        ObjectNode payload = OBJECT_MAPPER.createObjectNode();
+        payload.put("enrollment_id", enrollmentId);
+        payload.put("course_cohort_id", cohortId);
+        envelope.set("payload", payload);
+        return record(enrollmentId, envelope.toString());
     }
 
     @Test
@@ -900,7 +1066,7 @@ class CourseEventConsumerTest {
                         .cohortId(TestOrganizations.ORGANIZATION_ID).build()));
         when(courseOrganizationGuard.isForeignCourse(TestOrganizations.ORGANIZATION_ID.toString(),
                 TestOrganizations.ORGANIZATION_ID)).thenReturn(true);
-        when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(false);
+        doReturn(false).when(courseOrganizationGuard).registerCourse(anyString(), any(UUID.class));
         // WHEN
         courseEventConsumer.onCourseEvent(auditRecord("COURSE_COHORT_ACTIVATED"));
         // THEN
