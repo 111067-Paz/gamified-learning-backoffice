@@ -1,0 +1,56 @@
+change: fix-course-ownership-export-503
+issue: 421
+artifact_store: openspec
+execution_mode: auto
+delivery_strategy: exception-ok
+delivery:
+  target_branch: develop
+  single_backend_pr: true
+  size_exception: user-approved
+  pr_state_required_while_runtime_unverified: draft
+phases:
+  exploration:
+    status: complete
+    evidence: proposal.md
+  proposal:
+    status: complete
+    artifact: proposal.md
+  spec:
+    status: complete
+    artifact: specs/course-ownership-integrity/spec.md
+  design:
+    status: complete
+    artifact: design.md
+  tasks:
+    status: complete
+    artifact: tasks.md
+  apply:
+    status: source-complete-validation-blocked
+    artifact: apply-progress.md
+  verify:
+    status: blocked-runtime-gates
+    artifact: verify-report.md
+  archive:
+    status: not-ready
+gates:
+  strict_tdd: enabled
+  java_baseline_red_green:
+    status: blocked
+    reason: No compilation or builds permitted; stale target classes are not source-valid evidence.
+  sql_fixtures:
+    status: passed
+    tests: 22
+    implementer_exit_code: 0
+    independent_full_suite_tests: 20
+    independent_final_preview_tests: 3
+    independent_exit_code: 0
+    environment: Isolated local PostgreSQL 16 only; existing image, no image build.
+  repository_and_export_runtime:
+    status: blocked
+    reason: No source-valid Java execution or authorized end-to-end report run performed.
+  production_reconciliation:
+    status: not-authorized
+notes:
+  - No implementation or runtime verification is claimed by planning completion.
+  - Unknown non-enrollment event behavior is preserved outside this correction.
+  - Do not archive until required runtime gates pass with recorded evidence.

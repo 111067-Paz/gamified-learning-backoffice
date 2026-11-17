@@ -1,0 +1,57 @@
+schema: spec-driven
+
+context: |
+  Project: tpi-backoffice, Java 21, Spring Boot 4.0.0, Maven mono-module.
+  Persistence: PostgreSQL, Spring Data JPA, Flyway; administration/reporting schemas.
+  Integration: Kafka consumers with idempotency and DLT; local authorization.
+  Scope: backend ownership integrity and organization export 503, GitHub issue #421.
+  Delivery: one backend PR to develop; user-approved size:exception.
+  Source and comments are English; Conventional Commit messages are Spanish.
+  No frontend changes, PDF redesign, permission expansion or production repair execution.
+
+strict_tdd: true
+
+testing:
+  java_runner: JUnit 5, Mockito, Maven Surefire/Failsafe, Testcontainers
+  java_execution_status: blocked-by-no-build-rule
+  java_execution_note: >-
+    Compilation and Maven lifecycle builds are prohibited by the project instructions.
+    Stale target classes cannot validate changed source. Tests must be written first;
+    no executed RED/GREEN or coverage claim is allowed without matching evidence.
+  sql_runner: isolated PostgreSQL 16 container with cached image and psql
+  sql_execution_status: available-not-yet-executed
+  sql_execution_note: >-
+    SQL fixtures may execute only against an isolated disposable local database;
+    no image build, service deployment or production data repair is authorized.
+  ci_note: >-
+    Current verify.yml targets main and release/**, not develop. Opening a develop
+    PR does not establish Java verification. Keep the PR draft until required
+    executable Java and integration verification is recorded.
+
+rules:
+  proposal:
+    - Include observed evidence, explicit scope and rollback.
+  specs:
+    - Use RFC 2119 language and Given/When/Then scenarios.
+  design:
+    - Preserve existing consumer transaction boundaries and unrelated audit changes.
+    - Explain alternatives and impacts on all ownership readers.
+  tasks:
+    - Keep tests with the behavior they verify.
+    - Record size-exception and distinguish implementation from runtime validation.
+  apply:
+    tdd: true
+    test_command: ""
+    restrictions:
+      - Do not compile or run builds after changes.
+      - Do not execute operator reconciliation against production.
+      - Do not silently fall back from strict TDD or fabricate RED/GREEN evidence.
+  verify:
+    test_command: ""
+    build_command: ""
+    coverage_threshold: 90
+    restrictions:
+      - Unexecuted Java tests are an explicit verification gate, not a pass.
+      - Verify source and SQL fixtures independently; record exact evidence.
+  archive:
+    - Do not archive while required verification gates remain open.
