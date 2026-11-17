@@ -80,10 +80,10 @@ Rollback checks original owner/time and exact journal-matched invalidation befor
 
 **Rolling back this data repair deliberately makes the known bad IDs visible again and can reintroduce the original report 503.** It is not a recovery strategy for the report. Reverting the application to a version without the restriction also exposes quarantined rows, and reverting the consumer re-enables contamination. Coordinate application/data rollback, stop affected consumption if necessary and reassess the incident. Never drop V181 columns/journal, erase evidence or claim that a simple code revert is harmless.
 
-## Local verification without builds
+## Local verification
 
 ```powershell
-python -B docs/operations/course-ownership-reconciliation/tests/test_reconciliation.py
+./mvnw test -Dtest=CourseOwnershipReconciliationScriptsIntegrationTest
 ```
 
-The standard-library runner starts a uniquely named disposable container from cached `postgres:16`, publishes no ports, tests the **actual** migration/operator scripts and removes only that container. It never connects to a service/production database or builds an image. Fixtures are synthetic. Java repository tests are in `CourseOrganizationInvalidationTest`; under the session's no-compilation rule they remain **unexecuted**, so the PR stays draft until those and consumer/export runtime gates are satisfied.
+`CourseOwnershipReconciliationScriptsIntegrationTest` starts a disposable `postgres:16-alpine` with Testcontainers, copies the **actual** migration and operator scripts into it and runs them with `psql`, as an operator would. Fixtures are synthetic and nothing connects to a service or production database. The repository side of the invalidation is covered by `CourseOrganizationInvalidationTest`.
