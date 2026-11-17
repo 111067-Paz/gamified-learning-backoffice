@@ -82,7 +82,7 @@ class UsersAuditPdfServiceImplTest {
         assertThat(download.getContentType()).isEqualTo("application/pdf");
         String text = textOf(download.getContent()).replaceAll("\\s+", " ");
         assertThat(text).contains("Auditoría de usuarios y accesos", "Fecha y hora", "Responsable",
-                "Cuenta afectada", "Agustín Sánchez", "Cuenta [id]", "Filtros aplicados: Módulo: Cuentas");
+                "Registro afectado", "Agustín Sánchez", "Cuenta [id]", "Filtros aplicados: Módulo: Cuentas");
         assertThat(text).doesNotContain(ID);
         assertThat(facts.getValue()).containsExactly(new ExportReportMeta.Item("Período", "Últimos 7 días"),
                 new ExportReportMeta.Item("Registros", "1"));
@@ -106,7 +106,7 @@ class UsersAuditPdfServiceImplTest {
         // THEN
         assertThat(facts.getValue()).containsExactly(new ExportReportMeta.Item("Records", "0"));
         assertThat(UsersAuditPdfServiceImpl.headers(ReportTexts.of("pt"))).hasSize(6)
-                .contains("Conta afetada");
+                .contains("Registro afetado");
     }
 
     @SuppressWarnings("unchecked")
