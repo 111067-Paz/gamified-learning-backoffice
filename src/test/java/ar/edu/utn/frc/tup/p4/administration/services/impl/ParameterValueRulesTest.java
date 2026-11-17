@@ -135,19 +135,20 @@ class ParameterValueRulesTest {
         assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-12", Map.of("initial_lives", 3, "max_lives", 3)));
         assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-12", Map.of("initial_lives", 0, "max_lives", 5)));
         assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-12",
-                Map.of("initial_lives", 0, "max_lives", Integer.MAX_VALUE)));
+                Map.of("initial_lives", 0, "max_lives", 10)));
     }
 
     @Test
-    @DisplayName("PAR-12 lives rejects invalid values (negative, initial > max, non-integer, int overflow)")
+    @DisplayName("PAR-12 lives rejects invalid values (negative, initial > max, max > 10, non-integer, int overflow)")
     void validate_par12_rejectsInvalidLives() {
         // GIVEN
-        String expected = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives (integers)";
+        String expected = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10 (integers)";
 
         // WHEN / THEN
         assertRejected(expected, () -> ParameterRulesByKey.validate("PAR-12", Map.of("initial_lives", -1, "max_lives", 3)));
         assertRejected(expected, () -> ParameterRulesByKey.validate("PAR-12", Map.of("initial_lives", 4, "max_lives", 3)));
         assertRejected(expected, () -> ParameterRulesByKey.validate("PAR-12", Map.of("initial_lives", 2.5, "max_lives", 3)));
+        assertRejected(expected, () -> ParameterRulesByKey.validate("PAR-12", Map.of("initial_lives", 0, "max_lives", 11)));
         assertRejected(expected, () -> ParameterRulesByKey.validate("PAR-12",
                 Map.of("initial_lives", 0, "max_lives", Integer.MAX_VALUE + 1L)));
         assertRejected("Value for PAR-12 is missing field 'max_lives'",
@@ -232,20 +233,21 @@ class ParameterValueRulesTest {
 
     @ParameterizedTest(name = "LivesRules on {0} -> {1}")
     @MethodSource("livesBoundaryCases")
-    @DisplayName("LivesRules enforces the zero and int-max boundaries when invoked directly")
+    @DisplayName("LivesRules enforces the zero and max-10 boundaries when invoked directly")
     void livesRules_boundaries_areEnforced(Object value, String expectedMessage) {
         // WHEN / THEN
         assertOutcome(expectedMessage, () -> LivesRules.validate("PAR-12", value));
     }
 
     private static Stream<Arguments> livesBoundaryCases() {
-        String expected = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives (integers)";
+        String expected = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10 (integers)";
         return Stream.of(
-                Arguments.of(Map.of("initial_lives", 0, "max_lives", Integer.MAX_VALUE), null),
+                Arguments.of(Map.of("initial_lives", 0, "max_lives", 10), null),
+                Arguments.of(Map.of("initial_lives", 0, "max_lives", 11), expected),
                 Arguments.of(Map.of("initial_lives", 0, "max_lives", (long) Integer.MAX_VALUE + 1), expected),
                 Arguments.of(Map.of("initial_lives", (long) Integer.MAX_VALUE + 1,
                         "max_lives", (long) Integer.MAX_VALUE + 1), expected),
-                Arguments.of(Map.of("initial_lives", -1, "max_lives", Integer.MAX_VALUE), expected),
+                Arguments.of(Map.of("initial_lives", -1, "max_lives", 10), expected),
                 Arguments.of(Map.of("initial_lives", 0, "max_lives", -1), expected),
                 Arguments.of(Map.of("initial_lives", 3.5, "max_lives", 4), expected),
                 Arguments.of(Map.of("initial_lives", 0, "max_lives", 4.5), expected),

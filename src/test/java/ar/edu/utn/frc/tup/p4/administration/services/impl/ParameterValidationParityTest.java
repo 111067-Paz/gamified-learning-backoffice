@@ -259,6 +259,8 @@ class ParameterValidationParityTest {
                 forKeys(key, mapOf("initial_lives", 3, "max_lives", 3), "usual value"),
                 forKeys(key, mapOf("initial_lives", 3.0, "max_lives", 5.0), "whole decimals"),
                 forKeys(key, mapOf("initial_lives", 0, "max_lives", 0), "zero lives"),
+                forKeys(key, mapOf("initial_lives", 10, "max_lives", 10), "upper boundary of 10"),
+                forKeys(key, mapOf("initial_lives", 3, "max_lives", 11), "max lives above 10"),
                 forKeys(key, mapOf("initial_lives", 4, "max_lives", 3), "initial above max"),
                 forKeys(key, mapOf("initial_lives", -1, "max_lives", 3), "negative initial"),
                 forKeys(key, mapOf("initial_lives", 2.5, "max_lives", 3), "fractional initial"),
