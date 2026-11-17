@@ -121,3 +121,7 @@ Abbreviations: **R** = `CourseEventIdentityResolverTest`; **C** = `CourseEventCo
 ## Handoff
 
 Proceed only with the requested **single draft backend PR** and truthful unchecked runtime gates. Keep the change active in OpenSpec. After explicit authorization resolves C1 and C2, re-run `sdd-verify`; archive only when the required gates pass. Current `verify.yml` targets `main`/`release/**`, so opening a PR to `develop` does not itself execute Java validation.
+
+## Post-verification delivery update
+
+The orchestrator accepted artifact task 5.6 and completed delivery tasks 6.1-6.4: draft PR [#422](https://github.com/111067-Paz/gamified-learning-backoffice/pull/422), targeting develop, linked to approved issue #421, with exactly one type label (type:bug) and size:exception. The original verification snapshot above remains an audit record; current task completion is 29/31. Tasks 5.4 and 5.5 remain open. Two Markdown hard-break trailing spaces found by staged diff validation were removed; no production source/SQL logic changed after verification. The verdict remains BLOCKED for merge/archive.

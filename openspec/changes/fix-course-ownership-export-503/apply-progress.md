@@ -37,3 +37,9 @@ Strict TDD remains enabled. Java compilation and builds are forbidden by project
 - Cases include schema-only upgrade, read-only preview, approved apply, exact replay, guarded rollback/replay, concurrent identical apply, atomic batch failure, source/type/tenant/time/owner conflicts, ambiguous evidence, legitimate references, alias conflicts, approval/Courses-attestation requirements, replacement overlap, journal privileges and rejection under limited FORCE RLS visibility.
 - Java repository tests for `findById`, `findAll`, `findAllById`, export discovery and insertion conflicts are authored but unexecuted. SQL behavior does not prove Hibernate filtering or real PDF correctness.
 - Runtime Java/coverage and actual report comparison remain open gates (tasks 5.4-5.5). The branch must be delivered as a draft PR and must not be archived or represented as production recovery.
+
+## Delivery handoff
+- Draft backend PR: https://github.com/111067-Paz/gamified-learning-backoffice/pull/422, targeting develop and closing issue #421 on merge.
+- Implementation committed as f0d6b137f7. The single-PR size exception is recorded and labeled.
+- Staged diff validation detected two Markdown hard-break trailing spaces in the new verification document; they were removed mechanically and git diff --cached --check then passed before commit. No implementation logic changed after final verification.
+- Source/SQL work delivered; Java/TDD/ORM/coverage and real report validation remain blocked/unexecuted. No application build, deployment or production repair was performed.

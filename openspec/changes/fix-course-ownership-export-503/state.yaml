@@ -8,6 +8,10 @@ delivery:
   single_backend_pr: true
   size_exception: user-approved
   pr_state_required_while_runtime_unverified: draft
+  pr_number: 422
+  pr_url: https://github.com/111067-Paz/gamified-learning-backoffice/pull/422
+  status: draft-opened
+  implementation_commit: f0d6b137f7
 phases:
   exploration:
     status: complete

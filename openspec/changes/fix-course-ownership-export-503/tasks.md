@@ -71,10 +71,10 @@ Chain strategy: size-exception
 
 ## Phase 6: Delivery
 
-- [ ] 6.1 Create Spanish Conventional Commits by work unit, keeping tests/docs with behavior; no AI attribution or `Co-Authored-By`.
-- [ ] 6.2 Open one backend PR to `develop`, linking `Closes #421`, exactly one `type:*` label, and explicit size-exception approval.
-- [ ] 6.3 Keep the PR **draft** while Java/runtime verification is blocked; do not imply current `verify.yml` runs automatically for `develop`.
-- [ ] 6.4 Report the PR URL, completed checks, pending gates and the fact that production reconciliation was not executed.
+- [x] 6.1 Create Spanish Conventional Commits by work unit, keeping tests/docs with behavior; no AI attribution or `Co-Authored-By`.
+- [x] 6.2 Open one backend PR to `develop`, linking `Closes #421`, exactly one `type:*` label, and explicit size-exception approval.
+- [x] 6.3 Keep the PR **draft** while Java/runtime verification is blocked; do not imply current `verify.yml` runs automatically for `develop`.
+- [x] 6.4 Report the PR URL, completed checks, pending gates and the fact that production reconciliation was not executed.
 
 ## Execution notes
 
@@ -87,3 +87,10 @@ Chain strategy: size-exception
 ## Implementation evidence
 
 Checked source tasks mean authored/reviewed implementation, not executed Java validation. Task 5.4 remains blocked and 5.5 remains unexecuted. Final SQL fixtures passed 22/22 (75.918s implementer); independent validation passed the prior full20 (66.013s) and all3 final preview assertions (32.554s), with production SQL unchanged. See apply-progress.md and verify-report.md for the strict-TDD limitations and gate matrix.
+
+## Delivery
+
+- Draft PR: https://github.com/111067-Paz/gamified-learning-backoffice/pull/422 (base develop; Closes #421).
+- Initial implementation commit: f0d6b137f7, Spanish Conventional Commit without attribution.
+- Labels: type:bug and size:exception. One backend PR, no frontend change.
+- Runtime tasks 5.4 and 5.5 remain open; no merge/archive or production repair claimed.
