@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.PdfTableLayout;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiExportService;
@@ -51,6 +53,13 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
     /** Language of the fixed headers and row labels. */
     private static final String EXPORT_LANGUAGE = "es";
 
+    /** Key of the title and description of the PDF. */
+    private static final String REPORT_KEY = "CSAT_KPI";
+
+    /** Widths of the PDF columns: the course and its state need the most room. */
+    private static final List<Float> PRINTED_WEIGHTS = List.of(2.6f, 1.7f, 1.1f, 1.1f, 1f, 1f,
+            0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 1f, 1f, 1.1f, 0.8f, 1f, 1.15f, 1.15f, 1f);
+
     /** KPIs with the visibility and scope rules applied. */
     private final CsatKpiService csatKpiService;
 
@@ -66,6 +75,9 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
     /** Commits audit metadata before returning the generated file. */
     private final ExportAuditor exportAuditor;
 
+    /** Builds the cover of the PDF file. */
+    private final ExportReportMetaFactory reportMetaFactory;
+
     /**
      * {@inheritDoc}
      */
@@ -79,7 +91,7 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
         final String name = nameResolver.courseName(courseId).filter(ExportCells::isUsableName).orElse(null);
         final List<List<String>> rows = CsatKpiRows.forCourse(kpi, name);
         final String slug = name == null ? "" : ExportFileNames.slug(name);
-        return build(writer, rows, slug, courseId);
+        return build(writer, rows, slug, courseId, name == null ? CsatKpiRows.COURSE_FALLBACK : name);
     }
 
     /**
@@ -96,18 +108,17 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
                 .distinct()
                 .toList();
         final Map<String, String> names = courseIds.isEmpty() ? Map.of() : nameResolver.courseNames(courseIds);
-        return build(writer, CsatKpiRows.forPlatform(kpis, names), "", null);
+        return build(writer, CsatKpiRows.forPlatform(kpis, names), "", null, CsatKpiRows.PLATFORM_LABEL);
     }
 
-    /** Builds and audits the scoped file before exposing its bytes.
-     * @param writer selected format writer
-     * @param rows visible KPI rows
-     * @param slug optional course name slug
-     * @param courseId optional course scope
-     * @return audited download */
+    // Builds and audits the scoped file before exposing its bytes; the PDF
+    // gets a cover that says what it covers (scopeLabel).
     private ExportDownloadDto build(final ExportFileWriter writer, final List<List<String>> rows,
-                                    final String slug, final String courseId) {
-        final byte[] content = writer.write(new ExportTable(CsatKpiRows.HEADERS, rows, CsatKpiRows.NUMERIC_COLUMNS));
+                                    final String slug, final String courseId, final String scopeLabel) {
+        final boolean printed = writer.format() == ExportFormat.PDF;
+        final ExportTable table = new ExportTable(printed ? CsatKpiRows.PRINTED_HEADERS : CsatKpiRows.HEADERS, rows,
+                CsatKpiRows.NUMERIC_COLUMNS);
+        final byte[] content = writer.write(printed ? table.withMeta(printedReport(scopeLabel)) : table);
         final String timestamp = OffsetDateTime.now(clock).format(FILE_TS_FORMATTER);
         final String scope = courseId == null ? PLATFORM_SCOPE : COURSE_SCOPE;
         exportAuditor.recordSync(EXPORT_TYPE, writer.format(), EXPORT_LANGUAGE, courseId, Map.of("scope", scope));
@@ -118,6 +129,20 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
                 .contentType(writer.contentType())
                 .content(content)
                 .build();
+    }
+
+    // The cover of the PDF and its readable table: the state of each row in color.
+    private ExportReportMeta printedReport(final String scopeLabel) {
+        final ReportTexts texts = ReportTexts.of(EXPORT_LANGUAGE);
+        final PdfTableLayout layout = PdfTableLayout.readableLayout()
+                .withColumnWeights(PRINTED_WEIGHTS)
+                .withNumericColumns(CsatKpiRows.NUMERIC_COLUMNS)
+                .withTones(Map.of(CsatKpiRows.AVAILABLE, PdfTableLayout.CellTone.POSITIVE,
+                        CsatKpiRows.INSUFFICIENT_SAMPLE, PdfTableLayout.CellTone.WARNING,
+                        CsatKpiRows.AFTER_COURSE_CLOSE, PdfTableLayout.CellTone.MUTED,
+                        CsatKpiRows.NO_DATA, PdfTableLayout.CellTone.MUTED));
+        return reportMetaFactory.buildOnRequest(REPORT_KEY,
+                List.of(new ExportReportMeta.Item(texts.get("label.scope"), scopeLabel)), layout);
     }
 
     // The KPI service decides the scope; a denial is logged, then rethrown so

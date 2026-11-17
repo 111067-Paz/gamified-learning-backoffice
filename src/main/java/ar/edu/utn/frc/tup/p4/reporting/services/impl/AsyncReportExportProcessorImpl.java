@@ -247,10 +247,10 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             final ExportTable table = job.getExportType() == ExportType.DYNAMIC_METRICS
                     ? datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()),
                             scope, minimumSample)
-                    : ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
+                    : ExportTable.of(datasetFormatter.getHeaders(job.getExportType(), job.getLanguage()),
                             readRows(job, generatedAt));
-            return table.withMeta(reportMetaFactory.build(job, generatedAt, table.rows().size(),
-                    organization));
+            return table.withMeta(reportMetaFactory.build(job, generatedAt, table, organization,
+                    filterCodec.toFilter(job.getFilters())));
         });
     }
 
@@ -315,10 +315,10 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         if (job.getExportType() == ExportType.PARAMETERS_AUDIT) {
             return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
                     filterCodec.toFilter(job.getFilters()), filterCodec.toSort(job.getFilters()),
-                    job.getOrganizationId());
+                    job.getOrganizationId(), job.getLanguage());
         }
         return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
-                filterCodec.toFilter(job.getFilters()), job.getOrganizationId());
+                filterCodec.toFilter(job.getFilters()), null, job.getOrganizationId(), job.getLanguage());
     }
 
     private void publishExportReadyEvent(final ExportJob job) {

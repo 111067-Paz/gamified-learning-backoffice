@@ -25,11 +25,13 @@ import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEnginePrope
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.AlertThresholdServiceImpl;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.AlertThresholdValidator;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.CsatKpiExportServiceImpl;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.ExportReportMetaFactory;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.ParameterAuditRows;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.mockito.Mockito;
 import org.modelmapper.ModelMapper;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
@@ -61,6 +63,14 @@ import java.time.ZoneOffset;
         ExportAuditor.class, ParameterExportServiceImpl.class, CsatKpiExportServiceImpl.class,
         ParameterAuditRows.class})
 class OwnActionsTestConfiguration {
+
+    /** The cover of a PDF export is not what this suite checks: a mock leaves the plain table.
+     * @return mock factory
+     */
+    @Bean
+    ExportReportMetaFactory exportReportMetaFactory() {
+        return Mockito.mock(ExportReportMetaFactory.class);
+    }
 
     /** Supplies instant-aware audit JSON.
      * @return independent mapper

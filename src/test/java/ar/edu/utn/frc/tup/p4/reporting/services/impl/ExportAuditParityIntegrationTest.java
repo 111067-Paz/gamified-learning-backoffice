@@ -158,16 +158,27 @@ class ExportAuditParityIntegrationTest {
             return exportRows.build(codec.toFilter(stored), codec.toSort(stored), ORGANIZATION);
         });
         // THEN
+        ReportTexts texts = ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE);
         List<List<String>> expected = new ArrayList<>();
         for (JsonNode item : response.path("items")) {
-            expected.add(List.of(item.path("event_type").asText(), item.path("entity_type").asText(),
-                    item.path("entity_key").asText(), item.path("summary_label").asText(), "",
-                    item.path("new_value").asText(), item.path("reason").asText(), item.path("actor_name").asText(),
-                    ExportCells.formatDateTime(OffsetDateTime.parse(item.path("occurred_at").asText()),
-                            properties.getZoneId())));
+            expected.add(List.of(ExportCells.formatDateTime(OffsetDateTime.parse(item.path("occurred_at").asText()),
+                            properties.getZoneId()),
+                    texts.get("audit.event." + item.path("event_type").asText()),
+                    texts.get("audit.entity." + item.path("entity_type").asText()),
+                    resource(item.path("summary_label").asText(), item.path("entity_key").asText()), "",
+                    item.path("new_value").asText(), item.path("reason").asText(), item.path("actor_name").asText()));
         }
         assertThat(actual).isNotEmpty().containsExactlyElementsOf(expected);
         assertThat(actual).allSatisfy(row -> assertThat(row).doesNotContain("Foreign entry"));
+    }
+
+    /** The resource as the export words it: the name and its key, or the key alone.
+     * @param label stored name of the entity
+     * @param key stored key of the entity
+     * @return expected resource cell
+     */
+    private static String resource(String label, String key) {
+        return label.isBlank() || label.equalsIgnoreCase(key) ? key : label + " (" + key + ")";
     }
 
     /** Verifies limit probing respects tenant scope under the worker role without full count queries. */

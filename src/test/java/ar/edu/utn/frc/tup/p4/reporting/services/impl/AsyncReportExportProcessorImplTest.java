@@ -194,9 +194,9 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h1", "h2"));
+        when(datasetFormatter.getHeaders(eq(ExportType.COHORT_SUMMARY), any())).thenReturn(List.of("h1", "h2"));
         when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), any(OffsetDateTime.class),
-                any(AuditHistoryFilter.class), any()))
+                any(AuditHistoryFilter.class), isNull(), any(), any()))
                 .thenReturn(List.of(List.of("v1", "v2")));
 
         byte[] fakeCsv = "h1,h2\r\nv1,v2\r\n".getBytes(StandardCharsets.UTF_8);
@@ -239,8 +239,8 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(any())).thenReturn(List.of("metric"));
-        when(datasetFormatter.getRows(any(), any(), any(), any(), any())).thenReturn(List.of(List.of("row")));
+        when(datasetFormatter.getHeaders(any(), any())).thenReturn(List.of("metric"));
+        when(datasetFormatter.getRows(any(), any(), any(), any(), any(), any(), any())).thenReturn(List.of(List.of("row")));
         when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenThrow(new RuntimeException("CSV error"));
 
         // WHEN
@@ -525,10 +525,10 @@ class AsyncReportExportProcessorImplTest {
         byte[] fakePdf = "%PDF-1.4 test".getBytes(StandardCharsets.UTF_8);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
+        when(datasetFormatter.getHeaders(eq(ExportType.PARAMETERS_AUDIT), any())).thenReturn(List.of("Col1"));
         job.setFilters(Map.of("sort", "entity_name,asc", "resource", "PAR-12"));
         when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
-                eq(AuditHistoryFilter.of("PAR-12", null, null, null, null)), eq("entity_name,asc"), any()))
+                eq(AuditHistoryFilter.of("PAR-12", null, null, null, null)), eq("entity_name,asc"), any(), any()))
                 .thenReturn(List.of(List.of("Val1")));
         when(pdfStreamGenerator.generatePdfBytes(isNull(), anyList(), anyList())).thenReturn(fakePdf);
 
@@ -563,12 +563,12 @@ class AsyncReportExportProcessorImplTest {
                 List.of(new ExportReportMeta.Item("Registros", "1")));
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
+        when(datasetFormatter.getHeaders(eq(ExportType.PARAMETERS_AUDIT), any())).thenReturn(List.of("Col1"));
         when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
-                eq(AuditHistoryFilter.NONE), isNull(), any())).thenReturn(List.of(List.of("Val1")));
+                eq(AuditHistoryFilter.NONE), isNull(), any(), any())).thenReturn(List.of(List.of("Val1")));
         when(reportMetaFactory.findOrganization(job)).thenReturn(organization);
-        when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), eq(1), eq(organization)))
-                .thenReturn(meta);
+        when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), any(ExportTable.class), eq(organization),
+                any())).thenReturn(meta);
         when(pdfStreamGenerator.generatePdfBytes(eq(meta), anyList(), anyList()))
                 .thenReturn("%PDF-1.4 test".getBytes(StandardCharsets.UTF_8));
 
@@ -598,9 +598,9 @@ class AsyncReportExportProcessorImplTest {
         byte[] fakeXlsx = "PK...fake-excel".getBytes(StandardCharsets.UTF_8);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(ExportType.STUDENTS_AT_RISK)).thenReturn(List.of("Col1"));
+        when(datasetFormatter.getHeaders(eq(ExportType.STUDENTS_AT_RISK), any())).thenReturn(List.of("Col1"));
         when(datasetFormatter.getRows(eq(ExportType.STUDENTS_AT_RISK), eq(COURSE_ID), any(OffsetDateTime.class),
-                any(AuditHistoryFilter.class), any()))
+                any(AuditHistoryFilter.class), isNull(), any(), any()))
                 .thenReturn(List.of(List.of("Val1")));
         when(excelStreamGenerator.generateExcelBytes(anyList(), anyList())).thenReturn(fakeXlsx);
 
@@ -727,8 +727,8 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         pendingJobOfRequester(jobId);
-        when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h"));
-        when(datasetFormatter.getRows(any(), any(), any(), any(), any())).thenReturn(List.of(List.of("v")));
+        when(datasetFormatter.getHeaders(eq(ExportType.COHORT_SUMMARY), any())).thenReturn(List.of("h"));
+        when(datasetFormatter.getRows(any(), any(), any(), any(), any(), any(), any())).thenReturn(List.of(List.of("v")));
         when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenReturn(new byte[] {1});
 
         // WHEN
@@ -787,7 +787,7 @@ class AsyncReportExportProcessorImplTest {
         // THEN
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
         verify(tenantContext).apply(dynamicScope());
-        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any(), any(), any());
         assertTrue(job.getFileName().startsWith("export_dynamic_metrics_programacion-iv_"), job.getFileName());
     }
 

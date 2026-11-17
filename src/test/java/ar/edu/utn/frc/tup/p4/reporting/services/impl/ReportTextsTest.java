@@ -10,6 +10,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests of the texts around the table of an exported report: language
@@ -74,5 +75,34 @@ class ReportTextsTest {
                 assertEquals(true, name.length() <= 31, language + " " + name);
             }
         }
+    }
+
+    @Test
+    @DisplayName("has tells the keys a bundle knows, and format fills the placeholders of a text")
+    void hasAndFormat_readKeysAndFillPlaceholders() {
+        // GIVEN
+        ReportTexts spanish = ReportTexts.of("es");
+        ReportTexts english = ReportTexts.of("en");
+
+        // WHEN / THEN
+        assertTrue(spanish.has("audit.event.PROFESSOR_ASSIGNED"));
+        assertFalse(spanish.has("audit.event.UNKNOWN"));
+        assertFalse(spanish.has(null));
+        assertEquals("Alumno 7", spanish.format("student.fallback", "7"));
+        assertEquals("09/11/2026 al 17/11/2026", spanish.format("audit.period.range", "09/11/2026", "17/11/2026"));
+        assertEquals("Student 7", english.format("student.fallback", "7"));
+    }
+
+    @Test
+    @DisplayName("Every language words the student and audit columns, with no key left behind")
+    void everyLanguage_hasTheNewColumns() {
+        for (String language : ReportTexts.SUPPORTED) {
+            ReportTexts texts = ReportTexts.of(language);
+            assertEquals(10, StudentRows.headers(texts, false).size());
+            assertEquals(8, ParameterAuditRows.headersIn(texts).size());
+            assertTrue(texts.has("risk.RED") && texts.has("locale.tag") && texts.has("title.CSAT_KPI"));
+        }
+        assertEquals("High risk", StudentRows.riskLabel(ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel.RED,
+                ReportTexts.of("en")));
     }
 }

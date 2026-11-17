@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import java.text.MessageFormat;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
@@ -66,6 +67,28 @@ public final class ReportTexts {
      */
     public String get(final String key) {
         return bundle.getString(key);
+    }
+
+    /**
+     * Tells whether there is a text for a key, so a caller can fall back to
+     * its own wording for a value no bundle names yet.
+     *
+     * @param key key of the text in the bundle
+     * @return true when the bundle, or the Spanish root, has the key
+     */
+    public boolean has(final String key) {
+        return key != null && bundle.containsKey(key);
+    }
+
+    /**
+     * A text with its {@code {0}}-style placeholders filled.
+     *
+     * @param key key of the text in the bundle
+     * @param arguments values of the placeholders, in order
+     * @return the text in the language of these texts
+     */
+    public String format(final String key, final Object... arguments) {
+        return new MessageFormat(bundle.getString(key), Locale.ROOT).format(arguments);
     }
 
     /**

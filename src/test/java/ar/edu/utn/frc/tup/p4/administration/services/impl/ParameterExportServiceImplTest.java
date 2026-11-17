@@ -30,6 +30,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.ExportReportMetaFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -60,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -114,6 +117,10 @@ class ParameterExportServiceImplTest {
     /** Tenant scope must not be applied for skipped audits. */
     @Mock
     private TenantContext tenantContext;
+
+    /** Cover of the PDF file; null keeps the plain table in these tests. */
+    @Mock
+    private ExportReportMetaFactory reportMetaFactory;
 
     /** Export service under test. */
     @InjectMocks
@@ -285,6 +292,23 @@ class ParameterExportServiceImplTest {
     }
 
     @Test
+    @DisplayName("The PDF of the course tab asks for its cover and words the values instead of their JSON")
+    void export_pdfCourseTab_asksForCoverAndWordsValues() throws IOException {
+        // GIVEN
+        when(parameterService.findAll()).thenReturn(catalog());
+
+        // WHEN
+        String pdf = textOf(ExportFormat.PDF, service.export(ParameterExportType.COURSE, ExportFormat.PDF).getContent());
+
+        // THEN
+        String flat = pdf.replaceAll("\\s+", "");
+        assertTrue(flat.contains("Vidasiniciales:3"));
+        assertFalse(flat.contains("initial_lives"));
+        verify(reportMetaFactory).buildOnRequest(eq("PARAMETERS_COURSE"),
+                eq(List.of(new ExportReportMeta.Item("Parámetros", "3"))), any());
+    }
+
+    @Test
     @DisplayName("The workbook has eight columns, the version as a number and the rest as text")
     void export_xlsx_hasEightColumnsAndNumericVersion() throws IOException {
         // GIVEN
@@ -389,7 +413,8 @@ class ParameterExportServiceImplTest {
         when(parameterService.findAll()).thenReturn(catalog());
         ExportAuditor platformAuditor = new ExportAuditor(
                 recorder, actorResolver, correlationResolver, tenantContext, new SimpleMeterRegistry());
-        service = new ParameterExportServiceImpl(parameterService, objectMapper, fileWriters, clock, platformAuditor);
+        service = new ParameterExportServiceImpl(parameterService, objectMapper, fileWriters, clock, platformAuditor,
+                reportMetaFactory);
         RequestAttributes previous = RequestContextHolder.getRequestAttributes();
         RequestContextHolder.resetRequestAttributes();
         Logger logger = (Logger) LoggerFactory.getLogger(ParameterExportServiceImpl.class);

@@ -59,6 +59,9 @@ public final class ExportReportMeta {
     /** Whether a diagonal organization-name watermark is drawn in PDF output. */
     private final boolean watermark;
 
+    /** How the table of a PDF report is drawn; the classic grid by default. */
+    private final PdfTableLayout tableLayout;
+
     private ExportReportMeta(final Spec spec) {
         this.title = spec.title;
         this.description = spec.description;
@@ -74,6 +77,7 @@ public final class ExportReportMeta {
         this.wrapTokensAt = spec.wrapTokensAt;
         this.semanticAccents = spec.semanticAccents;
         this.watermark = spec.watermark;
+        this.tableLayout = spec.tableLayout;
     }
 
     /**
@@ -206,6 +210,18 @@ public final class ExportReportMeta {
         return new ExportReportMeta(copy);
     }
 
+    /**
+     * The same report with the layout of its PDF table.
+     *
+     * @param layout how the table is drawn, or null for the classic grid
+     * @return a copy with the layout
+     */
+    public ExportReportMeta withTableLayout(final PdfTableLayout layout) {
+        final Spec copy = toSpec();
+        copy.tableLayout = Objects.requireNonNullElse(layout, PdfTableLayout.CLASSIC);
+        return new ExportReportMeta(copy);
+    }
+
     private Spec toSpec() {
         final Spec copy = new Spec(title, description, organization,
                 generatedAt, info);
@@ -218,6 +234,7 @@ public final class ExportReportMeta {
         copy.wrapTokensAt = wrapTokensAt;
         copy.semanticAccents = semanticAccents;
         copy.watermark = watermark;
+        copy.tableLayout = tableLayout;
         return copy;
     }
 
@@ -265,6 +282,9 @@ public final class ExportReportMeta {
 
         /** Whether PDF pages carry the diagonal organization watermark. */
         private boolean watermark;
+
+        /** Layout of the PDF table. */
+        private PdfTableLayout tableLayout = PdfTableLayout.CLASSIC;
 
         private Spec(final String titleValue,
                      final String descriptionValue,

@@ -61,7 +61,7 @@ class ReportExportAuditFiltersIntegrationTest {
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
     private static final String ADMIN = "e5daed7a-1154-54e0-a26e-43b5a5bd94c6";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
-    private static final String AUDIT_HEADER = "Evento,Entidad,Clave,Nombre,Antes,Despues,Motivo,Modificado por,Fecha";
+    private static final String AUDIT_HEADER = "Fecha,Evento,Tipo,Recurso,Antes,Después,Motivo,Responsable";
 
     /** Marker of the history rows this class creates, so each test removes only its own. */
     private static final String HISTORY_MARKER = "it-11866";
@@ -134,7 +134,7 @@ class ReportExportAuditFiltersIntegrationTest {
         // THEN only the recent row of the author is in the file, under the usual headers
         assertThat(lines.get(0)).isEqualTo(AUDIT_HEADER);
         assertThat(lines.subList(1, lines.size())).singleElement().asString()
-                .startsWith("PARAMETER_CHANGED,GLOBAL_PARAMETER,PAR-13,").contains("recent of the author");
+                .contains(",Actualización de parámetro,Parámetro global,PAR-13,").contains("recent of the author");
     }
 
     @Test
@@ -147,7 +147,7 @@ class ReportExportAuditFiltersIntegrationTest {
         List<String> lines = linesOf(exportAndDownload(filters, "CSV"));
 
         // THEN only its row is there
-        assertThat(lines.subList(1, lines.size())).singleElement().asString().startsWith("PARAMETER_CHANGED,GLOBAL_PARAMETER,PAR-01,");
+        assertThat(lines.subList(1, lines.size())).singleElement().asString().contains(",Actualización de parámetro,Parámetro global,PAR-01,");
     }
 
     @Test
