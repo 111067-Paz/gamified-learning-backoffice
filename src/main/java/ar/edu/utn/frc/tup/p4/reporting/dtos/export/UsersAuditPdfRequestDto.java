@@ -34,7 +34,7 @@ public class UsersAuditPdfRequestDto {
     /** Longest text of the period and of the filters. */
     private static final int MAX_TEXT = 500;
 
-    /** Language of the texts around the table: es, en or pt. */
+    /** Language: es, en or pt; a region (es-AR) is ignored. */
     @Size(max = MAX_LANGUAGE)
     @Schema(description = "Idioma del informe", example = "es")
     private String language;

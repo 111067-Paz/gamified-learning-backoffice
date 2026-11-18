@@ -23,7 +23,7 @@ import lombok.Setter;
 public class UsersAuditPdfRowDto {
 
     /** Longest text a cell may hold. */
-    private static final int MAX_CELL = 2000;
+    private static final int MAX_CELL = 500;
 
     /** When the change happened, already formatted. */
     @JsonProperty("changed_at")

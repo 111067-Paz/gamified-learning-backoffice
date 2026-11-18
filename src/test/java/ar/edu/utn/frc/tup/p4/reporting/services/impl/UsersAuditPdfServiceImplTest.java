@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -84,10 +85,46 @@ class UsersAuditPdfServiceImplTest {
         assertThat(text).contains("Auditoría de usuarios y accesos", "Fecha y hora", "Responsable",
                 "Registro afectado", "Agustín Sánchez", "Cuenta [id]", "Filtros aplicados: Módulo: Cuentas");
         assertThat(text).doesNotContain(ID);
+        // The cover says the rows come from the screen, not from a read of the Backoffice
         assertThat(facts.getValue()).containsExactly(new ExportReportMeta.Item("Período", "Últimos 7 días"),
-                new ExportReportMeta.Item("Registros", "1"));
-        verify(exportAuditor).recordSync("USERS_AUDIT", ExportFormat.PDF, "es", null,
-                Map.<String, Object>of("rows", 1));
+                new ExportReportMeta.Item("Registros", "1"),
+                new ExportReportMeta.Item("Origen",
+                        "Filas de la vista en pantalla; el Backoffice no verificó su contenido"));
+        // The record keeps the scope and a fingerprint of what was printed, never the rows
+        ArgumentCaptor<Map<String, Object>> details = detailsCaptor();
+        verify(exportAuditor).recordSync(eq("USERS_AUDIT"), eq(ExportFormat.PDF), eq("es"), isNull(),
+                details.capture());
+        assertThat(details.getValue()).containsEntry("rows", 1)
+                .containsEntry("period", "Últimos 7 días").containsEntry("filters", "Módulo: Cuentas")
+                .containsKey("sha256").doesNotContainValue("Agustín Sánchez");
+        assertThat((String) details.getValue().get("sha256")).matches("[0-9a-f]{64}");
+    }
+
+    @Test
+    @DisplayName("The fingerprint changes with the rows and is the same for the same rows")
+    void fingerprint_rows_identifiesTheContent() {
+        // GIVEN
+        List<List<String>> rows = List.of(List.of("a", "b"), List.of("c"));
+
+        // WHEN / THEN
+        assertThat(UsersAuditPdfServiceImpl.fingerprint(rows))
+                .isEqualTo(UsersAuditPdfServiceImpl.fingerprint(List.of(List.of("a", "b"), List.of("c"))))
+                .isNotEqualTo(UsersAuditPdfServiceImpl.fingerprint(List.of(List.of("a", "b"), List.of("d"))));
+    }
+
+    @Test
+    @DisplayName("A language with a region is printed in that language")
+    void export_languageWithRegion_isPrintedInThatLanguage() {
+        // GIVEN
+        when(reportMetaFactory.buildOnRequest(eq("USERS_AUDIT"), any(), any(PdfTableLayout.class), eq("en")))
+                .thenReturn(new ExportReportMeta("Users and access audit", "", null, "", List.of()));
+        UsersAuditPdfRequestDto request = UsersAuditPdfRequestDto.builder().language("en-US").rows(List.of()).build();
+
+        // WHEN
+        service.export(request);
+
+        // THEN
+        verify(exportAuditor).recordSync(eq("USERS_AUDIT"), eq(ExportFormat.PDF), eq("en"), isNull(), any());
     }
 
     @Test
@@ -104,9 +141,16 @@ class UsersAuditPdfServiceImplTest {
         service.export(request);
 
         // THEN
-        assertThat(facts.getValue()).containsExactly(new ExportReportMeta.Item("Records", "0"));
+        assertThat(facts.getValue()).containsExactly(new ExportReportMeta.Item("Records", "0"),
+                new ExportReportMeta.Item("Source",
+                        "Rows of the on-screen view; the Backoffice did not verify their content"));
         assertThat(UsersAuditPdfServiceImpl.headers(ReportTexts.of("pt"))).hasSize(6)
                 .contains("Registro afetado");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ArgumentCaptor<Map<String, Object>> detailsCaptor() {
+        return ArgumentCaptor.forClass((Class<Map<String, Object>>) (Class<?>) Map.class);
     }
 
     @SuppressWarnings("unchecked")
