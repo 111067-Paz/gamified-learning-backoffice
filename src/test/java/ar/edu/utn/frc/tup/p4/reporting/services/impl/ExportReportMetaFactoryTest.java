@@ -493,7 +493,7 @@ class ExportReportMetaFactoryTest {
         assertTrue(cohort.tableLayout().hiddenColumns().contains(StudentRows.COURSE_COLUMN));
         assertTrue(panel.tableLayout().hiddenColumns().isEmpty());
         assertEquals("1", risk.secondaryInfo().getFirst().value());
-        assertEquals("Filtros aplicados: Programación IV", audited.subtitle());
+        assertEquals("Filtros aplicados: Programación IV · Sin las exportaciones de reportes", audited.subtitle());
         assertTrue(audited.tableLayout().hideEmptyColumns());
         assertTrue(metrics.tableLayout().readable());
         assertTrue(ai.tableLayout().readable());
@@ -513,7 +513,7 @@ class ExportReportMetaFactoryTest {
                 ExportReportMeta.Organization.NONE, byCourse);
 
         // THEN
-        assertEquals("Filtros aplicados: Curso sin nombre", meta.subtitle());
+        assertEquals("Filtros aplicados: Curso sin nombre · Sin las exportaciones de reportes", meta.subtitle());
     }
 
     @Test
