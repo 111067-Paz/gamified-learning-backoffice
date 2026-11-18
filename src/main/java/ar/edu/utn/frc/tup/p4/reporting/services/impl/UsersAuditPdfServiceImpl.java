@@ -15,7 +15,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
@@ -27,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 /**
  * Prints the users and access history with the readable PDF layout. The
@@ -83,7 +81,8 @@ public class UsersAuditPdfServiceImpl implements UsersAuditPdfService {
         final ExportTable table = ExportTable.of(headers(texts), rows)
                 .withMeta(cover(request, texts, rows.size(), language));
         final byte[] content = writer.write(table);
-        exportAuditor.recordSync(REPORT_KEY, ExportFormat.PDF, language, null, auditDetails(request, rows));
+        exportAuditor.recordSync(REPORT_KEY, ExportFormat.PDF, language, null,
+                auditDetails(request, rows.size(), content));
         log.info("users_audit_pdf rows={} outcome=ok", rows.size());
         return ExportDownloadDto.builder()
                 .fileName(FILE_PREFIX + OffsetDateTime.now(clock).format(FILE_TS_FORMATTER)
@@ -123,25 +122,22 @@ public class UsersAuditPdfServiceImpl implements UsersAuditPdfService {
     }
 
     // What the audit of the export keeps: how many rows, the period and the
-    // filters of the cover, and a SHA-256 of the printed rows, so a file can
-    // be matched against the record without storing the rows.
+    // filters of the cover, and a SHA-256 of the PDF itself, so the file a
+    // person holds can be matched against the record without storing it.
     private static Map<String, Object> auditDetails(final UsersAuditPdfRequestDto request,
-                                                    final List<List<String>> rows) {
+                                                    final int rows, final byte[] file) {
         final Map<String, Object> details = new LinkedHashMap<>();
-        details.put("rows", rows.size());
+        details.put("rows", rows);
         details.put("period", text(request.getPeriod()));
         details.put("filters", text(request.getFilters()));
-        details.put("sha256", fingerprint(rows));
+        details.put("sha256", fingerprint(file));
         return details;
     }
 
-    // Hex SHA-256 of the rows, one per line, cells split by a tab.
-    static String fingerprint(final List<List<String>> rows) {
-        final String content = rows.stream().map(row -> String.join("\t", row))
-                .collect(Collectors.joining("\n"));
+    // Hex SHA-256 of the bytes of the file, as it is downloaded.
+    static String fingerprint(final byte[] file) {
         try {
-            final byte[] hash = MessageDigest.getInstance("SHA-256")
-                    .digest(content.getBytes(StandardCharsets.UTF_8));
+            final byte[] hash = MessageDigest.getInstance("SHA-256").digest(file);
             return HexFormat.of().formatHex(hash);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
