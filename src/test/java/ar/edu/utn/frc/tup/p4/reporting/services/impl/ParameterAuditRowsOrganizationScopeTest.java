@@ -56,7 +56,8 @@ class ParameterAuditRowsOrganizationScopeTest {
         // WHEN
         rows.build(filter, ORGANIZATION);
         // THEN
-        verify(reader).findEntries(filter, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS);
+        verify(reader).findEntries(ParameterAuditRows.exportable(filter), null, ORGANIZATION,
+                ParameterAuditRows.MAX_AUDIT_ROWS);
         verifyNoInteractions(nameResolver);
     }
 
@@ -79,12 +80,12 @@ class ParameterAuditRowsOrganizationScopeTest {
         // GIVEN
         AuditHistoryFilter filter = AuditHistoryFilter.of(null, null,
                 List.of("PARAMETER_DEFINITION_CREATED"), null, null);
-        when(reader.hasEntries(filter, ORGANIZATION)).thenReturn(true);
+        when(reader.hasEntries(ParameterAuditRows.exportable(filter), ORGANIZATION)).thenReturn(true);
         // WHEN
         boolean result = rows.hasRows(filter, ORGANIZATION);
         // THEN
         assertTrue(result);
-        verify(reader).hasEntries(filter, ORGANIZATION);
+        verify(reader).hasEntries(ParameterAuditRows.exportable(filter), ORGANIZATION);
         verifyNoInteractions(nameResolver, mapper);
     }
 
@@ -93,11 +94,11 @@ class ParameterAuditRowsOrganizationScopeTest {
     @DisplayName("No matching entries produce a false existence result")
     void hasRows_noMatches_returnsFalse() {
         // GIVEN
-        when(reader.hasEntries(AuditHistoryFilter.NONE, ORGANIZATION)).thenReturn(false);
+        when(reader.hasEntries(ParameterAuditRows.exportable(AuditHistoryFilter.NONE), ORGANIZATION)).thenReturn(false);
         // WHEN
         boolean result = rows.hasRows(null, ORGANIZATION);
         // THEN
         assertFalse(result);
-        verify(reader).hasEntries(AuditHistoryFilter.NONE, ORGANIZATION);
+        verify(reader).hasEntries(ParameterAuditRows.exportable(AuditHistoryFilter.NONE), ORGANIZATION);
     }
 }
