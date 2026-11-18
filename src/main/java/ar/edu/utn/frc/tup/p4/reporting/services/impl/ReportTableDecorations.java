@@ -195,9 +195,18 @@ final class ReportTableDecorations {
         if (filter.resource() != null) {
             parts.add(ExportCells.redactIdentifiers(filter.resource()));
         }
+        if (filter.actorId() != null) {
+            parts.add(texts.get("audit.filter.actor"));
+        }
         if (filter.text() != null) {
             parts.add("“" + ExportCells.redactIdentifiers(filter.text()) + "”");
         }
-        return parts.isEmpty() ? "" : texts.format("audit.filters", String.join(LIST_SEPARATOR, parts));
+        final String chosen = parts.isEmpty() ? "" : texts.format("audit.filters", String.join(LIST_SEPARATOR, parts));
+        // Report exports are left out unless asked for (exportable).
+        if (filter.eventTypes().contains(ParameterAuditRows.REPORT_EXPORTED)) {
+            return chosen;
+        }
+        final String excluded = texts.get("audit.filter.without_exports");
+        return chosen.isEmpty() ? excluded : chosen + " · " + excluded;
     }
 }

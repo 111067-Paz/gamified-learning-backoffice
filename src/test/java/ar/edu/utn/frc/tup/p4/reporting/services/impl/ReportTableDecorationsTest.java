@@ -89,7 +89,7 @@ class ReportTableDecorationsTest {
         assertThat(meta.info().getLast().label()).isEqualTo("Zona horaria");
         assertThat(meta.info().getLast().value()).startsWith("Hora").endsWith("(UTC-03:00)");
         assertThat(meta.subtitle()).isEqualTo("Filtros aplicados: Docente asignado, Comisión de curso, "
-                + "Programación III, PAR-12, “vidas”");
+                + "Programación III, PAR-12, “vidas” · Sin las exportaciones de reportes");
         assertThat(meta.secondaryInfo()).containsExactly(new ExportReportMeta.Item("A", "3"),
                 new ExportReportMeta.Item("B", "2"), new ExportReportMeta.Item("C", "1"),
                 new ExportReportMeta.Item("Otros eventos", "2"));
@@ -118,11 +118,33 @@ class ReportTableDecorationsTest {
         // THEN
         assertThat(all.info()).contains(new ExportReportMeta.Item("Período", "Todo el historial"));
         assertThat(all.info().getLast().value()).endsWith("(UTC)");
-        assertThat(all.subtitle()).isEmpty();
+        // The exports of reports are left out even without filters, and the cover says so
+        assertThat(all.subtitle()).isEqualTo("Sin las exportaciones de reportes");
         assertThat(all.secondaryInfo()).hasSize(4);
         assertThat(since.info()).contains(new ExportReportMeta.Item("Período", "Desde el 09/11/2026"));
         assertThat(upTo.info()).contains(new ExportReportMeta.Item("Período", "Hasta el 17/11/2026"));
-        assertThat(unnamed.subtitle()).isEqualTo("Filtros aplicados: Curso sin nombre");
+        assertThat(unnamed.subtitle())
+                .isEqualTo("Filtros aplicados: Curso sin nombre · Sin las exportaciones de reportes");
+    }
+
+    @Test
+    @DisplayName("A filter by person in charge is declared, and asking for exports keeps them")
+    void audit_actorAndExports_areDeclared() {
+        // GIVEN
+        ExportTable table = ExportTable.of(ParameterAuditRows.HEADERS, List.of(event("A")));
+        AuditHistoryFilter byActor = AuditHistoryFilter.of("PAR-01", "10000000-0000-4000-8000-000000000001",
+                null, null, null);
+        AuditHistoryFilter exports = AuditHistoryFilter.of(null, null, List.of("REPORT_EXPORTED"), null, null);
+
+        // WHEN
+        ExportReportMeta actor = ReportTableDecorations.audit(base(), table, SPANISH, byActor, ARGENTINA, null);
+        ExportReportMeta asked = ReportTableDecorations.audit(base(), table, SPANISH, exports, ARGENTINA, null);
+
+        // THEN: a person is declared without the id; exports asked for are not said to be left out
+        assertThat(actor.subtitle()).isEqualTo("Filtros aplicados: PAR-01, Un responsable elegido · "
+                + "Sin las exportaciones de reportes");
+        assertThat(actor.subtitle()).doesNotContain("10000000");
+        assertThat(asked.subtitle()).isEqualTo("Filtros aplicados: Exportación de reporte");
     }
 
     @Test

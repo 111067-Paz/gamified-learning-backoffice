@@ -44,12 +44,7 @@ public final class AuditEntrySpecifications {
             if (filter.actorId() != null) {
                 predicates.add(builder.equal(root.get("actorId"), filter.actorId()));
             }
-            if (!filter.eventTypes().isEmpty()) {
-                predicates.add(root.get("eventType").in(filter.eventTypes()));
-            }
-            if (!filter.entityTypes().isEmpty()) {
-                predicates.add(root.get("entityType").in(filter.entityTypes()));
-            }
+            appendTypePredicates(predicates, filter, root, builder);
             if (filter.courseId() != null) {
                 predicates.add(builder.equal(root.get("courseId"), filter.courseId()));
             }
@@ -62,6 +57,25 @@ public final class AuditEntrySpecifications {
             appendTextPredicate(predicates, filter, root, builder);
             return builder.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /** Adds the accepted event and entity types, and the event types left out.
+     * @param predicates conjunction being assembled
+     * @param filter normalized query
+     * @param root audit entity root
+     * @param builder criteria factory
+     */
+    private static void appendTypePredicates(List<Predicate> predicates, AuditHistoryFilter filter,
+            Root<AuditEntry> root, CriteriaBuilder builder) {
+        if (!filter.eventTypes().isEmpty()) {
+            predicates.add(root.get("eventType").in(filter.eventTypes()));
+        }
+        if (!filter.excludedEventTypes().isEmpty()) {
+            predicates.add(builder.not(root.get("eventType").in(filter.excludedEventTypes())));
+        }
+        if (!filter.entityTypes().isEmpty()) {
+            predicates.add(root.get("entityType").in(filter.entityTypes()));
+        }
     }
 
     /** Adds the optional literal search across historical row fields.

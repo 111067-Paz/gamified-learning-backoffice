@@ -7,6 +7,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -37,6 +38,8 @@ public class AuditHistoryFilter {
     private final Instant from;
     /** Inclusive end instant. */
     private final Instant to;
+    /** Event types left out; empty leaves none out. */
+    private final Set<String> excludedEventTypes;
 
     /** Normalizes optional filters from the HTTP query.
      * @param query optional query, with null meaning no narrowing
@@ -47,7 +50,18 @@ public class AuditHistoryFilter {
         return new AuditHistoryFilter(textOrNull(effective.getResource()),
                 textOrNull(effective.getActorId()), normalizeTypes(effective.getEventType()),
                 normalizeTypes(effective.getEntityType()), effective.getCourseId(),
-                textOrNull(effective.getQ()), effective.getFrom(), effective.getTo());
+                textOrNull(effective.getQ()), effective.getFrom(), effective.getTo(), Set.of());
+    }
+
+    /** The same filters, also leaving out the entries of an event type.
+     * @param eventType event type to leave out
+     * @return a copy that excludes it, in the query itself
+     */
+    public AuditHistoryFilter excluding(final String eventType) {
+        final Set<String> excluded = new HashSet<>(excludedEventTypes);
+        excluded.add(eventType);
+        return new AuditHistoryFilter(resource, actorId, eventTypes, entityTypes, courseId, text, from, to,
+                Set.copyOf(excluded));
     }
 
     /** @param resource entity key
