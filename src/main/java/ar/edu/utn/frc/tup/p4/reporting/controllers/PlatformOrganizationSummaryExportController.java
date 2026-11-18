@@ -21,6 +21,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -82,7 +83,11 @@ public class PlatformOrganizationSummaryExportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = "404", description = "Unknown organization",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = "409", description = "A registered cohort is unavailable; no job is created"),
+            @ApiResponse(responseCode = "409",
+                    description = "BACKOFFICE_EXPORT_COHORT_UNAVAILABLE: a registered cohort is invalid or unavailable. "
+                            + "No job is created. Review the cohort associations before retrying.",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ProblemDetail.class))),
             @ApiResponse(responseCode = "422", description = "No course in the period (`BACKOFFICE_EXPORT_NO_DATA`)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = "503", description = "course-service could not answer, or the course "

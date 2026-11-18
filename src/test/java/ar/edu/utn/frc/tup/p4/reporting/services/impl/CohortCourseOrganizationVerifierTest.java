@@ -32,6 +32,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.RestClient;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -299,7 +300,7 @@ class CohortCourseOrganizationVerifierTest {
 
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
-        assertEquals(1.0, metrics.get("backoffice.reporting.platform.summary.cohort.conflicts").counter().count());
+        assertEquals(1.0, conflictCount());
     }
 
     @Test
@@ -323,6 +324,45 @@ class CohortCourseOrganizationVerifierTest {
         gateway.verify(0, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/" + OTHER_COURSE)));
     }
 
+    @Test
+    @DisplayName("The dedicated code accepts extra fields without requiring the standard signature")
+    void readOrganizationCourses_dedicatedCodeWithExtraField_throwsConflict() {
+        // GIVEN
+        cohortAnswer(COURSE, 404, "{\"code\":\"COURSE_COHORT_NOT_FOUND\",\"title\":\"Legacy problem\"}");
+
+        // WHEN
+        BackofficeException failure = discoveryConflict(List.of(COURSE));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        assertEquals(1.0, conflictCount());
+    }
+
+    @Test
+    @DisplayName("Standard problems at exactly 8192 UTF-8 bytes are classified")
+    void readOrganizationCourses_standardProblemAtByteLimit_throwsConflict() {
+        // GIVEN
+        cohortAnswer(COURSE, 404, paddedStandardProblem(8192));
+
+        // WHEN
+        BackofficeException failure = discoveryConflict(List.of(COURSE));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        assertEquals(1.0, conflictCount());
+    }
+
+    private static String paddedStandardProblem(int byteLength) {
+        String prefix = standardNotFound("/api/course/course-cohorts/" + COURSE).stripTrailing();
+        prefix = prefix.substring(0, prefix.length() - 1) + ",\"padding\":\"\u00e9";
+        int remaining = byteLength - (prefix + "\"}").getBytes(StandardCharsets.UTF_8).length;
+        return prefix + "x".repeat(remaining) + "\"}";
+    }
+
+    private double conflictCount() {
+        return metrics.counter("backoffice.reporting.platform.summary.cohort.conflicts").count();
+    }
+
     private BackofficeException discoveryConflict(List<String> courseIds) {
         return assertThrows(BackofficeException.class,
                 () -> newVerifier().readOrganizationCourses(courseIds, TestOrganizations.ORGANIZATION_ID));
@@ -342,6 +382,7 @@ class CohortCourseOrganizationVerifierTest {
         assertEquals(HttpStatus.FORBIDDEN, HttpStatus.valueOf(exception.getStatusCode().value()));
         assertEquals(BackofficeErrorCode.ORGANIZATION_MISMATCH, exception.getErrorCode());
         assertThat(exception.getMessage()).doesNotContain(COURSE);
+        assertEquals(0.0, conflictCount());
     }
 
     @ParameterizedTest
@@ -357,6 +398,7 @@ class CohortCourseOrganizationVerifierTest {
 
         // THEN
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), exception.getStatusCode().value());
+        assertEquals(0.0, conflictCount());
     }
 
     @ParameterizedTest
@@ -436,7 +478,7 @@ class CohortCourseOrganizationVerifierTest {
             assertEquals(HttpStatus.CONFLICT.value(), failure.getStatusCode().value());
             assertThat(logs.list).anySatisfy(event -> {
                 assertThat(event.getLevel()).isEqualTo(Level.WARN);
-                assertThat(event.getFormattedMessage()).contains("refused", "reported an unavailable cohort");
+                assertThat(event.getFormattedMessage()).contains("refused", "invalid or unavailable cohort association");
                 assertThat(event.getFormattedMessage()).doesNotContain(COURSE, OTHER_COURSE, "tok-courses", "Bearer");
             });
         } finally {
@@ -507,19 +549,26 @@ class CohortCourseOrganizationVerifierTest {
         bodies.add("{\"code\":\"COURSE_COHORT_NOT_FOUND\"} {}");
         bodies.add("{\"code\":\"ROUTE_NOT_FOUND\",\"code\":\"COURSE_COHORT_NOT_FOUND\"}");
         bodies.add("{\"code\":\"COURSE_COHORT_NOT_FOUND\",\"padding\":\"" + "x".repeat(8192) + "\"}");
+        bodies.add(paddedStandardProblem(8193));
+        bodies.add("{\"code\":\"COURSE_COHORT_NOT_FOUND\",\"status\":403}");
+        bodies.add("{\"code\":\"COURSE_COHORT_NOT_FOUND\",\"code\":\"ROUTE_NOT_FOUND\"}");
+        bodies.add(valid.toString().replace("\"status\":404", "\"status\":404,\"status\":403"));
         return bodies.stream();
     }
 
     @Test
-    @DisplayName("A registered id that is not a UUID is skipped without asking Courses")
-    void readOrganizationCourses_notAUuid_isSkipped() {
+    @DisplayName("An invalid registered identifier blocks the report before querying Courses")
+    void readOrganizationCourses_notAUuid_throwsConflictWithoutRemoteRead() {
+        // GIVEN
+        String invalid = "legacy-course";
+
         // WHEN
-        List<CourseSummaryItemDto> read = newVerifier().readOrganizationCourses(
-                List.of("legacy-course"), TestOrganizations.ORGANIZATION_ID);
+        BackofficeException failure = discoveryConflict(List.of(COURSE, invalid));
 
         // THEN
-        assertThat(read).isEmpty();
-        gateway.verify(0, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/legacy-course")));
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        assertEquals(1.0, conflictCount());
+        gateway.verify(0, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/" + COURSE)));
     }
 
     @Test

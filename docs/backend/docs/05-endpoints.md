@@ -442,11 +442,18 @@ plataforma (tpi-api-gateway#94); el resto de `/reports/exports/**` sigue siendo 
 - Solo sesión de plataforma: una sesión de organización recibe 403, aunque tenga el rol `ADMIN` legacy.
 - El pedido no lleva cursos. Backoffice toma los cursos que Cursos publicó para la organización
   (`reporting.course_organization`, poblada por los eventos de curso) y lee cada uno de course-service con el token
-  de servicio de esa organización. Ante una ausencia reconocida, se detiene la solicitud con 409
-  `BACKOFFICE_EXPORT_COHORT_UNAVAILABLE`: no se omite la cohorte ni se crea un PDF parcial. Un curso que nunca
-  emitió un evento no aparece.
-- **Firma de ausencia:** HTTP 404 con un único objeto JSON (hasta 8 KiB, sin claves duplicadas ni contenido
-  sobrante) y código `COURSE_COHORT_NOT_FOUND`, o `NOT_FOUND` con `status` entero 404, `type`
+  de servicio de esa organización **antes** de filtrar por período. Un ID registrado inválido o una sola
+  cohorte que Cursos no puede resolver (inactiva, inexistente o fuera del alcance de la organización)
+  detiene la solicitud con 409 `BACKOFFICE_EXPORT_COHORT_UNAVAILABLE`, incluso si la cohorte quedaría
+  fuera del período. No se crea el job ni se genera un PDF parcial. No reintentar hasta revisar las
+  asociaciones y resolver el bloqueo. Un curso que nunca emitió un evento no aparece.
+- El 409 devuelve `application/problem+json` con `status: 409`, `code: BACKOFFICE_EXPORT_COHORT_UNAVAILABLE`
+  y un `detail` que indica revisar las asociaciones. No incluye el identificador de la cohorte.
+- **Firma de ausencia:** HTTP 404 con un único objeto JSON UTF-8, sin claves duplicadas ni contenido
+  sobrante. El clasificador solo analiza hasta 8 KiB del cuerpo **ya recibido**: no limita la recepción
+  ni el almacenamiento en memoria del cliente HTTP. El código dedicado `COURSE_COHORT_NOT_FOUND` admite
+  campos adicionales y no requiere la firma estándar; si incluye `status`, debe ser el entero 404.
+  El código `NOT_FOUND` exige `status` entero 404, `type`
   `https://tpi.utn.frc/errors/resource-not-found`, `detail` igual a `Course Cohort not found` e `instance`
   exactamente igual a la ruta solicitada, sin query. Si el Gateway reescribe esa ruta, no se presume que la
   respuesta corresponde a la cohorte: un 404 no reconocido u otra falla de Cursos sigue siendo 503.

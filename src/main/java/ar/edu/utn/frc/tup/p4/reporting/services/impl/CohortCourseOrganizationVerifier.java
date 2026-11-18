@@ -24,6 +24,8 @@ import org.springframework.web.client.RestClientException;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,8 +67,11 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     /** Exact problem type published by Courses for absent resources. */
     private static final String RESOURCE_NOT_FOUND_TYPE = "https://tpi.utn.frc/errors/resource-not-found";
 
-    /** Maximum size in bytes of a response eligible for cohort-error classification. */
+    /** Maximum number of already-buffered bytes to parse as a cohort error. */
     private static final int MAX_PROBLEM_BYTES = 8192;
+
+    /** Counter for reports blocked by unavailable or invalid cohort associations. */
+    private static final String COHORT_CONFLICT_COUNTER = "backoffice.reporting.platform.summary.cohort.conflicts";
 
     /** Reads only the problem bodies of rejected cohort lookups. */
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -111,9 +116,14 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     @Override
     public List<CourseSummaryItemDto> readOrganizationCourses(final List<String> courseIds,
                                                               final UUID organizationId) {
+        for (String courseId : courseIds) {
+            if (!CanonicalUuids.isCanonical(courseId)) {
+                throw platformCohortUnavailable();
+            }
+        }
         final Map<String, CourseSummaryItemDto> found = new LinkedHashMap<>();
         for (String courseId : courseIds) {
-            if (CanonicalUuids.isCanonical(courseId) && !found.containsKey(courseId)) {
+            if (!found.containsKey(courseId)) {
                 final T02CourseCohortDto cohort = findCohort(courseId, organizationId)
                         .orElseThrow(this::platformCohortUnavailable);
                 found.put(courseId, toCourse(courseId, cohort));
@@ -185,21 +195,37 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
         if (body.length == 0 || body.length > MAX_PROBLEM_BYTES) {
             return false;
         }
-        try (JsonParser parser = JSON.getFactory().createParser(rejected.getResponseBodyAsString())) {
-            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            final JsonNode problem = JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(parser);
-            return problem != null && problem.isObject()
-                    && (hasText(problem, CODE_FIELD, COHORT_NOT_FOUND_CODE)
-                        || isStandardCohortAbsence(problem, requestedResourcePath));
+        try {
+            final String utf8 = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(body)).toString();
+            return matchesCohortProblem(utf8, requestedResourcePath);
         } catch (IOException unreadable) {
             return false;
         }
     }
 
+    private static boolean matchesCohortProblem(final String body, final String requestedResourcePath) throws IOException {
+        try (JsonParser parser = JSON.getFactory().createParser(body)) {
+            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            final JsonNode problem = JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(parser);
+            return problem != null && problem.isObject()
+                    && (matchesDedicatedAbsence(problem)
+                        || isStandardCohortAbsence(problem, requestedResourcePath));
+        }
+    }
+
+    // The legacy code does not require the standard signature, but a supplied status must agree with HTTP 404.
+    private static boolean matchesDedicatedAbsence(final JsonNode problem) {
+        return hasText(problem, CODE_FIELD, COHORT_NOT_FOUND_CODE)
+                && (!problem.has("status") || isNotFoundStatus(problem.get("status")));
+    }
+
+    private static boolean isNotFoundStatus(final JsonNode status) {
+        return status != null && status.isIntegralNumber() && status.canConvertToInt()
+                && status.intValue() == HttpStatus.NOT_FOUND.value();
+    }
+
     private static boolean isStandardCohortAbsence(final JsonNode problem, final String requestedResourcePath) {
-        final JsonNode status = problem.get("status");
-        return requestedResourcePath != null && status != null && status.isIntegralNumber() && status.canConvertToInt()
-                && status.intValue() == HttpStatus.NOT_FOUND.value()
+        return requestedResourcePath != null && isNotFoundStatus(problem.get("status"))
                 && hasText(problem, CODE_FIELD, STANDARD_NOT_FOUND_CODE)
                 && hasText(problem, "detail", COHORT_NOT_FOUND_DETAIL)
                 && hasText(problem, "type", RESOURCE_NOT_FOUND_TYPE)
@@ -207,10 +233,10 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     }
 
     private BackofficeException platformCohortUnavailable() {
-        metrics.counter("backoffice.reporting.platform.summary.cohort.conflicts").increment();
-        log.warn("Platform organization report refused because Courses reported an unavailable cohort");
+        metrics.counter(COHORT_CONFLICT_COUNTER).increment();
+        log.warn("Platform organization report refused because of an invalid or unavailable cohort association");
         return new BackofficeException(HttpStatus.CONFLICT, BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE,
-                "A registered cohort is unavailable. Review the organization's cohort associations before retrying.");
+                "A registered cohort is invalid or unavailable. Review the organization's cohort associations before retrying.");
     }
 
     private static boolean hasText(final JsonNode problem, final String field, final String expected) {

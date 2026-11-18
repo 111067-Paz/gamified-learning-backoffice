@@ -2,12 +2,21 @@
 
 This is **operator-only tooling, not an automatic production repair**. Deploy the consumer prevention and V181 schema first. Do not run apply merely because preview returns a candidate. The report layout, frontend and authorization are unchanged.
 
-## Safety contract
+## Diagnose a blocked platform export
 
-A platform export that returns `409 BACKOFFICE_EXPORT_COHORT_UNAVAILABLE` did not create a job. The error does not
-prove that an ownership row is wrong: Courses can return the same resource error for an inactive, missing or invisible
-cohort. Use the approved read-only preview and validate each candidate before any repair. A routing or dependency error
-can still return 503.
+A platform export that returns `409 BACKOFFICE_EXPORT_COHORT_UNAVAILABLE` did not create a job. One invalid or
+unavailable cohort association blocks the entire report, even outside the requested period: the associations are
+checked before period filtering. Do not retry until the blocker is resolved.
+
+1. Use the read-only preview below to identify potential enrollment-key contamination for the affected organization.
+2. Confirm each candidate with Courses and verify ownership and references before requesting repair approval.
+3. If the preview does not explain the conflict, reconcile the registered ownership list with the authoritative
+   cohort list for the same organization. An invalid identifier, a legitimate inactive cohort or an invisible
+   resource is not automatically an enrollment-key repair candidate. Coordinate those cases with Courses.
+
+A routing or dependency error can still return 503.
+
+## Safety contract
 
 - Ownership rows remain retained. Quarantine sets `invalidated_at` and its reason; the entity restriction hides them from normal ORM readers. Native SQL does not inherit Hibernate restrictions.
 - The journal retains the original owner/registration, source event, approved replacement, review reference, batch and database operator. It is not exposed to `PUBLIC` or `backoffice_rls`, including V20's inherited default SELECT grant.
