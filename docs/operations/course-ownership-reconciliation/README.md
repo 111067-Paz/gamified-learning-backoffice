@@ -4,6 +4,11 @@ This is **operator-only tooling, not an automatic production repair**. Deploy th
 
 ## Safety contract
 
+A platform export that returns `409 BACKOFFICE_EXPORT_COHORT_UNAVAILABLE` did not create a job. The error does not
+prove that an ownership row is wrong: Courses can return the same resource error for an inactive, missing or invisible
+cohort. Use the approved read-only preview and validate each candidate before any repair. A routing or dependency error
+can still return 503.
+
 - Ownership rows remain retained. Quarantine sets `invalidated_at` and its reason; the entity restriction hides them from normal ORM readers. Native SQL does not inherit Hibernate restrictions.
 - The journal retains the original owner/registration, source event, approved replacement, review reference, batch and database operator. It is not exposed to `PUBLIC` or `backoffice_rls`, including V20's inherited default SELECT grant.
 - Apply and rollback require a separately authorized **superuser/BYPASSRLS maintenance operator** with table privileges. The scripts do not grant that role or bypass application authorization. Cross-tenant checks must not run under filtered RLS visibility.

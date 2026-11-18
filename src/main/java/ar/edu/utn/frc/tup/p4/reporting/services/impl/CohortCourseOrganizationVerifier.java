@@ -14,6 +14,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -35,8 +36,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * Reads each course from course-service under the organization (token and
  * organization_id) and keeps the name, status and dates it answers. Only its
  * dedicated cohort 404 or a strictly matched standard cohort-resource 404 is
- * treated as absent. Explicit selections reject absence (403); discovery can
- * omit it. Other failures, including generic Gateway 404s, remain 503.
+ * treated as absent. Explicit selections reject absence (403); platform
+ * discovery refuses an incomplete report (409). Other failures, including generic Gateway 404s, remain 503.
  * Logs carry bounded counts and statuses, never an id or a response payload.
  */
 @Slf4j
@@ -64,7 +65,10 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     /** Exact problem type published by Courses for absent resources. */
     private static final String RESOURCE_NOT_FOUND_TYPE = "https://tpi.utn.frc/errors/resource-not-found";
 
-    /** Reads the error code of a rejected read. */
+    /** Maximum size in bytes of a response eligible for cohort-error classification. */
+    private static final int MAX_PROBLEM_BYTES = 8192;
+
+    /** Reads only the problem bodies of rejected cohort lookups. */
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** Client of course-service, without a token: each call signs its own. */
@@ -75,6 +79,9 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
 
     /** Audience, scope and path of the read of a cohort. */
     private final T02ClientProperties properties;
+
+    /** Records platform export conflicts without tenant or course labels. */
+    private final MeterRegistry metrics;
 
     /**
      * {@inheritDoc}
@@ -105,20 +112,12 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     public List<CourseSummaryItemDto> readOrganizationCourses(final List<String> courseIds,
                                                               final UUID organizationId) {
         final Map<String, CourseSummaryItemDto> found = new LinkedHashMap<>();
-        int unavailableCount = 0;
         for (String courseId : courseIds) {
             if (CanonicalUuids.isCanonical(courseId) && !found.containsKey(courseId)) {
-                final Optional<T02CourseCohortDto> cohort = findCohort(courseId, organizationId);
-                if (cohort.isPresent()) {
-                    found.put(courseId, toCourse(courseId, cohort.get()));
-                } else {
-                    unavailableCount++;
-                }
+                final T02CourseCohortDto cohort = findCohort(courseId, organizationId)
+                        .orElseThrow(this::platformCohortUnavailable);
+                found.put(courseId, toCourse(courseId, cohort));
             }
-        }
-        if (unavailableCount > 0) {
-            log.warn("Organization report discovery omitted unavailable cohorts: requested={} included={} unavailable={}",
-                    courseIds.size(), found.size(), unavailableCount);
         }
         return new ArrayList<>(found.values());
     }
@@ -150,8 +149,8 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
             return Optional.of(cohort);
         } catch (HttpClientErrorException rejected) {
             if (rejected.getStatusCode().isSameCodeAs(HttpStatus.NOT_FOUND)
-                    && isForeignCohort(rejected, requestedResourcePath.get())) {
-                log.debug("Courses cohort-resource absence recognized; caller policy decides rejection or discovery omission");
+                    && isCohortAbsent(rejected, requestedResourcePath.get())) {
+                log.debug("Courses cohort-resource absence recognized; the report request will be rejected");
                 return Optional.empty();
             }
             throw failureOf(rejected, scope, organizationId);
@@ -179,39 +178,39 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
         return unavailable(rejected);
     }
 
-    // Preserve the dedicated contract, then narrowly recognize the observed
-    // standard response. The instance must name this exact requested resource.
-    private static boolean isForeignCohort(final HttpClientErrorException rejected, final String requestedResourcePath) {
-        try {
-            final JsonNode problem = JSON.readTree(rejected.getResponseBodyAsString());
-            final JsonNode code = problem == null ? null : problem.get(CODE_FIELD);
-            if (code != null && code.isTextual() && COHORT_NOT_FOUND_CODE.equals(code.textValue())) {
-                return true;
-            }
-            if (requestedResourcePath == null || problem == null || !problem.isObject()
-                    || !hasText(problem, CODE_FIELD, STANDARD_NOT_FOUND_CODE)) {
-                return false;
-            }
-            return isStandardCohortAbsence(rejected.getResponseBodyAsString(), requestedResourcePath);
+    // Both contracts require one small, well-formed JSON object. The standard
+    // contract additionally requires the exact resource signature and path.
+    private static boolean isCohortAbsent(final HttpClientErrorException rejected, final String requestedResourcePath) {
+        final byte[] body = rejected.getResponseBodyAsByteArray();
+        if (body.length == 0 || body.length > MAX_PROBLEM_BYTES) {
+            return false;
+        }
+        try (JsonParser parser = JSON.getFactory().createParser(rejected.getResponseBodyAsString())) {
+            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            final JsonNode problem = JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(parser);
+            return problem != null && problem.isObject()
+                    && (hasText(problem, CODE_FIELD, COHORT_NOT_FOUND_CODE)
+                        || isStandardCohortAbsence(problem, requestedResourcePath));
         } catch (IOException unreadable) {
             return false;
         }
     }
 
-    // A local strict reader rejects duplicate fields and trailing documents only
-    // for the new standard branch, without changing application or legacy parsing.
-    private static boolean isStandardCohortAbsence(final String body, final String requestedResourcePath) throws IOException {
-        try (JsonParser parser = JSON.getFactory().createParser(body)) {
-            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            final JsonNode problem = JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(parser);
-            final JsonNode status = problem.get("status");
-            return status != null && status.isIntegralNumber() && status.canConvertToInt()
-                    && status.intValue() == HttpStatus.NOT_FOUND.value()
-                    && hasText(problem, CODE_FIELD, STANDARD_NOT_FOUND_CODE)
-                    && hasText(problem, "detail", COHORT_NOT_FOUND_DETAIL)
-                    && hasText(problem, "type", RESOURCE_NOT_FOUND_TYPE)
-                    && hasText(problem, "instance", requestedResourcePath);
-        }
+    private static boolean isStandardCohortAbsence(final JsonNode problem, final String requestedResourcePath) {
+        final JsonNode status = problem.get("status");
+        return requestedResourcePath != null && status != null && status.isIntegralNumber() && status.canConvertToInt()
+                && status.intValue() == HttpStatus.NOT_FOUND.value()
+                && hasText(problem, CODE_FIELD, STANDARD_NOT_FOUND_CODE)
+                && hasText(problem, "detail", COHORT_NOT_FOUND_DETAIL)
+                && hasText(problem, "type", RESOURCE_NOT_FOUND_TYPE)
+                && hasText(problem, "instance", requestedResourcePath);
+    }
+
+    private BackofficeException platformCohortUnavailable() {
+        metrics.counter("backoffice.reporting.platform.summary.cohort.conflicts").increment();
+        log.warn("Platform organization report refused because Courses reported an unavailable cohort");
+        return new BackofficeException(HttpStatus.CONFLICT, BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE,
+                "A registered cohort is unavailable. Review the organization's cohort associations before retrying.");
     }
 
     private static boolean hasText(final JsonNode problem, final String field, final String expected) {

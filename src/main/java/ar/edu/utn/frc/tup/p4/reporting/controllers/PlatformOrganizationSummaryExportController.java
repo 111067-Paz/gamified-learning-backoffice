@@ -82,6 +82,7 @@ public class PlatformOrganizationSummaryExportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = "404", description = "Unknown organization",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = "409", description = "A registered cohort is unavailable; no job is created"),
             @ApiResponse(responseCode = "422", description = "No course in the period (`BACKOFFICE_EXPORT_NO_DATA`)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = "503", description = "course-service could not answer, or the course "
