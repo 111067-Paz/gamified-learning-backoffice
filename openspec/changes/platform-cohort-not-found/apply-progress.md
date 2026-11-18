@@ -26,3 +26,7 @@
 - This source patch alone does not establish report recovery. Correct historical ownership through separately approved reconciliation; do not simply sweep all candidates or skip arbitrary errors.
 - Sequential enumeration still exists. Without repair, 290 unnecessary requests could cause a Gateway timeout; after a timeout a job might finish later, so do not instruct callers to retry blindly.
 - Keep the PR draft and the SDD change unarchived until source-valid Java and authorized report checks pass. Historical Python/SQL results do not validate this new Java classifier.
+
+## Delivery
+- Sources committed as21202a69f5 and published in draft backend PR https://github.com/111067-Paz/gamified-learning-backoffice/pull/427 to develop.
+- No deployment/data repair performed. Java execution remains blocked; do not archive or declare incident recovery.

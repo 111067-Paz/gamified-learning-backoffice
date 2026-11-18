@@ -92,3 +92,6 @@ All Java rows below are **UNVERIFIED**, even where source and tests match the re
 ## Handoff
 
 Proceed only with a truthful **draft backend PR** linked to #426. After an explicitly permitted Java run, re-run focused verification and record actual results. After separately approved repair, validate report content/download and latency in an authorized environment. Do not claim production restoration or archive this change on static review alone.
+
+## Delivery update
+The orchestrator accepted the report and published draft PR [#427](https://github.com/111067-Paz/gamified-learning-backoffice/pull/427), implementation commit21202a69f5, to develop with type:bug and size:exception. Source logic did not change after this independent review. The runtime gate and operational warnings remain open; no production recovery is claimed.

@@ -8,7 +8,10 @@ delivery:
   branch: fix/platform-export-cohort-not-found
   target: develop
   single_backend_pr: true
-  state: draft-until-runtime-verified
+  state: draft-opened-runtime-unverified
+  pr_number: 427
+  pr_url: https://github.com/111067-Paz/gamified-learning-backoffice/pull/427
+  implementation_commit: 21202a69f5
 phases:
   proposal:
     status: complete

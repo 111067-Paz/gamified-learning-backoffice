@@ -38,11 +38,16 @@ Chain strategy: size-exception
 - [x] 3.5 Produce verification report and apply evidence; keep runtime gates open and do not archive as verified.
 
 ## Phase 4: Delivery
-- [ ] 4.1 Commit the focused fix/tests/artifacts with Spanish Conventional Commits, no AI attribution.
-- [ ] 4.2 Open one backend **draft** PR to `develop`, linking `Closes #426` and explicit unexecuted verification/operational limits.
-- [ ] 4.3 Report PR URL and pending gates. No production repair, quarantine, cohort activation or frontend/PDF/permissions changes.
+- [x] 4.1 Commit the focused fix/tests/artifacts with Spanish Conventional Commits, no AI attribution.
+- [x] 4.2 Open one backend **draft** PR to `develop`, linking `Closes #426` and explicit unexecuted verification/operational limits.
+- [x] 4.3 Report PR URL and pending gates. No production repair, quarantine, cohort activation or frontend/PDF/permissions changes.
 
 ## Known current facts versus historical evidence
 - Current merged Java reconciliation tests replace the historical Python runner; neither was executed for this patch.
 - V181 is already deployed. Journal/invalidation counts observed by the parent remain zero; no repair is authorized here.
 - The observed 431ms backend 503 is attributable to the structured 404 classifier mismatch; a future latency failure remains a separate risk, not the measured cause of that request.
+
+## Delivery
+- Draft backend PR: https://github.com/111067-Paz/gamified-learning-backoffice/pull/427, targeting develop and closing #426 on merge.
+- Implementation commit: 21202a69f5. One PR; type:bug and size:exception.
+- Task3.3 remains blocked. Production data repair and full report recovery are not claimed.
