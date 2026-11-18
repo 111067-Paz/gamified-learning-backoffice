@@ -1,0 +1,50 @@
+change: platform-cohort-not-found
+issue: 426
+base_commit: c0b96ed3c0
+artifact_store: openspec
+execution_mode: auto
+delivery_strategy: exception-ok
+delivery:
+  branch: fix/platform-export-cohort-not-found
+  target: develop
+  single_backend_pr: true
+  state: draft-until-runtime-verified
+phases:
+  proposal:
+    status: complete
+    artifact: proposal.md
+  spec:
+    status: complete
+    artifact: specs/cohort-resource-error-classification/spec.md
+  design:
+    status: complete
+    artifact: design.md
+  tasks:
+    status: complete
+    artifact: tasks.md
+  apply:
+    status: source-complete-runtime-blocked
+    artifact: apply-progress.md
+  verify:
+    status: blocked-runtime-gate
+    artifact: verify-report.md
+  archive:
+    status: blocked-by-verification-gate
+gates:
+  strict_tdd: enabled
+  source_valid_java_execution:
+    status: blocked
+    reason: Compilation and builds prohibited; no runtime pass claimed.
+  static_review:
+    status: source-reviewed-runtime-unverified
+  production_reconciliation:
+    status: not-authorized
+  full_report_recovery:
+    status: not-established
+    reasons:
+      - 290 proven contaminated ownership mappings remain pending approved reconciliation.
+      - Sequential discovery latency requires measurement after repair.
+notes:
+  - Current merged baseline already removed the Python runner and includes Java reconciliation tests.
+  - Preserve dedicated cohort error compatibility and explicit-selection rejection.
+  - Recognize only the complete standard resource signature and exact requested instance.
