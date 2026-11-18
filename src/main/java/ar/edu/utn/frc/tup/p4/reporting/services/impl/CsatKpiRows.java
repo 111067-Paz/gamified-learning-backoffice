@@ -23,6 +23,16 @@ final class CsatKpiRows {
             "Alumnos habilitados", "Envíos", "Participación (%)",
             "NPS", "Promotores (%)", "Pasivos (%)", "Detractores NPS (%)", "Respuestas NPS");
 
+    /**
+     * Column headers of the PDF, in the order of the file: shorter, so the
+     * nineteen columns fit a landscape page without breaking a word.
+     */
+    static final List<String> PRINTED_HEADERS = List.of(
+            "Curso", "Estado", "Satisf. (%)", "Detract. (%)", "Resp.", "Abst.",
+            "1 estr.", "2 estr.", "3 estr.", "4 estr.", "5 estr.",
+            "Habilit.", "Envíos", "Particip. (%)",
+            "NPS", "Prom. (%)", "Pasivos (%)", "Detract. NPS (%)", "Resp. NPS");
+
     /** Zero-based columns a spreadsheet stores as numbers: from 2 to 18. */
     static final Set<Integer> NUMERIC_COLUMNS = Set.of(
             2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18);

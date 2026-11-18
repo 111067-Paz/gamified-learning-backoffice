@@ -27,7 +27,8 @@ import java.util.Objects;
  * Known limit: Helvetica is not embedded and uses WinAnsi (Latin-1), so
  * characters outside it (emoji, CJK, some symbols) are dropped from cells.
  * A report that carries its information gets a cover and a footer: see
- * {@link PdfReportCover} and {@link PdfReportFooter}.
+ * {@link PdfReportCover} and {@link PdfReportFooter}; one whose layout is
+ * readable draws its table with {@link PdfReadableTable}.
  */
 @Service
 @NoArgsConstructor
@@ -85,6 +86,11 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
             document.open();
             if (meta != null) {
                 PdfReportCover.add(document, meta);
+            }
+            if (meta != null && meta.tableLayout().readable()) {
+                document.add(PdfReadableTable.build(textsOf(headers), rowsOf(rows),
+                        meta.tableLayout(), ReportTexts.of(meta.language())));
+                return;
             }
             final int columnCount = resolveColumnCount(headers, rows);
             if (columnCount == 0 || rows == null
@@ -207,6 +213,14 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
         cell.setBorderColor(PdfStyle.BORDER_COLOR);
         cell.setPadding(DATA_PADDING);
         return cell;
+    }
+
+    private static List<String> textsOf(final List<String> headers) {
+        return headers == null ? List.of() : headers;
+    }
+
+    private static List<List<String>> rowsOf(final List<List<String>> rows) {
+        return rows == null ? List.of() : rows;
     }
 
     private static String textOf(final String value) {

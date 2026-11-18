@@ -44,6 +44,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.AlertBreachTracker;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.ParameterAuditRows;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.ReportTexts;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -322,9 +323,27 @@ class AuditOwnActionsIntegrationTest {
                 .map(entry -> entry.getId().toString()).toList());
         assertThat(page.path("total").asInt()).isEqualTo(expected.size());
         assertThat(page.path("sort_applied").asBoolean()).isTrue();
-        assertThat(exported).containsExactlyElementsOf(expected.stream().map(entry -> List.of(
-                entry.getEventType(), entry.getEntityType(), entry.getEntityKey(), entry.getEntityLabel(), "",
-                "{\"enabled\":true}", "", entry.getActorName(), exportedDate(entry))).toList());
+        // The export words its cells and leaves report exports out unless the filter names them.
+        ReportTexts texts = ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE);
+        boolean exportsAsked = query.getEventType() != null && query.getEventType().contains("REPORT_EXPORTED");
+        assertThat(exported).containsExactlyElementsOf(expected.stream()
+                .filter(entry -> exportsAsked || !"REPORT_EXPORTED".equals(entry.getEventType()))
+                .map(entry -> List.of(exportedDate(entry), texts.get("audit.event." + entry.getEventType()),
+                        texts.get("audit.entity." + entry.getEntityType()), resource(entry), "",
+                        "Habilitado: Sí", "", entry.getActorName())).toList());
+    }
+
+    /** The resource as the export words it: the name and its key, or the key alone.
+     * @param entry stored audit entry
+     * @return expected resource cell
+     */
+    private static String resource(AuditEntry entry) {
+        String label = entry.getEntityLabel() == null ? "" : entry.getEntityLabel().trim();
+        String key = entry.getEntityKey();
+        if ("REPORT_EXPORT".equals(entry.getEntityType())) {
+            return ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE).get("audit.export_type." + key);
+        }
+        return label.isEmpty() || label.equalsIgnoreCase(key) ? key : label + " (" + key + ")";
     }
 
     /** Keeps reason search compatible while phase-two writers use null.
@@ -603,10 +622,11 @@ class AuditOwnActionsIntegrationTest {
         List<List<String>> exported = exportRows.build(AuditHistoryFilter.of(query), ORGANIZATION);
         // THEN
         assertThat(ids(page)).isNotEmpty().containsExactlyElementsOf(expected);
+        ReportTexts texts = ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE);
         assertThat(exported).hasSize(expected.size()).allSatisfy(row -> {
-            assertThat(row.getFirst()).isEqualTo(type.getFirst());
-            assertThat(row.get(1)).isEqualTo(type.get(1));
-            assertThat(row.get(2)).isEqualTo(type.get(2));
+            assertThat(row.get(1)).isEqualTo(texts.get("audit.event." + type.getFirst()));
+            assertThat(row.get(2)).isEqualTo(texts.get("audit.entity." + type.get(1)));
+            assertThat(row.get(3)).contains(type.get(2));
         });
     }
 

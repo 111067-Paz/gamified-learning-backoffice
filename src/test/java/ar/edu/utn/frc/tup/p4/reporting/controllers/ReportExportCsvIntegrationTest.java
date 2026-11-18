@@ -100,7 +100,7 @@ class ReportExportCsvIntegrationTest {
     private static final String PERIOD_CELL = "01/10/2026 – 28/10/2026";
     private static final Map<String, String> RISK_LABELS =
             Map.of("RED", "Riesgo alto", "YELLOW", "Riesgo medio", "GREEN", "Riesgo bajo");
-    private static final String AUDIT_HEADER = "Evento,Entidad,Clave,Nombre,Antes,Despues,Motivo,Modificado por,Fecha";
+    private static final String AUDIT_HEADER = "Fecha,Evento,Tipo,Recurso,Antes,Después,Motivo,Responsable";
 
     /** Real PostgreSQL, same image as the project compose. */
     @Container
@@ -472,10 +472,10 @@ class ReportExportCsvIntegrationTest {
         // THEN no UUID reaches the file, wherever it came from, seeded rows included
         assertThat(text).doesNotContainPattern(UUID_SHAPE.pattern());
         assertThat(linesOf(download).get(0)).isEqualTo(AUDIT_HEADER);
-        // THEN the identifiers became a marker, the user author is neutral and the platform author is kept
+        // THEN the identifiers became a marker, the user author is not identified and the platform is named
         assertThat(text).contains("[id]");
-        assertThat(rowWith(download, "ticket")).contains("Usuario sin nombre");
-        assertThat(rowWith(download, "platform alignment")).contains("SYSTEM_ALIGN");
+        assertThat(rowWith(download, "ticket")).contains("Responsable no identificado");
+        assertThat(rowWith(download, "platform alignment")).contains("Sistema");
     }
 
     @ParameterizedTest(name = "{0}")

@@ -216,7 +216,15 @@ estrictamente por organización (`organization_id NOT NULL`): las mutaciones pur
 plataforma sin cabecera `X-Organization-Id` quedan fuera de `audit_entry` (el omite emite `WARN` y suma la métrica
 `backoffice_audit_skipped_total`). La exportación `PARAMETERS_AUDIT` (`CSV`, `PDF` y `XLSX`) **sí aplica** los mismos
 filtros que `GET /audit` (`resource`, `actor_id`, `event_type`, `entity_type`, `course_id`, `from`, `to`, `q` y
-`sort`) con tope de `20 000` filas (422 `BACKOFFICE_REPORT_TOO_LARGE` si los supera).
+`sort`) con tope de `20 000` filas (422 `BACKOFFICE_REPORT_TOO_LARGE` si los supera). Deja fuera las propias
+exportaciones de reportes (`REPORT_EXPORTED`) salvo que `event_type` las pida; esa exclusión vale en la consulta, así
+que también la respetan el chequeo de datos (422 `BACKOFFICE_EXPORT_NO_DATA`) y el tope.
+
+**Contrato del archivo (cambió con #423).** Las columnas son 8, con los encabezados en el idioma del pedido:
+`Fecha, Evento, Tipo, Recurso, Antes, Después, Motivo, Responsable` (antes 9: `Evento, Entidad, Clave, Nombre,
+Antes, Despues, Motivo, Modificado por, Fecha`). El evento y el tipo salen en palabras y no como código, el recurso
+une nombre y clave como «Nombre (CLAVE)», y Antes/Después son texto legible en lugar de JSON, sin los campos `id`
+ni `*_id`. Es un archivo para personas: quien necesite los códigos y el JSON originales los tiene en `GET /audit`.
 
 ## Gobernanza LLM
 

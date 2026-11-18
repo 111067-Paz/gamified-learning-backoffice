@@ -27,6 +27,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.impl.DynamicReportRows;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.JpaProcessedEventRegistry;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.ParameterAuditRows;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.ReportDatasetFormatter;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.ReportTexts;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditEvent;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditEventParser;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CourseAuditParseResult;
@@ -453,28 +454,25 @@ class AdministrativeAuditCourseEventsIntegrationTest {
         AuditHistoryFilter filter = AuditHistoryFilter.of(AuditQueryDto.builder().courseId(course).build());
         JsonNode page = request(audit().param("courseId", course.toString()).param("sort", "occurred_at,desc"));
         assertMatches(page, row -> course.equals(row.getCourse()));
+        ReportTexts texts = ReportTexts.of(ReportTexts.DEFAULT_LANGUAGE);
         List<List<String>> expected = new ArrayList<>();
         for (JsonNode item : page.path("items")) {
-            expected.add(List.of(item.path("event_type").asText(), item.path("entity_type").asText(),
-                    item.path("entity_key").asText(), item.path("summary_label").asText(),
-                    exportSnapshot(item.path("old_value")), exportSnapshot(item.path("new_value")),
-                    item.path("reason").asText(""), item.path("actor_name").asText("Usuario sin nombre"),
-                    EXPORT_DATE.format(Instant.parse(item.path("occurred_at").asText()))));
+            expected.add(List.of(EXPORT_DATE.format(Instant.parse(item.path("occurred_at").asText())),
+                    texts.get("audit.event." + item.path("event_type").asText()),
+                    texts.get("audit.entity." + item.path("entity_type").asText()),
+                    item.path("reason").asText("")));
         }
         // WHEN
         List<List<String>> actual = exports.getRows(ExportType.PARAMETERS_AUDIT, course.toString(),
                 OffsetDateTime.ofInstant(BASE, ZoneOffset.UTC), filter, ORGANIZATION);
-        // THEN
-        assertThat(actual).containsExactlyElementsOf(expected);
+        // THEN: same rows in the same order, worded, without JSON nor identifiers
+        // Date, event, type and reason as the endpoint answers them; the author is never an identifier
+        assertThat(actual).map(row -> List.of(row.get(0), row.get(1), row.get(2), row.get(6)))
+                .containsExactlyElementsOf(expected);
+        assertThat(actual).allSatisfy(row -> assertThat(row.get(7)).isNotBlank().doesNotContainPattern(UUID_TEXT));
         assertThat(actual).hasSize(FIXTURES.size() * VARIANTS);
-    }
-
-    /** Applies the export's documented identifier masking to an HTTP snapshot.
-     * @param value snapshot from the public read response
-     * @return expected JSON cell, empty for a missing snapshot
-     */
-    private static String exportSnapshot(JsonNode value) {
-        return value.isNull() ? "" : UUID_TEXT.matcher(value.toString()).replaceAll("[id]");
+        assertThat(actual).allSatisfy(row -> assertThat(String.join(" ", row))
+                .doesNotContain("{", "_id").doesNotContainPattern(UUID_TEXT));
     }
 
     /** Parses real envelopes with controlled course and time variants.
