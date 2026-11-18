@@ -104,6 +104,9 @@ public class CourseEventConsumer {
     /** Rejects course identifiers that were already attributed to another organization. */
     private final CourseOrganizationGuard courseOrganizationGuard;
 
+    /** Distinguishes enrollment partition keys from payload cohort ownership. */
+    private final CourseEventIdentityResolver courseEventIdentityResolver;
+
     /** Idempotency registry used to discard duplicate events (US-08 T3). */
     private final ProcessedEventRegistry processedEventRegistry;
 
@@ -154,7 +157,7 @@ public class CourseEventConsumer {
      * Eligible non-duplicate events resolve names before the write transaction
      * so directory I/O stays outside database locks.
      *
-     * @param record the Kafka record (key = courseId, value = envelope)
+     * @param record Kafka record: key per event contract, value = envelope
      */
     @KafkaListener(
             topics = "${ingestion.topics.courses-events}",
@@ -324,8 +327,15 @@ public class CourseEventConsumer {
             return false;
         }
 
+        String courseId;
+        try {
+            courseId = courseEventIdentityResolver.resolve(eventType, record.key(), envelope.payload());
+        } catch (IllegalArgumentException invalidIdentity) {
+            rejectInvalidCourseIdentity(record, envelope, invalidIdentity.getMessage());
+            return false;
+        }
         if (!COURSE_PRODUCERS.contains(envelope.producer()) || record.key() == null
-                || !courseOrganizationGuard.registerCourse(record.key(), envelope.organizationId())) {
+                || !courseOrganizationGuard.registerCourse(courseId, envelope.organizationId())) {
             log.error("Course event organization conflicts with its stored course ownership on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
@@ -335,6 +345,9 @@ public class CourseEventConsumer {
                     "course event organization does not match the stored course organization"));
             return false;
         }
+
+        log.debug("Accepted course ownership eventType={} eventId={} organizationId={} courseId={}",
+                eventType, eventId, envelope.organizationId(), courseId);
 
         CourseAuditParseResult audit = preparation.audit();
         boolean projectInSameTransaction = preparation.projectInSameTransaction();
@@ -378,6 +391,21 @@ public class CourseEventConsumer {
                 eventType, eventId, envelope.eventVersion());
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         return false;
+    }
+
+    /** Rejects malformed enrollment identities before ownership writes.
+     * @param record original Kafka record
+     * @param envelope envelope with its trusted organization
+     * @param reason safe contract failure detail without payload values
+     */
+    private void rejectInvalidCourseIdentity(ConsumerRecord<String, String> record,
+                                             EventEnvelope<JsonNode> envelope, String reason) {
+        log.warn("Rejected course ownership identity eventType={} eventId={} organizationId={} reason={}",
+                envelope.eventType(), envelope.eventId(), envelope.organizationId(), reason);
+        deadLetterPublisher.publish(record.topic(), record.key(), record.value(), reason);
+        ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                IngestionFailureReason.INVALID_PAYLOAD, reason));
     }
 
     /** Validates audit facts and cohort ownership before lifecycle writes.

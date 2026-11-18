@@ -379,14 +379,26 @@ class CourseEventConsumerAuditIntegrationTest {
         }
     }
 
-    /** Other course events retain their existing lifecycle-only behavior. */
-    @ParameterizedTest
-    @ValueSource(strings = {"STUDENT_ENROLLED", "COURSE_PARAMETERS_CHANGED"})
-    @DisplayName("Out-of-scope actions never create audit rows")
-    void onCourseEvent_outOfScope_keepsLifecycle(String eventType) throws IOException {
+    @Test
+    @DisplayName("Student enrollment is ingested without creating an audit row")
+    void onCourseEvent_studentEnrolled_ingestsWithoutAudit() throws IOException {
+        // GIVEN
+        ObjectNode event = fixture("student-enrolled");
+        String enrollmentId = event.path("payload").path("enrollment_id").asText();
+        // WHEN
+        publish(enrollmentId, event);
+        // THEN
+        awaitLifecycle(event);
+        assertNoProjection(event);
+        verifyNoInteractions(names);
+    }
+
+    @Test
+    @DisplayName("Course parameter changes are ingested without creating audit rows")
+    void onCourseEvent_courseParametersChanged_ingestsWithoutAudit() throws IOException {
         // GIVEN
         ObjectNode event = fixture("cohort-activated");
-        event.put("event_type", eventType);
+        event.put("event_type", "COURSE_PARAMETERS_CHANGED");
         // WHEN
         publish(COHORT, event);
         // THEN
@@ -423,7 +435,7 @@ class CourseEventConsumerAuditIntegrationTest {
     }
 
     /** Sends the fixture through Kafka.
-     * @param key ownership-checked cohort key
+     * @param key Kafka partition key required by the event type
      * @param event fixture envelope
      */
     private void publish(String key, ObjectNode event) {

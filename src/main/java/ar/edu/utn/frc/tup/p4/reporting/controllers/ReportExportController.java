@@ -131,8 +131,8 @@ public class ReportExportController {
             @ApiResponse(
                     responseCode = "503",
                     description = "Service Unavailable (`SERVICE_UNAVAILABLE`) - course-service could not verify the "
-                            + "ORGANIZATION_SUMMARY courses (down, a rejected service token, a 404 that is not its "
-                            + "COURSE_COHORT_NOT_FOUND); no job is created",
+                            + "ORGANIZATION_SUMMARY courses (down, a rejected service token, or a 404 that does not match "
+                            + "a recognized cohort resource error); no job is created",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "501",

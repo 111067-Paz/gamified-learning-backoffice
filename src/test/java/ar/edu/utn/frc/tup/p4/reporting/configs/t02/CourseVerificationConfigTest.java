@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.p4.reporting.services.CourseOrganizationVerifier;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.CohortCourseOrganizationVerifier;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.UnverifiedCourseOrganizationVerifier;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -28,6 +30,7 @@ class CourseVerificationConfigTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withBean(ObjectMapper.class, ObjectMapper::new)
+            .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
             .withUserConfiguration(ManagedRestClientBuilders.class, T01ClientConfig.class, ServiceTokenConfig.class,
                     T02ClientConfig.class, ExportNamesClientConfig.class, CourseVerificationConfig.class)
             .withPropertyValues("reporting.export.names-enabled=false");

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
@@ -18,11 +20,14 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -92,6 +97,34 @@ class PlatformOrganizationSummaryExportControllerTest {
         assertEquals(LocalDate.of(2026, 10, 1), request.getValue().getFrom());
         assertEquals(LocalDate.of(2026, 10, 31), request.getValue().getTo());
         assertEquals("en", request.getValue().getLanguage());
+    }
+
+    @Test
+    @DisplayName("POST serializes a cohort conflict without exposing the cohort or creating a job location")
+    void requestExport_unavailableCohort_returnsSanitizedProblem() throws Exception {
+        // GIVEN
+        String detail = "A registered cohort is invalid or unavailable. "
+                + "Review the organization's cohort associations before retrying.";
+        when(organizationSummaryExportService.requestPlatformExport(eq(ORGANIZATION_ID),
+                any(PlatformOrganizationSummaryRequestDto.class)))
+                .thenThrow(new BackofficeException(HttpStatus.CONFLICT,
+                        BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE,
+                        Map.of(), detail));
+
+        // WHEN
+        ResultActions response = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"from\":\"2026-10-01\",\"to\":\"2026-10-31\"}"));
+
+        // THEN
+        response.andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value(detail))
+                .andExpect(jsonPath("$.params").isEmpty())
+                .andExpect(jsonPath("$.errors").isEmpty())
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_COHORT_UNAVAILABLE"))
+                .andExpect(header().doesNotExist(HttpHeaders.LOCATION));
     }
 
     @Test
