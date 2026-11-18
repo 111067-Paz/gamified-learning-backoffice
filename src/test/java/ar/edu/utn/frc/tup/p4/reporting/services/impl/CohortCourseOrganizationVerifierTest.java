@@ -35,6 +35,7 @@ import org.springframework.web.client.RestClient;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -52,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -557,18 +559,44 @@ class CohortCourseOrganizationVerifierTest {
     }
 
     @Test
-    @DisplayName("An invalid registered identifier blocks the report before querying Courses")
-    void readOrganizationCourses_notAUuid_throwsConflictWithoutRemoteRead() {
+    @DisplayName("Malformed UTF-8 in a recognizable 404 problem fails closed without counting a cohort conflict")
+    void readOrganizationCourses_malformedUtf8_throwsUnavailable() {
         // GIVEN
-        String invalid = "legacy-course";
+        String resourcePath = "/api/course/course-cohorts/" + COURSE;
+        String problem = standardNotFound(resourcePath).stripTrailing();
+        byte[] malformed = (problem.substring(0, problem.length() - 1) + ",\"extra\":\"\u00c3(\"}")
+                .getBytes(StandardCharsets.ISO_8859_1);
+        gateway.stubFor(get(urlPathEqualTo(resourcePath)).willReturn(aResponse().withStatus(404)
+                .withHeader("Content-Type", "application/problem+json;charset=UTF-8").withBody(malformed)));
 
         // WHEN
-        BackofficeException failure = discoveryConflict(List.of(COURSE, invalid));
+        ExternalServiceUnavailableException failure = assertThrows(ExternalServiceUnavailableException.class,
+                () -> newVerifier().readOrganizationCourses(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
 
         // THEN
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), failure.getStatusCode().value());
+        assertEquals(0.0, conflictCount());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidRegisteredCourseIds")
+    @DisplayName("Invalid registered identifiers block the report without any HTTP or token calls")
+    void readOrganizationCourses_notAUuid_throwsConflictWithoutRemoteRead(List<String> registered) {
+        // WHEN
+        BackofficeException failure = discoveryConflict(registered);
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT.value(), failure.getStatusCode().value());
         assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
         assertEquals(1.0, conflictCount());
-        gateway.verify(0, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/" + COURSE)));
+        assertThat(gateway.getAllServeEvents()).isEmpty();
+        verifyNoInteractions(tokenProvider);
+    }
+
+    private static Stream<List<String>> invalidRegisteredCourseIds() {
+        return Stream.of(Arrays.asList(COURSE, null), List.of(COURSE, ""), List.of("  ", COURSE),
+                List.of(COURSE, "{" + COURSE + "}"), List.of("legacy-course", COURSE),
+                List.of(COURSE, COURSE, "legacy-course"));
     }
 
     @Test

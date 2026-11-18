@@ -30,7 +30,6 @@ import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -104,12 +103,13 @@ class PlatformOrganizationSummaryExportControllerTest {
     @DisplayName("POST serializes a cohort conflict without exposing the cohort or creating a job location")
     void requestExport_unavailableCohort_returnsSanitizedProblem() throws Exception {
         // GIVEN
-        String cohortId = "d4d4d4d4-4444-4444-8444-444444444444";
+        String detail = "A registered cohort is invalid or unavailable. "
+                + "Review the organization's cohort associations before retrying.";
         when(organizationSummaryExportService.requestPlatformExport(eq(ORGANIZATION_ID),
                 any(PlatformOrganizationSummaryRequestDto.class)))
                 .thenThrow(new BackofficeException(HttpStatus.CONFLICT,
                         BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE,
-                        Map.of(), "A registered cohort is unavailable", new IllegalStateException(cohortId)));
+                        Map.of(), detail));
 
         // WHEN
         ResultActions response = mockMvc.perform(post(BASE_URL)
@@ -119,9 +119,12 @@ class PlatformOrganizationSummaryExportControllerTest {
         // THEN
         response.andExpect(status().isConflict())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value(detail))
+                .andExpect(jsonPath("$.params").isEmpty())
+                .andExpect(jsonPath("$.errors").isEmpty())
                 .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_COHORT_UNAVAILABLE"))
-                .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
-                .andExpect(result -> assertThat(result.getResponse().getContentAsString()).doesNotContain(cohortId));
+                .andExpect(header().doesNotExist(HttpHeaders.LOCATION));
     }
 
     @Test

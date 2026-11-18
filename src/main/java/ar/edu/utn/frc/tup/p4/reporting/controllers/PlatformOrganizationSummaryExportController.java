@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.dtos.BackofficeProblemSchema;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
@@ -21,7 +22,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -87,7 +87,7 @@ public class PlatformOrganizationSummaryExportController {
                     description = "BACKOFFICE_EXPORT_COHORT_UNAVAILABLE: a registered cohort is invalid or unavailable. "
                             + "No job is created. Review the cohort associations before retrying.",
                     content = @Content(mediaType = "application/problem+json",
-                            schema = @Schema(implementation = ProblemDetail.class))),
+                            schema = @Schema(implementation = BackofficeProblemSchema.class))),
             @ApiResponse(responseCode = "422", description = "No course in the period (`BACKOFFICE_EXPORT_NO_DATA`)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = "503", description = "course-service could not answer, or the course "
