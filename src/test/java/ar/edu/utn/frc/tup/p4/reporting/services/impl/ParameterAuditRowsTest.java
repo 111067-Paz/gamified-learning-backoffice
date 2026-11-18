@@ -39,6 +39,8 @@ import static org.mockito.Mockito.when;
 class ParameterAuditRowsTest {
     /** Owning organization. */
     private static final UUID ORGANIZATION = new UUID(0, 1);
+    /** The filter of an export with no narrowing: every entry but the exports of reports. */
+    private static final AuditHistoryFilter EXPORTABLE = ParameterAuditRows.exportable(AuditHistoryFilter.NONE);
     /** Person identifier used only for directory lookup. */
     private static final String ACTOR = "10000000-0000-4000-8000-000000000001";
     /** Professor identifier stored in an assignment snapshot. */
@@ -71,7 +73,7 @@ class ParameterAuditRowsTest {
         change.setOldValue(Map.of("initial_lives", 3));
         change.setNewValue(Map.of("initial_lives", 5));
         stubZone();
-        when(reader.findEntries(AuditHistoryFilter.NONE, "entity_name,asc", ORGANIZATION,
+        when(reader.findEntries(EXPORTABLE, "entity_name,asc", ORGANIZATION,
                 ParameterAuditRows.MAX_AUDIT_ROWS)).thenReturn(List.of(creation, change));
         // WHEN
         List<List<String>> result = rows.build(null, "entity_name,asc", ORGANIZATION);
@@ -111,7 +113,7 @@ class ParameterAuditRowsTest {
     @DisplayName("Missing historical names use one batched directory call")
     void build_missingStoredNames_usesDirectoryBatch() {
         // GIVEN
-        when(reader.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(List.of(entry(null), entry(" ")));
         when(names.studentNames(Set.of(ACTOR), ORGANIZATION)).thenReturn(Map.of(ACTOR, "Directory name"));
         // WHEN
@@ -130,7 +132,7 @@ class ParameterAuditRowsTest {
         entry.setOldValue(Map.of("user", ACTOR));
         entry.setNewValue("after " + ACTOR);
         entry.setReason("reason " + ACTOR);
-        when(reader.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(List.of(entry));
         // WHEN
         List<String> result = rows.build(null, ORGANIZATION).getFirst();
@@ -150,7 +152,7 @@ class ParameterAuditRowsTest {
         // GIVEN
         AuditEntry entry = entry(null);
         entry.setActorId(actorId);
-        when(reader.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(List.of(entry));
         // WHEN
         List<String> result = rows.build(null, ORGANIZATION).getFirst();
@@ -170,7 +172,7 @@ class ParameterAuditRowsTest {
         AuditEntry missing = entry(null);
         missing.setActorId(null);
         missing.setActorKind("SYSTEM");
-        when(reader.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(List.of(service, missing));
         // WHEN
         List<List<String>> result = rows.build(null, ORGANIZATION);
@@ -182,25 +184,21 @@ class ParameterAuditRowsTest {
 
     /** The export of a report is reading activity, kept only when the filter asks for it. */
     @Test
-    @DisplayName("Report exports are left out unless the filter names them")
-    void build_reportExports_leftOutUnlessFiltered() {
+    @DisplayName("A report export, when asked for, is worded like any other entry")
+    void build_reportExportAskedFor_isWorded() {
         // GIVEN
         AuditEntry export = entry("Ana");
         export.setEventType(ParameterAuditRows.REPORT_EXPORTED);
         export.setEntityType("REPORT_EXPORT");
         export.setEntityKey("PARAMETERS_AUDIT");
         export.setEntityLabel("PARAMETERS_AUDIT");
-        AuditEntry change = entry("Ana");
         AuditHistoryFilter onlyExports = AuditHistoryFilter.of(null, null, List.of("REPORT_EXPORTED"), null, null);
-        when(reader.findEntries(any(), any(), eq(ORGANIZATION), eq(ParameterAuditRows.MAX_AUDIT_ROWS)))
-                .thenReturn(List.of(export, change));
+        when(reader.findEntries(onlyExports, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+                .thenReturn(List.of(export));
         // WHEN
-        List<List<String>> byDefault = rows.build(null, ORGANIZATION);
         List<List<String>> asked = rows.build(onlyExports, null, ORGANIZATION);
         // THEN
-        assertThat(byDefault).hasSize(1);
-        assertThat(byDefault.getFirst().get(1)).isEqualTo("Actualización de parámetro");
-        assertThat(asked).hasSize(2);
+        assertThat(asked).hasSize(1);
         assertThat(asked.getFirst().get(1)).isEqualTo("Exportación de reporte");
         assertThat(asked.getFirst().get(3)).isEqualTo("Auditoría de parámetros");
     }
@@ -212,7 +210,7 @@ class ParameterAuditRowsTest {
         // GIVEN
         AuditEntry named = assignment(PROFESSOR);
         AuditEntry unnamed = assignment("30000000-0000-4000-8000-000000000003");
-        when(reader.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(List.of(named, unnamed));
         when(names.courseNames(Set.of(COURSE.toString()))).thenReturn(Map.of(COURSE.toString(), "Programación III"));
         when(names.studentNames(any(), eq(ORGANIZATION))).thenReturn(Map.of(PROFESSOR, "María Fernández"));
@@ -245,7 +243,7 @@ class ParameterAuditRowsTest {
         activated.put("filters", Map.of("from", "2026-11-09T03:00:00Z"));
         cohort.setNewValue(activated);
         stubZone();
-        when(reader.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(List.of(setting, cohort));
         // WHEN
         List<List<String>> result = rows.build(null, ORGANIZATION);
@@ -264,7 +262,7 @@ class ParameterAuditRowsTest {
         // GIVEN
         AuditEntry entry = entry(null);
         entry.setActorId("SYSTEM");
-        when(reader.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(List.of(entry));
         // WHEN
         List<String> result = rows.build(null, null, ORGANIZATION, "en").getFirst();
@@ -282,7 +280,7 @@ class ParameterAuditRowsTest {
         AuditEntry entry = entry("Ana");
         entry.setEventType("BADGE_GRANTED");
         entry.setEntityType("BADGE");
-        when(reader.findEntries(AuditHistoryFilter.NONE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(List.of(entry));
         // WHEN
         List<String> result = rows.build(null, ORGANIZATION).getFirst();
@@ -296,13 +294,44 @@ class ParameterAuditRowsTest {
     @DisplayName("exceedsLimit forwards the normalized filter, tenant and MAX_AUDIT_ROWS cap")
     void exceedsLimit_withFilter_delegatesWithMaxAuditRows() {
         // GIVEN
-        when(reader.exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
+        when(reader.exceedsLimit(EXPORTABLE, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS))
                 .thenReturn(true);
         // WHEN
         boolean result = rows.exceedsLimit(null, ORGANIZATION);
         // THEN
         assertThat(result).isTrue();
-        verify(reader).exceedsLimit(AuditHistoryFilter.NONE, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS);
+        verify(reader).exceedsLimit(EXPORTABLE, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS);
+    }
+
+    /** The existence check, the limit and the rows ask the same filter, exports left out. */
+    @Test
+    @DisplayName("Existence, limit and rows share one predicate that leaves report exports out")
+    void exportable_default_leavesReportExportsOutOfEveryQuery() {
+        // GIVEN
+        when(reader.findEntries(any(), any(), eq(ORGANIZATION), eq(ParameterAuditRows.MAX_AUDIT_ROWS)))
+                .thenReturn(List.of());
+        // WHEN
+        rows.hasRows(null, ORGANIZATION);
+        rows.exceedsLimit(null, ORGANIZATION);
+        rows.build(null, ORGANIZATION);
+        // THEN
+        assertThat(EXPORTABLE.excludedEventTypes()).containsExactly(ParameterAuditRows.REPORT_EXPORTED);
+        verify(reader).hasEntries(EXPORTABLE, ORGANIZATION);
+        verify(reader).exceedsLimit(EXPORTABLE, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS);
+        verify(reader).findEntries(EXPORTABLE, null, ORGANIZATION, ParameterAuditRows.MAX_AUDIT_ROWS);
+    }
+
+    /** Asked for by its event type, the exports are read like any other entry. */
+    @Test
+    @DisplayName("A filter that names report exports keeps them in the query")
+    void exportable_filterNamingExports_keepsThem() {
+        // GIVEN
+        AuditHistoryFilter onlyExports = AuditHistoryFilter.of(null, null, List.of("REPORT_EXPORTED"), null, null);
+        // WHEN
+        AuditHistoryFilter effective = ParameterAuditRows.exportable(onlyExports);
+        // THEN
+        assertThat(effective).isSameAs(onlyExports);
+        assertThat(effective.excludedEventTypes()).isEmpty();
     }
 
     private void stubZone() {

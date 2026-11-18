@@ -66,6 +66,9 @@ class ReportExportAuditFiltersIntegrationTest {
     /** Marker of the history rows this class creates, so each test removes only its own. */
     private static final String HISTORY_MARKER = "it-11866";
 
+    /** Rows an audit export holds at most (`ParameterAuditRows.MAX_AUDIT_ROWS`). */
+    private static final int AUDIT_ROW_LIMIT = 20_000;
+
     /** Real PostgreSQL, same image as the project compose. */
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -82,6 +85,8 @@ class ReportExportAuditFiltersIntegrationTest {
     /** Authors of the rows of this class: nobody else writes under them. */
     private final String author = UUID.randomUUID().toString();
     private final String otherAuthor = UUID.randomUUID().toString();
+    /** Someone whose history is mostly exports of reports. */
+    private final String exporter = UUID.randomUUID().toString();
 
     private MockMvc mockMvc;
 
@@ -147,7 +152,8 @@ class ReportExportAuditFiltersIntegrationTest {
         List<String> lines = linesOf(exportAndDownload(filters, "CSV"));
 
         // THEN only its row is there
-        assertThat(lines.subList(1, lines.size())).singleElement().asString().contains(",Actualización de parámetro,Parámetro global,PAR-01,");
+        assertThat(lines.subList(1, lines.size())).singleElement().asString()
+                .contains(",Actualización de parámetro,Parámetro global,PAR-01,");
     }
 
     @Test
@@ -158,6 +164,34 @@ class ReportExportAuditFiltersIntegrationTest {
 
         // WHEN only the creations are exported, in every format / THEN none is accepted and no job exists
         assertRefusedForEveryFormat(filters);
+    }
+
+    @Test
+    @DisplayName("Someone who only exported reports has no history to export: refused for lack of data")
+    void auditExport_onlyReportExports_isRefusedWithNoData() throws Exception {
+        // GIVEN the exporter only exported reports, which an audit export leaves out
+        insertExports(exporter, 3);
+        String filters = "{\"actor_id\":\"" + exporter + "\"}";
+
+        // WHEN the history of the exporter is exported / THEN no format is accepted and no job exists
+        assertRefusedForEveryFormat(filters);
+    }
+
+    @Test
+    @DisplayName("Exports of reports do not count toward the row limit of an audit export")
+    void auditExport_manyReportExportsAndOneChange_isNotTooLarge() throws Exception {
+        // GIVEN more exports than the limit of a file, and one real change, all of the exporter
+        insertExports(exporter, AUDIT_ROW_LIMIT);
+        insertAudit("PAR-13", HISTORY_MARKER + " change of the exporter", exporter,
+                Instant.now().minus(1, ChronoUnit.DAYS));
+        String filters = "{\"actor_id\":\"" + exporter + "\"}";
+
+        // WHEN the history of the exporter is exported
+        List<String> lines = linesOf(exportAndDownload(filters, "CSV"));
+
+        // THEN it is accepted and holds only the change
+        assertThat(lines.subList(1, lines.size())).singleElement().asString()
+                .contains("Actualización de parámetro");
     }
 
     @Test
@@ -295,6 +329,18 @@ class ReportExportAuditFiltersIntegrationTest {
                 TestOrganizations.ORGANIZATION_ID, occurredAt.atOffset(ZoneOffset.UTC), key, key,
                 actorId, reason, "export-filter-test");
     }
+    /** Inserts exports of reports of an actor in one statement, an hour apart. */
+    private void insertExports(String actorId, int count) {
+        jdbcTemplate.update("INSERT INTO administration.audit_entry "
+                        + "(organization_id,occurred_at,event_type,entity_type,entity_key,entity_label,"
+                        + "actor_id,actor_kind,new_value,reason,source) "
+                        + "SELECT ?, now() - make_interval(hours => n), 'REPORT_EXPORTED','REPORT_EXPORT',"
+                        + "'PARAMETERS_AUDIT','PARAMETERS_AUDIT',?,'PERSON','{}'::jsonb,?,? "
+                        + "FROM generate_series(1, ?) AS n",
+                TestOrganizations.ORGANIZATION_ID, actorId, HISTORY_MARKER + " export", "export-filter-test",
+                count);
+    }
+
     /** An instant some days ago, at whole seconds, as ISO-8601 in UTC. */
     private static String daysAgo(int days) {
         return Instant.now().truncatedTo(ChronoUnit.HOURS).minus(days, ChronoUnit.DAYS).toString();

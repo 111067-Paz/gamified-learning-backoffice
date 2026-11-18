@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
+import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -102,7 +103,7 @@ class ReportTextsTest {
             assertEquals(8, ParameterAuditRows.headersIn(texts).size());
             assertTrue(texts.has("risk.RED") && texts.has("locale.tag") && texts.has("title.CSAT_KPI"));
         }
-        assertEquals("High risk", StudentRows.riskLabel(ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel.RED,
+        assertEquals("High risk", StudentRows.riskLabel(RiskLevel.RED,
                 ReportTexts.of("en")));
     }
 }

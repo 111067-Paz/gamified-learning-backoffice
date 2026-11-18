@@ -459,13 +459,17 @@ class AdministrativeAuditCourseEventsIntegrationTest {
         for (JsonNode item : page.path("items")) {
             expected.add(List.of(EXPORT_DATE.format(Instant.parse(item.path("occurred_at").asText())),
                     texts.get("audit.event." + item.path("event_type").asText()),
-                    texts.get("audit.entity." + item.path("entity_type").asText())));
+                    texts.get("audit.entity." + item.path("entity_type").asText()),
+                    item.path("reason").asText("")));
         }
         // WHEN
         List<List<String>> actual = exports.getRows(ExportType.PARAMETERS_AUDIT, course.toString(),
                 OffsetDateTime.ofInstant(BASE, ZoneOffset.UTC), filter, ORGANIZATION);
         // THEN: same rows in the same order, worded, without JSON nor identifiers
-        assertThat(actual).map(row -> row.subList(0, 3)).containsExactlyElementsOf(expected);
+        // Date, event, type and reason as the endpoint answers them; the author is never an identifier
+        assertThat(actual).map(row -> List.of(row.get(0), row.get(1), row.get(2), row.get(6)))
+                .containsExactlyElementsOf(expected);
+        assertThat(actual).allSatisfy(row -> assertThat(row.get(7)).isNotBlank().doesNotContainPattern(UUID_TEXT));
         assertThat(actual).hasSize(FIXTURES.size() * VARIANTS);
         assertThat(actual).allSatisfy(row -> assertThat(String.join(" ", row))
                 .doesNotContain("{", "_id").doesNotContainPattern(UUID_TEXT));

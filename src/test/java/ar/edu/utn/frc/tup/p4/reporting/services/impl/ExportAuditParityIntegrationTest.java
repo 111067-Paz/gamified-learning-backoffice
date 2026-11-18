@@ -170,6 +170,12 @@ class ExportAuditParityIntegrationTest {
         }
         assertThat(actual).isNotEmpty().containsExactlyElementsOf(expected);
         assertThat(actual).allSatisfy(row -> assertThat(row).doesNotContain("Foreign entry"));
+        // Literal words, not the bundle again: a wrong key or rule would pass on both sides above
+        assertThat(actual).extracting(row -> row.get(1))
+                .isSubsetOf("Eliminación de parámetro", "Creación de parámetro");
+        assertThat(actual).extracting(row -> row.get(2))
+                .isSubsetOf("Parámetro global", "Configuración del sistema");
+        assertThat(actual).extracting(row -> row.get(3)).allMatch(cell -> cell.matches("Lives \\d+ \\(PAR-12\\)"));
     }
 
     /** The resource as the export words it: the name and its key, or the key alone.

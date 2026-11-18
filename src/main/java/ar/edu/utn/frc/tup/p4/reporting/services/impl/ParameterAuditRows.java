@@ -106,12 +106,8 @@ public class ParameterAuditRows {
     public List<List<String>> build(final AuditHistoryFilter filter, final String sort, final UUID organizationId,
                                     final String language) {
         Objects.requireNonNull(organizationId, "An audit export needs the organization of the job");
-        final AuditHistoryFilter effective = filter == null ? AuditHistoryFilter.NONE : filter;
-        final boolean keepExports = effective.eventTypes().contains(REPORT_EXPORTED);
-        final List<AuditEntry> entries = auditReadService.findEntries(effective, sort, organizationId, MAX_AUDIT_ROWS)
-                .stream()
-                .filter(entry -> keepExports || !REPORT_EXPORTED.equals(entry.getEventType()))
-                .toList();
+        final List<AuditEntry> entries =
+                auditReadService.findEntries(exportable(filter), sort, organizationId, MAX_AUDIT_ROWS);
         final Map<String, String> people = lookUpPeople(entries, organizationId);
         final Map<String, String> courses = lookUpCourses(entries);
         final ReportTexts texts = ReportTexts.of(language);
@@ -126,7 +122,7 @@ public class ParameterAuditRows {
      */
     public boolean hasRows(final AuditHistoryFilter filter, final UUID organizationId) {
         Objects.requireNonNull(organizationId, "An audit export needs the organization of the job");
-        return auditReadService.hasEntries(filter == null ? AuditHistoryFilter.NONE : filter, organizationId);
+        return auditReadService.hasEntries(exportable(filter), organizationId);
     }
 
     /** Checks whether matching rows exceed the export cap without loading entries.
@@ -136,8 +132,18 @@ public class ParameterAuditRows {
      */
     public boolean exceedsLimit(final AuditHistoryFilter filter, final UUID organizationId) {
         Objects.requireNonNull(organizationId, "An audit export needs the organization of the job");
-        return auditReadService.exceedsLimit(
-                filter == null ? AuditHistoryFilter.NONE : filter, organizationId, MAX_AUDIT_ROWS);
+        return auditReadService.exceedsLimit(exportable(filter), organizationId, MAX_AUDIT_ROWS);
+    }
+
+    /** The filter of an export: report exports are left out in the
+     * query itself unless asked for, so the existence check, the limit
+     * and the rows share one predicate.
+     * @param filter optional normalized filters
+     * @return the effective filter of the export
+     */
+    static AuditHistoryFilter exportable(final AuditHistoryFilter filter) {
+        final AuditHistoryFilter effective = filter == null ? AuditHistoryFilter.NONE : filter;
+        return effective.eventTypes().contains(REPORT_EXPORTED) ? effective : effective.excluding(REPORT_EXPORTED);
     }
 
     // Formats one immutable historical snapshot, in header order.

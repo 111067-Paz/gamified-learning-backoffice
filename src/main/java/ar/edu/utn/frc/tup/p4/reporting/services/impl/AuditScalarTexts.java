@@ -66,6 +66,12 @@ final class AuditScalarTexts {
         if (value instanceof BigDecimal number) {
             return number.stripTrailingZeros().toPlainString();
         }
+        if (value instanceof Double || value instanceof Float) {
+            final double number = ((Number) value).doubleValue();
+            return Double.isFinite(number)
+                    ? BigDecimal.valueOf(number).stripTrailingZeros().toPlainString()
+                    : String.valueOf(value);
+        }
         return text(group, String.valueOf(value).trim());
     }
 
