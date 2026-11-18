@@ -9,22 +9,36 @@ import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02RestClientFactory;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.RestClient;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -37,6 +51,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -53,6 +70,10 @@ class CohortCourseOrganizationVerifierTest {
     private static final String OTHER_COURSE = "e5e5e5e5-5555-4555-8555-555555555555";
     private static final String JSON = "application/json";
 
+    /** Parses only test fixtures used to change individual error fields. */
+    private static final ObjectMapper PROBLEMS = new ObjectMapper();
+
+    private final SimpleMeterRegistry metrics = new SimpleMeterRegistry();
     private final T02ClientProperties t02 = new T02ClientProperties();
     private WireMockServer gateway;
     private ServiceTokenProvider tokenProvider;
@@ -69,13 +90,14 @@ class CohortCourseOrganizationVerifierTest {
     @AfterEach
     void tearDown() {
         gateway.stop();
+        metrics.close();
     }
 
     private CohortCourseOrganizationVerifier newVerifier() {
         t02.setRetryBackoffMs(0);
         RestClient courses = T02RestClientFactory.createForCohortVerification(RestClient.builder(),
                 gateway.baseUrl() + "/", t02);
-        return new CohortCourseOrganizationVerifier(courses, tokenProvider, t02);
+        return new CohortCourseOrganizationVerifier(courses, tokenProvider, t02, metrics);
     }
 
     private void cohortAnswer(String courseId, int status) {
@@ -269,30 +291,312 @@ class CohortCourseOrganizationVerifierTest {
     }
 
     @Test
-    @DisplayName("A registered course Courses no longer has in the organization is left out, not refused")
-    void readOrganizationCourses_cohortNotFound_isLeftOut() {
+    @DisplayName("A dedicated cohort absence prevents a partial platform report")
+    void readOrganizationCourses_legacyAbsence_throwsConflict() {
         // GIVEN
         cohortAnswer(COURSE, 200);
         cohortAnswer(OTHER_COURSE, 404, "{\"status\":404,\"code\":\"COURSE_COHORT_NOT_FOUND\"}");
 
         // WHEN
-        List<CourseSummaryItemDto> read = newVerifier().readOrganizationCourses(
-                List.of(COURSE, OTHER_COURSE), TestOrganizations.ORGANIZATION_ID);
+        BackofficeException failure = discoveryConflict(List.of(COURSE, OTHER_COURSE));
 
         // THEN
-        assertThat(read).extracting(CourseSummaryItemDto::getId).containsExactly(COURSE);
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        assertEquals(1.0, conflictCount());
     }
 
     @Test
-    @DisplayName("A registered id that is not a UUID is skipped without asking Courses")
-    void readOrganizationCourses_notAUuid_isSkipped() {
+    @DisplayName("The redacted production response rejects the report before querying subsequent cohorts")
+    void readOrganizationCourses_observedCohortAbsence_failsFast() {
+        // GIVEN
+        cohortAnswer(COURSE, 404, """
+                {"detail":"Course Cohort not found",
+                 "instance":"/api/course/course-cohorts/d4d4d4d4-4444-4444-8444-444444444444",
+                 "status":404,"title":"Not Found","type":"https://tpi.utn.frc/errors/resource-not-found",
+                 "code":"NOT_FOUND","params":{},"errors":[],"message":"Course Cohort not found"}
+                """);
+
         // WHEN
-        List<CourseSummaryItemDto> read = newVerifier().readOrganizationCourses(
-                List.of("legacy-course"), TestOrganizations.ORGANIZATION_ID);
+        BackofficeException failure = discoveryConflict(List.of(COURSE, OTHER_COURSE));
 
         // THEN
-        assertThat(read).isEmpty();
-        gateway.verify(0, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/legacy-course")));
+        assertEquals(HttpStatus.CONFLICT.value(), failure.getStatusCode().value());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        assertThat(failure.getMessage()).doesNotContain(COURSE);
+        gateway.verify(0, getRequestedFor(urlPathEqualTo("/api/course/course-cohorts/" + OTHER_COURSE)));
+    }
+
+    @Test
+    @DisplayName("The dedicated code accepts extra fields without requiring the standard signature")
+    void readOrganizationCourses_dedicatedCodeWithExtraField_throwsConflict() {
+        // GIVEN
+        cohortAnswer(COURSE, 404, "{\"code\":\"COURSE_COHORT_NOT_FOUND\",\"title\":\"Legacy problem\"}");
+
+        // WHEN
+        BackofficeException failure = discoveryConflict(List.of(COURSE));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        assertEquals(1.0, conflictCount());
+    }
+
+    @Test
+    @DisplayName("Standard problems at exactly 8192 UTF-8 bytes are classified")
+    void readOrganizationCourses_standardProblemAtByteLimit_throwsConflict() {
+        // GIVEN
+        cohortAnswer(COURSE, 404, paddedStandardProblem(8192));
+
+        // WHEN
+        BackofficeException failure = discoveryConflict(List.of(COURSE));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        assertEquals(1.0, conflictCount());
+    }
+
+    private static String paddedStandardProblem(int byteLength) {
+        String prefix = standardNotFound("/api/course/course-cohorts/" + COURSE).stripTrailing();
+        prefix = prefix.substring(0, prefix.length() - 1) + ",\"padding\":\"\u00e9";
+        int remaining = byteLength - (prefix + "\"}").getBytes(StandardCharsets.UTF_8).length;
+        return prefix + "x".repeat(remaining) + "\"}";
+    }
+
+    private double conflictCount() {
+        return metrics.counter("backoffice.reporting.platform.summary.cohort.conflicts").count();
+    }
+
+    private BackofficeException discoveryConflict(List<String> courseIds) {
+        return assertThrows(BackofficeException.class,
+                () -> newVerifier().readOrganizationCourses(courseIds, TestOrganizations.ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("An explicitly selected standard missing cohort is rejected through the existing mismatch contract")
+    void requireAllInOrganization_standardCohortNotFound_throwsMismatch() {
+        // GIVEN
+        cohortAnswer(COURSE, 404, standardNotFound("/api/course/course-cohorts/" + COURSE));
+
+        // WHEN
+        BackofficeException exception = assertThrows(BackofficeException.class, () -> newVerifier()
+                .requireAllInOrganization(List.of(sent(COURSE)), TestOrganizations.ORGANIZATION_ID));
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, HttpStatus.valueOf(exception.getStatusCode().value()));
+        assertEquals(BackofficeErrorCode.ORGANIZATION_MISMATCH, exception.getErrorCode());
+        assertThat(exception.getMessage()).doesNotContain(COURSE);
+        assertEquals(0.0, conflictCount());
+    }
+
+    @ParameterizedTest
+    @MethodSource("unrecognizedStandardProblems")
+    @DisplayName("Incomplete, contradictory and malformed standard problems remain dependency failures")
+    void readOrganizationCourses_unrecognizedStandardProblem_throwsUnavailable(String body) {
+        // GIVEN
+        cohortAnswer(COURSE, 404, body);
+
+        // WHEN
+        ExternalServiceUnavailableException exception = assertThrows(ExternalServiceUnavailableException.class,
+                () -> newVerifier().readOrganizationCourses(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+
+        // THEN
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), exception.getStatusCode().value());
+        assertEquals(0.0, conflictCount());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403, 429, 500, 503})
+    @DisplayName("A standard missing-cohort body with a non-404 transport status is never an absence")
+    void readOrganizationCourses_standardBodyWithOtherStatus_throwsUnavailable(int status) {
+        // GIVEN
+        cohortAnswer(COURSE, status, standardNotFound("/api/course/course-cohorts/" + COURSE));
+
+        // WHEN
+        ExternalServiceUnavailableException failure = assertThrows(ExternalServiceUnavailableException.class,
+                () -> newVerifier().readOrganizationCourses(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+        // THEN
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), failure.getStatusCode().value());
+        if (status == HttpStatus.UNAUTHORIZED.value()) {
+            verify(tokenProvider).invalidateForOrganization(COURSES_AUDIENCE, COURSES_SCOPE, TestOrganizations.ORGANIZATION_ID);
+        } else {
+            verify(tokenProvider, never()).invalidateForOrganization(
+                    COURSES_AUDIENCE, COURSES_SCOPE, TestOrganizations.ORGANIZATION_ID);
+        }
+    }
+
+    @Test
+    @DisplayName("Standard resource matching follows the configured base and cohort paths")
+    void readOrganizationCourses_customConfiguredPaths_recognizesExactResource() {
+        // GIVEN
+        t02.setBasePath("/custom/courses/");
+        t02.setCohortPath("/cohorts/{courseCohortId}");
+        String resourcePath = "/custom/courses/cohorts/" + COURSE;
+        gateway.stubFor(get(urlPathEqualTo(resourcePath)).willReturn(aResponse().withStatus(404)
+                .withHeader("Content-Type", JSON).withBody(standardNotFound(resourcePath))));
+
+        // WHEN
+        BackofficeException failure = discoveryConflict(List.of(COURSE));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        gateway.verify(1, getRequestedFor(urlPathEqualTo(resourcePath)));
+    }
+
+    @Test
+    @DisplayName("Standard matching includes a Gateway base URL path prefix from the actual request")
+    void readOrganizationCourses_gatewayPathPrefix_recognizesExactResource() {
+        // GIVEN
+        String resourcePath = "/edge/api/course/course-cohorts/" + COURSE;
+        gateway.stubFor(get(urlPathEqualTo(resourcePath)).willReturn(aResponse().withStatus(404)
+                .withHeader("Content-Type", JSON).withBody(standardNotFound(resourcePath))));
+        t02.setRetryBackoffMs(0);
+        RestClient courses = T02RestClientFactory.createForCohortVerification(RestClient.builder(),
+                gateway.baseUrl() + "/edge/", t02);
+        CohortCourseOrganizationVerifier verifier = new CohortCourseOrganizationVerifier(courses, tokenProvider, t02, metrics);
+
+        // WHEN
+        BackofficeException failure = assertThrows(BackofficeException.class,
+                () -> verifier.readOrganizationCourses(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        gateway.verify(1, getRequestedFor(urlPathEqualTo(resourcePath)));
+    }
+
+    @Test
+    @DisplayName("Recognized discovery conflicts emit a bounded warning without resource IDs or tokens")
+    void readOrganizationCourses_standardAbsence_logsConflict() {
+        // GIVEN
+        cohortAnswer(COURSE, 200);
+        cohortAnswer(OTHER_COURSE, 404, standardNotFound("/api/course/course-cohorts/" + OTHER_COURSE));
+        Logger logger = (Logger) LoggerFactory.getLogger(CohortCourseOrganizationVerifier.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            // WHEN
+            BackofficeException failure = discoveryConflict(List.of(COURSE, OTHER_COURSE));
+
+            // THEN
+            assertEquals(HttpStatus.CONFLICT.value(), failure.getStatusCode().value());
+            assertThat(logs.list).anySatisfy(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getFormattedMessage()).contains("refused", "invalid or unavailable cohort association");
+                assertThat(event.getFormattedMessage()).doesNotContain(COURSE, OTHER_COURSE, "tok-courses", "Bearer");
+            });
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
+    /** Builds the complete observed Courses resource-error signature.
+     * @param resourcePath exact request path, without its organization query
+     * @return standard resource ProblemDetail JSON
+     */
+    private static String standardNotFound(String resourcePath) {
+        return """
+                {"status":404,"code":"NOT_FOUND","detail":"Course Cohort not found",
+                 "type":"https://tpi.utn.frc/errors/resource-not-found","instance":"%s"}
+                """.formatted(resourcePath);
+    }
+
+    /** Provides absent/wrong fields, coercion traps and non-resource failures.
+     * @return bodies that must never qualify as recognized resource absence
+     * @throws JsonProcessingException if a test fixture is malformed unexpectedly
+     */
+    private static Stream<String> unrecognizedStandardProblems() throws JsonProcessingException {
+        String resourcePath = "/api/course/course-cohorts/" + COURSE;
+        ObjectNode valid = (ObjectNode) PROBLEMS.readTree(standardNotFound(resourcePath));
+        List<String> bodies = new ArrayList<>(List.of("", "not json", "null", "[]", "123", "true", "\"text\""));
+        for (String field : List.of("status", "code", "detail", "type", "instance")) {
+            ObjectNode missing = valid.deepCopy();
+            missing.remove(field);
+            bodies.add(missing.toString());
+            for (String wrong : List.of("null", "true", "[]", "{}", "123", "\"\"")) {
+                ObjectNode changed = valid.deepCopy();
+                changed.set(field, PROBLEMS.readTree(wrong));
+                bodies.add(changed.toString());
+            }
+        }
+        for (String wrongStatus : List.of("\"404\"", "404.0", "4294967700", "403")) {
+            ObjectNode changed = valid.deepCopy();
+            changed.set("status", PROBLEMS.readTree(wrongStatus));
+            bodies.add(changed.toString());
+        }
+        for (String wrongPath : List.of("/api/course/course-cohorts/" + OTHER_COURSE, "/gateway/" + COURSE,
+                resourcePath + "?organization_id=anything", resourcePath + "#fragment", resourcePath + "/extra",
+                resourcePath + "/", resourcePath + " ",
+                "https://courses.example" + resourcePath, "/prefix" + resourcePath,
+                resourcePath.replace(COURSE, "%64" + COURSE.substring(1)))) {
+            bodies.add(standardNotFound(wrongPath));
+        }
+        for (String[] wrongText : List.of(new String[]{"code", "ROUTE_NOT_FOUND"},
+                new String[]{"detail", "Course not found"}, new String[]{"type", "about:blank"})) {
+            ObjectNode changed = valid.deepCopy();
+            changed.put(wrongText[0], wrongText[1]);
+            bodies.add(changed.toString());
+        }
+        bodies.add(standardNotFound(resourcePath) + " trailing-garbage");
+        bodies.add(standardNotFound(resourcePath) + " {}");
+        bodies.add(standardNotFound(resourcePath).replace("\"status\":404", "\"status\":403,\"status\":404"));
+        bodies.add(standardNotFound(resourcePath).replace("\"code\":\"NOT_FOUND\"",
+                "\"code\":\"ROUTE_NOT_FOUND\",\"code\":\"NOT_FOUND\""));
+        for (String field : List.of("code", "detail", "type", "instance")) {
+            String duplicate = "\"%s\":\"conflicting\"".formatted(field);
+            String original = "\"%s\":%s".formatted(field, valid.get(field));
+            String compact = valid.toString();
+            bodies.add(compact.replace(original, duplicate + "," + original));
+            bodies.add(compact.replace(original, original + "," + duplicate));
+        }
+        bodies.add("{\"code\":\"COURSE_COHORT_NOT_FOUND\"} {}");
+        bodies.add("{\"code\":\"ROUTE_NOT_FOUND\",\"code\":\"COURSE_COHORT_NOT_FOUND\"}");
+        bodies.add("{\"code\":\"COURSE_COHORT_NOT_FOUND\",\"padding\":\"" + "x".repeat(8192) + "\"}");
+        bodies.add(paddedStandardProblem(8193));
+        bodies.add("{\"code\":\"COURSE_COHORT_NOT_FOUND\",\"status\":403}");
+        bodies.add("{\"code\":\"COURSE_COHORT_NOT_FOUND\",\"code\":\"ROUTE_NOT_FOUND\"}");
+        bodies.add(valid.toString().replace("\"status\":404", "\"status\":404,\"status\":403"));
+        return bodies.stream();
+    }
+
+    @Test
+    @DisplayName("Malformed UTF-8 in a recognizable 404 problem fails closed without counting a cohort conflict")
+    void readOrganizationCourses_malformedUtf8_throwsUnavailable() {
+        // GIVEN
+        String resourcePath = "/api/course/course-cohorts/" + COURSE;
+        String problem = standardNotFound(resourcePath).stripTrailing();
+        byte[] malformed = (problem.substring(0, problem.length() - 1) + ",\"extra\":\"\u00c3(\"}")
+                .getBytes(StandardCharsets.ISO_8859_1);
+        gateway.stubFor(get(urlPathEqualTo(resourcePath)).willReturn(aResponse().withStatus(404)
+                .withHeader("Content-Type", "application/problem+json;charset=UTF-8").withBody(malformed)));
+
+        // WHEN
+        ExternalServiceUnavailableException failure = assertThrows(ExternalServiceUnavailableException.class,
+                () -> newVerifier().readOrganizationCourses(List.of(COURSE), TestOrganizations.ORGANIZATION_ID));
+
+        // THEN
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), failure.getStatusCode().value());
+        assertEquals(0.0, conflictCount());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidRegisteredCourseIds")
+    @DisplayName("Invalid registered identifiers block the report without any HTTP or token calls")
+    void readOrganizationCourses_notAUuid_throwsConflictWithoutRemoteRead(List<String> registered) {
+        // WHEN
+        BackofficeException failure = discoveryConflict(registered);
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT.value(), failure.getStatusCode().value());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        assertEquals(1.0, conflictCount());
+        assertThat(gateway.getAllServeEvents()).isEmpty();
+        verifyNoInteractions(tokenProvider);
+    }
+
+    private static Stream<List<String>> invalidRegisteredCourseIds() {
+        return Stream.of(Arrays.asList(COURSE, null), List.of(COURSE, ""), List.of("  ", COURSE),
+                List.of(COURSE, "{" + COURSE + "}"), List.of("legacy-course", COURSE),
+                List.of(COURSE, COURSE, "legacy-course"));
     }
 
     @Test

@@ -2,6 +2,39 @@
 
 This is **operator-only tooling, not an automatic production repair**. Deploy the consumer prevention and V181 schema first. Do not run apply merely because preview returns a candidate. The report layout, frontend and authorization are unchanged.
 
+## Diagnose a blocked platform export
+
+A platform export that returns `409 BACKOFFICE_EXPORT_COHORT_UNAVAILABLE` did not create a job. One invalid or
+unavailable cohort association blocks the entire report, even outside the requested period: the associations are
+checked before period filtering. Do not retry until the blocker is resolved.
+
+1. Use the read-only preview below to identify potential enrollment-key contamination for the affected organization.
+2. Confirm each candidate with Courses and verify ownership and references before requesting repair approval.
+3. If the preview does not explain the conflict, reconcile the registered ownership list with the authoritative
+   cohort list for the same organization. An invalid identifier, a legitimate inactive cohort or an invisible
+   resource is not automatically an enrollment-key repair candidate. Coordinate those cases with Courses.
+
+A routing or dependency error can still return 503.
+
+To list malformed active identifiers for one organization, use a read-only session with the approved maintenance
+connection. Replace the example UUID with the affected organization. Keep the results in the restricted review record.
+
+```sql
+\set organization_id '00000000-0000-4000-8000-000000000001'
+BEGIN READ ONLY;
+SELECT course_id, registered_at
+FROM reporting.course_organization
+WHERE organization_id = :'organization_id'::uuid
+  AND invalidated_at IS NULL
+  AND (course_id IS NULL OR course_id !~*
+       '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+ORDER BY registered_at, course_id;
+ROLLBACK;
+```
+
+This lists malformed associations, not approved repair candidates. Do not feed them into the enrollment-key
+repair manifest; inspect their provenance and coordinate a separate correction.
+
 ## Safety contract
 
 - Ownership rows remain retained. Quarantine sets `invalidated_at` and its reason; the entity restriction hides them from normal ORM readers. Native SQL does not inherit Hibernate restrictions.
@@ -65,7 +98,8 @@ Each script owns its transaction; do not wrap it inside another transaction. `ON
 - Generate/download the Platform report for the incident organization and eligible period; verify Settings has not regressed. Compare expected courses/counts, not merely HTTP status.
 - Confirm new enrollment events register cohort IDs rather than enrollment IDs.
 
-Other missing resources or dependency failures may still produce errors. This repair does not suppress arbitrary 404s and does not guarantee all 316 mappings are valid.
+Other invalid or unavailable cohorts can still block the report with 409. Unrecognized errors and dependency
+failures can still cause 503. Repairing this batch does not validate the remaining associations.
 
 ## 4. Guarded rollback and limitations
 
@@ -78,7 +112,11 @@ After separate approval, a fresh privileged psql session can restore only the se
 
 Rollback checks original owner/time and exact journal-matched invalidation before clearing it, records restoration and is safe to repeat only while state remains unchanged. It retains correct cohort mappings and all journal history. Diverged state aborts rather than overwriting later work.
 
-**Rolling back this data repair deliberately makes the known bad IDs visible again and can reintroduce the original report 503.** It is not a recovery strategy for the report. Reverting the application to a version without the restriction also exposes quarantined rows, and reverting the consumer re-enables contamination. Coordinate application/data rollback, stop affected consumption if necessary and reassess the incident. Never drop V181 columns/journal, erase evidence or claim that a simple code revert is harmless.
+**Rolling back the data repair makes the known bad IDs visible again and can reintroduce the 409 report
+block with the current verifier.** A 503 remains possible for unrecognized errors or dependency failures.
+Rollback is not a recovery strategy for the report. Reverting the application to a version without the
+restriction also exposes quarantined rows, and reverting the consumer re-enables contamination. Coordinate
+application/data rollback and reassess the incident. Never drop V181 columns or the repair journal.
 
 ## Events of a quarantined identifier
 

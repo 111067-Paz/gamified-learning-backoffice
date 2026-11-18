@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.configs.OrganizationSummaryProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.CourseOrganizationVerifier;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.CohortCourseOrganizationVerifier;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.UnverifiedCourseOrganizationVerifier;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -40,19 +41,21 @@ public class CourseVerificationConfig {
      * @param gateway base URL of the Gateway
      * @param t02 settings of the course-service client
      * @param tokenProvider source of the per-organization service tokens
+     * @param metrics registry for platform export conflicts
      * @return the verifier that asks course-service
      */
     @Bean
     @ConditionalOnProperty(name = MODE_PROPERTY, havingValue = "enforce", matchIfMissing = true)
     public CourseOrganizationVerifier cohortCourseOrganizationVerifier(ManagedRestClientBuilders builders,
-            T01ClientProperties gateway, T02ClientProperties t02, ServiceTokenProvider tokenProvider) {
+            T01ClientProperties gateway, T02ClientProperties t02, ServiceTokenProvider tokenProvider,
+            MeterRegistry metrics) {
         if (!tokenProvider.isProvisioned()) {
             log.warn("The service client secret is not set: organization summaries fail with 503 "
                     + "until app.integration.service-client.client-secret is provided");
         }
         final RestClient courses = T02RestClientFactory.createForCohortVerification(builders.create(),
                 gateway.getBaseUrl(), t02);
-        return new CohortCourseOrganizationVerifier(courses, tokenProvider, t02);
+        return new CohortCourseOrganizationVerifier(courses, tokenProvider, t02, metrics);
     }
 
     /**

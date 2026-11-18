@@ -424,7 +424,7 @@ grilla 2x4 de KPIs y marca de agua diagonal exclusiva de `ORGANIZATION_SUMMARY`.
   course-service (`GET /course-cohorts/{id}?organization_id=…`, scope `course.cohorts.read`) **antes** de abrir
   la transacción del job. El job guarda el nombre, el estado y las fechas que responde Cursos, no los del pedido,
   y vuelve a seleccionar con esas fechas. La cohorte no tiene fuente en Cursos y queda vacía.
-- Un 404 de Cursos con código `COURSE_COHORT_NOT_FOUND` → 403 `ORGANIZATION_MISMATCH` (`params.field =
+- Un 404 de Cursos que cumpla la firma de ausencia de cohorte descrita abajo → 403 `ORGANIZATION_MISMATCH` (`params.field =
   organization_summary.courses`). Cualquier otra falla (caída, token rechazado, 404 del Gateway) → 503
   `SERVICE_UNAVAILABLE`. En ningún caso se crea el job.
 - Con `off` no se consulta Cursos: los cursos se imprimen como llegaron y el PDF lo aclara en una nota.
@@ -435,15 +435,31 @@ plataforma (tpi-api-gateway#94); el resto de `/reports/exports/**` sigue siendo 
 
 | Método | Ruta | Permiso | Body | Respuesta |
 |---|---|---|---|---|
-| POST | `/platform/organizations/{organizationId}/summary-exports` | `backoffice.platform-org-reports.read` (legacy `ADMIN`) | `from`, `to`, `language` opcional | 202 + `ExportJobResponseDto` / 400 / 403 / 404 / 422 / 503 |
+| POST | `/platform/organizations/{organizationId}/summary-exports` | `backoffice.platform-org-reports.read` (legacy `ADMIN`) | `from`, `to`, `language` opcional | 202 + `ExportJobResponseDto` / 400 / 403 / 404 / 409 / 422 / 503 |
 | GET | `/platform/organizations/{organizationId}/summary-exports/{jobId}` | ídem | — | `ExportJobResponseDto` / 404 |
 | GET | `/platform/organizations/{organizationId}/summary-exports/{jobId}/download` | ídem | — | PDF / 400 / 404 / 410 |
 
 - Solo sesión de plataforma: una sesión de organización recibe 403, aunque tenga el rol `ADMIN` legacy.
 - El pedido no lleva cursos. Backoffice toma los cursos que Cursos publicó para la organización
   (`reporting.course_organization`, poblada por los eventos de curso) y lee cada uno de course-service con el token
-  de servicio de esa organización. Uno que Cursos ya no tiene en la organización (`COURSE_COHORT_NOT_FOUND`) se
-  omite; cualquier otra falla → 503 y no se crea el job. Un curso que nunca emitió un evento no aparece.
+  de servicio de esa organización **antes** de filtrar por período. Un ID registrado inválido o una sola
+  cohorte que Cursos no puede resolver (inactiva, inexistente o fuera del alcance de la organización)
+  detiene la solicitud con 409 `BACKOFFICE_EXPORT_COHORT_UNAVAILABLE`, incluso si la cohorte quedaría
+  fuera del período. No se crea el job ni se genera un PDF parcial. No reintentar hasta revisar las
+  asociaciones y resolver el bloqueo. Un curso que nunca emitió un evento no aparece.
+- El 409 devuelve `application/problem+json` con `status: 409`, `code: BACKOFFICE_EXPORT_COHORT_UNAVAILABLE`
+  y un `detail` que indica revisar las asociaciones. No incluye el identificador de la cohorte.
+- **Firma de ausencia:** HTTP 404 con un único objeto JSON UTF-8, sin claves duplicadas ni contenido
+  sobrante. El clasificador solo analiza hasta 8 KiB del cuerpo **ya recibido**: no limita la recepción
+  ni el almacenamiento en memoria del cliente HTTP. El código dedicado `COURSE_COHORT_NOT_FOUND` admite
+  campos adicionales y no requiere la firma estándar; si incluye `status`, debe ser el entero 404.
+  El código `NOT_FOUND` exige `status` entero 404, `type`
+  `https://tpi.utn.frc/errors/resource-not-found`, `detail` igual a `Course Cohort not found` e `instance`
+  exactamente igual a la ruta solicitada, sin query. Si el Gateway reescribe esa ruta, no se presume que la
+  respuesta corresponde a la cohorte: un 404 no reconocido u otra falla de Cursos sigue siendo 503.
+- El 409 incrementa `backoffice.reporting.platform.summary.cohort.conflicts` sin etiquetas de organización o
+  cohorte. El identificador no se expone en la respuesta ni en logs comunes. El diagnóstico de asociaciones
+  requiere acceso operativo autorizado; ver [reconciliación](../../operations/course-ownership-reconciliation/README.md).
 - Se imprimen los que empiezan o terminan en el período: ninguno → 422 `BACKOFFICE_EXPORT_NO_DATA`; más de 200 → 400.
 - Con `course-verification=off` no hay de dónde leer los cursos: 503.
 - El job queda en la organización (RLS) con `requester_role = PLATFORM_ADMIN`. Los GET solo devuelven los informes

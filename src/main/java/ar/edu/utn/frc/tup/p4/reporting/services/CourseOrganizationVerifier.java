@@ -23,7 +23,8 @@ public interface CourseOrganizationVerifier {
 
     /**
      * Reads courses no caller listed, as their owner describes them. One the
-     * organization does not have is left out; a failed read is a 503.
+     * organization cannot resolve prevents the report (409).
+     * Other failed reads return 503.
      * @param courseIds courses registered for the organization
      * @param organizationId organization the report belongs to
      * @return the courses found, in order, one per id

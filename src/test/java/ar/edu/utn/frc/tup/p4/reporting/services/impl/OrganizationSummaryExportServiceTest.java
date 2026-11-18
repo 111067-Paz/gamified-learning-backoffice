@@ -629,6 +629,28 @@ class OrganizationSummaryExportServiceTest {
     }
 
     @Test
+    @DisplayName("An unavailable registered cohort returns a conflict without creating or dispatching a job")
+    void requestPlatformExport_registeredCohortUnavailable_doesNotCreateJob() {
+        // GIVEN
+        session(null, "ADMIN");
+        when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
+        when(organizationStatusRepository.exists(OTHER_ORG)).thenReturn(true);
+        when(courseOrganizationRepository.findCourseIdsByOrganizationId(OTHER_ORG)).thenReturn(List.of(COURSE_ID));
+        when(courseVerifier.readOrganizationCourses(List.of(COURSE_ID), OTHER_ORG))
+                .thenThrow(new BackofficeException(HttpStatus.CONFLICT,
+                        BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, "A registered cohort is unavailable"));
+
+        // WHEN
+        BackofficeException failure = assertThrows(BackofficeException.class,
+                () -> service.requestPlatformExport(OTHER_ORG, platformRequest(TODAY)));
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT.value(), failure.getStatusCode().value());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
+        verifyNoInteractions(exportAuditor, exportJobRepository, asyncProcessor, transactionManager);
+    }
+
+    @Test
     @DisplayName("With the verification off the platform route cannot read the courses: 503")
     void requestPlatformExport_verificationOff_throwsUnavailable() {
         // GIVEN
