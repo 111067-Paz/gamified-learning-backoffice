@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.common.dtos;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.net.URI;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.Map;
  * The handler still builds and serializes the actual HTTP response.
  */
 @Getter
+@NoArgsConstructor
 @Schema(description = "RFC 9457 problem details with Backoffice error extensions")
 public class BackofficeProblemSchema {
 

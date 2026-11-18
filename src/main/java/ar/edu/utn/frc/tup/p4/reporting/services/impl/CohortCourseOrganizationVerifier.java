@@ -35,12 +35,10 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Reads each course from course-service under the organization (token and
- * organization_id) and keeps the name, status and dates it answers. Only its
- * dedicated cohort 404 or a strictly matched standard cohort-resource 404 is
- * treated as absent. Explicit selections reject absence (403); platform
- * discovery refuses an incomplete report (409). Other failures, including generic Gateway 404s, remain 503.
- * Logs carry bounded counts and statuses, never an id or a response payload.
+ * Reads cohorts from Courses using the organization's token and scope.
+ * Recognizes only dedicated or strictly matched cohort-resource 404s.
+ * Explicit selection refuses absence (403); discovery fails closed (409).
+ * Other failures, including generic Gateway 404s, remain 503.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -135,8 +133,8 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     // Empty only when course-service says the organization has no such cohort.
     private Optional<T02CourseCohortDto> findCohort(final String courseId, final UUID organizationId) {
         final String scope = properties.getCohortScope();
-        // Snapshot this invocation's actual URI path, including configured Gateway prefixes.
-        // The request builder callback is synchronous; no shared verifier state is changed.
+        // Capture the actual URI path, including configured Gateway prefixes.
+        // The synchronous callback does not change shared verifier state.
         final AtomicReference<String> requestedResourcePath = new AtomicReference<>();
         try {
             final String token = tokens.tokenForOrganization(properties.getAudience(), scope,
@@ -213,7 +211,8 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
         }
     }
 
-    // The legacy code does not require the standard signature, but a supplied status must agree with HTTP 404.
+    // The legacy code does not require the standard signature.
+    // A supplied status must agree with HTTP 404.
     private static boolean matchesDedicatedAbsence(final JsonNode problem) {
         return hasText(problem, CODE_FIELD, COHORT_NOT_FOUND_CODE)
                 && (!problem.has("status") || isNotFoundStatus(problem.get("status")));
