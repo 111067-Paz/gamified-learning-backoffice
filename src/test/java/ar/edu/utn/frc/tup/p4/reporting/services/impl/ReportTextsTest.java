@@ -36,6 +36,11 @@ class ReportTextsTest {
         assertEquals("es", ReportTexts.normalize(null));
         assertEquals("es", ReportTexts.normalize("fr"));
         assertEquals("es", ReportTexts.normalize(""));
+        // A region is ignored: never Spanish for an English or a Portuguese reader
+        assertEquals("en", ReportTexts.normalize("en-US"));
+        assertEquals("pt", ReportTexts.normalize("pt_BR"));
+        assertEquals("es", ReportTexts.normalize("es-AR"));
+        assertEquals("es", ReportTexts.normalize("fr-FR"));
     }
 
     @Test

@@ -61,6 +61,9 @@ administrativeAuditPublisher.publish(AdministrativeAuditEventDto.builder()
   `source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `old_value`, `new_value`.
 - El frontend usa `old_value`/`new_value` para el diff "Antes / Después"; no interpretes el
   `payload` crudo en la pantalla.
+- Las exportaciones también se auditan (`REPORT_EXPORTED`, `ExportAuditor`): `PARAMETERS_AUDIT` y
+  `USERS_AUDIT` (el PDF del historial de usuarios, `POST /audit/users/export`), entre otros tipos. El
+  export de la auditoría de parámetros las deja fuera salvo que `event_type` las pida.
 
 ## 5. Tests
 

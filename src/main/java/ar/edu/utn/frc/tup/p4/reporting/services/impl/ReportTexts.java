@@ -48,6 +48,8 @@ public final class ReportTexts {
     /**
      * The language an export is written in.
      *
+     * A region is ignored: en-US and pt_BR are English and Portuguese.
+     *
      * @param language what the request asked for, or null
      * @return a supported language, in lower case; Spanish if there is none
      */
@@ -55,7 +57,7 @@ public final class ReportTexts {
         if (language == null) {
             return DEFAULT_LANGUAGE;
         }
-        final String lower = language.trim().toLowerCase(Locale.ROOT);
+        final String lower = language.trim().toLowerCase(Locale.ROOT).split("[-_]", 2)[0];
         return SUPPORTED.contains(lower) ? lower : DEFAULT_LANGUAGE;
     }
 
