@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.audit;
 
 import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
-import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.dtos.BackofficeProblemSchema;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
@@ -19,6 +19,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -57,9 +58,14 @@ public class UsersAuditExportController {
                     content = @Content(mediaType = "application/pdf")),
             @ApiResponse(responseCode = "400",
                     description = "Bad Request - no rows list, more than 1000 rows or a text too long",
-                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+                    content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = BackofficeProblemSchema.class))),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - missing or invalid gateway identity",
+                    content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = BackofficeProblemSchema.class))),
             @ApiResponse(responseCode = "403", description = "Forbidden - the caller cannot read the audit",
-                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+                    content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = BackofficeProblemSchema.class)))
     })
     @RequirePermission(value = BackofficePermissions.AUDIT_READ, legacyRoles = {"ADMIN"})
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)

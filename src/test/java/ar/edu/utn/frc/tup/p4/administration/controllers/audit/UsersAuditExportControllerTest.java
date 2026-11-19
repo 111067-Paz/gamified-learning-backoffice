@@ -15,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
@@ -26,6 +27,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** HTTP contract of the users and access history PDF; the content is covered by the service. */
@@ -83,10 +85,21 @@ class UsersAuditExportControllerTest {
     }
 
     @Test
-    @DisplayName("A body without rows is a 400 and prints nothing")
-    void export_withoutRows_isBadRequest() throws Exception {
-        mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("{\"period\":\"Hoy\"}"))
-                .andExpect(status().isBadRequest());
+    @DisplayName("A body without rows returns a 400 ProblemDetail and prints nothing")
+    void export_withoutRows_returnsBadRequestProblemDetail() throws Exception {
+        // GIVEN
+        String body = "{\"period\":\"Hoy\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors[0].field").value("rows"))
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_REQUIRED"));
         verifyNoInteractions(service);
     }
 

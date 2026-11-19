@@ -201,7 +201,7 @@ el tratamiento local anterior. El destino sale de configuración del servidor.
 | GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible o coma), `entityType` (repetible o coma), `courseId` (UUID), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key`, `entity_name`, `actor_name`, `event_type` o `entity_type`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`, `sort_applied`) |
 | POST | `/audit/users/export` | `ADMIN` (`backoffice.audit.read`, solo personas) | — (cuerpo `UsersAuditPdfRequestDto`) | `application/pdf` (`Content-Disposition: attachment`, `Cache-Control: no-store`) |
 
-**PDF del historial de usuarios y accesos (#424).** El historial vive en users-service y no tiene una lectura
+**PDF del historial de usuarios y accesos (#429).** El historial vive en users-service y no tiene una lectura
 servicio a servicio, así que la pantalla de auditoría manda las filas que ya muestra y el Backoffice las imprime con
 la portada de sus otros reportes. Cuerpo: `language` (`es`, `en` o `pt`; una región como `en-US` se ignora y otro
 valor da español), `period` y `filters` (texto ya redactado, ≤ 500) y `rows` (obligatorio, ≤ 1000, cada una con
@@ -209,8 +209,8 @@ valor da español), `period` y `filters` (texto ya redactado, ≤ 500) y `rows` 
 redactan como `[id]`. La portada dice que las filas son de la vista en pantalla y que el Backoffice no verificó su
 contenido. Errores: 400 (sin `rows`, más de 1000 filas o un texto demasiado largo), 401 sin identidad del Gateway y
 403 para una persona sin `backoffice.audit.read` o un microservicio. Se registra `REPORT_EXPORTED` con
-`entity_key` `USERS_AUDIT` y, en el detalle, la cantidad de filas, el período, los filtros y un SHA-256 de las filas
-impresas (nunca las filas).
+`entity_key` `USERS_AUDIT` y, en el detalle, la cantidad de filas, el período, los filtros y el SHA-256 de los
+bytes del PDF final (nunca las filas). Para cotejarlo con el registro, calcule el SHA-256 del archivo descargado.
 
 Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`, `actor_id`, `role`,
 `source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `reason`, `actor_kind`, `actor_name`,
