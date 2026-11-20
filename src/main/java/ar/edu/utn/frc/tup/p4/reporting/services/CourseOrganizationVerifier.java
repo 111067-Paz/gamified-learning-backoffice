@@ -23,11 +23,13 @@ public interface CourseOrganizationVerifier {
             List<CourseSummaryItemDto> courses, UUID organizationId);
 
     /**
-     * Lists non-deleted organization cohorts in the inclusive period.
+     * Lists the organization's non-deleted cohorts that start or end in the
+     * inclusive period. Any failure or inconsistent catalog answer is a 503.
      * @param organizationId target organization
      * @param from inclusive start date
      * @param to inclusive end date
-     * @return courses in the period */
+     * @return the courses in the period, in catalog order
+     */
     List<CourseSummaryItemDto> listOrganizationCoursesForPeriod(
             UUID organizationId, LocalDate from, LocalDate to);
 }
