@@ -98,8 +98,8 @@ class ReportDatasetFormatterTest {
     void getRows_auditSort_delegatesToAuditRows() {
         // GIVEN
         List<List<String>> expected = List.of(List.of("first"), List.of("second"));
-        when(parameterAuditRows.build(AuditHistoryFilter.NONE, "actor_name,desc", TestOrganizations.ORGANIZATION_ID))
-                .thenReturn(expected);
+        when(parameterAuditRows.build(AuditHistoryFilter.NONE, "actor_name,desc", TestOrganizations.ORGANIZATION_ID,
+                ReportTexts.DEFAULT_LANGUAGE)).thenReturn(expected);
         // WHEN
         List<List<String>> result = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT,
                 AuditHistoryFilter.NONE, "actor_name,desc", TestOrganizations.ORGANIZATION_ID);

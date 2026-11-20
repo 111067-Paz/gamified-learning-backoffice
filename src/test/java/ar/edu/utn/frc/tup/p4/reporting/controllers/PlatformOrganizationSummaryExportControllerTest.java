@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
@@ -20,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.LocalDate;
@@ -92,6 +94,31 @@ class PlatformOrganizationSummaryExportControllerTest {
         assertEquals(LocalDate.of(2026, 10, 1), request.getValue().getFrom());
         assertEquals(LocalDate.of(2026, 10, 31), request.getValue().getTo());
         assertEquals("en", request.getValue().getLanguage());
+    }
+
+    @Test
+    @DisplayName("POST serializes a course-service 503 problem without creating a job location")
+    void requestExport_courseServiceUnavailable_returnsSanitizedProblem() throws Exception {
+        // GIVEN
+        String detail = "The courses of the report could not be verified";
+        when(organizationSummaryExportService.requestPlatformExport(eq(ORGANIZATION_ID),
+                any(PlatformOrganizationSummaryRequestDto.class)))
+                .thenThrow(new ExternalServiceUnavailableException("course-service", detail, null));
+
+        // WHEN
+        ResultActions response = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"from\":\"2026-10-01\",\"to\":\"2026-10-31\"}"));
+
+        // THEN
+        response.andExpect(status().isServiceUnavailable())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.detail").value(detail))
+                .andExpect(jsonPath("$.params.dependency").value("course-service"))
+                .andExpect(jsonPath("$.errors").isEmpty())
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+                .andExpect(header().doesNotExist(HttpHeaders.LOCATION));
     }
 
     @Test

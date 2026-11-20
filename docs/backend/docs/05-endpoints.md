@@ -52,7 +52,7 @@ el puerto de management, que no sale por el Gateway), `/v3/api-docs*` y `/swagge
 | Parámetros | `/parameters` | 15 | Lectura: `PARAMETER_READERS`; escritura y descarga: `ADMIN` con `@RequirePermission` |
 | Sistema | `/system-settings` | 2 | Lectura: autenticado; escritura: `ADMIN` con `backoffice.settings.write` |
 | Git por organización | `/git-integrations/organization-repository` | 4 + callback | `ADMIN` con contexto de organización; resolución M2M con scope |
-| Auditoría | `/audit` | 1 | `ADMIN` |
+| Auditoría | `/audit`, `/audit/users/export` | 2 | `ADMIN` |
 | LLM | `/llm/**` | 16 | `ADMIN` |
 | Contratos y frescura | `/reports/contracts`, `/reports/health/freshness`, `/reports/ingestion/events` | 3 | `ADMIN` |
 | Monitor de ingesta | `/reports/ingestion/overview`, `/failures`, `/history`, `/history/{id}` | 4 | `ADMIN` (`backoffice.ingestion.read`) |
@@ -201,6 +201,18 @@ el tratamiento local anterior. El destino sale de configuración del servidor.
 | Método | Path | Rol | Query | Response |
 |---|---|---|---|---|
 | GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible o coma), `entityType` (repetible o coma), `courseId` (UUID), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key`, `entity_name`, `actor_name`, `event_type` o `entity_type`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`, `sort_applied`) |
+| POST | `/audit/users/export` | `ADMIN` (`backoffice.audit.read`, solo personas) | — (cuerpo `UsersAuditPdfRequestDto`) | `application/pdf` (`Content-Disposition: attachment`, `Cache-Control: no-store`) |
+
+**PDF del historial de usuarios y accesos (#429).** El historial vive en users-service y no tiene una lectura
+servicio a servicio, así que la pantalla de auditoría manda las filas que ya muestra y el Backoffice las imprime con
+la portada de sus otros reportes. Cuerpo: `language` (`es`, `en` o `pt`; una región como `en-US` se ignora y otro
+valor da español), `period` y `filters` (texto ya redactado, ≤ 500) y `rows` (obligatorio, ≤ 1000, cada una con
+`changed_at`, `actor`, `action`, `kind`, `subject` y `changes`, ≤ 500 por celda). Los UUID que queden en un texto se
+redactan como `[id]`. La portada dice que las filas son de la vista en pantalla y que el Backoffice no verificó su
+contenido. Errores: 400 (sin `rows`, más de 1000 filas o un texto demasiado largo), 401 sin identidad del Gateway y
+403 para una persona sin `backoffice.audit.read` o un microservicio. Se registra `REPORT_EXPORTED` con
+`entity_key` `USERS_AUDIT` y, en el detalle, la cantidad de filas, el período, los filtros y el SHA-256 de los
+bytes del PDF final (nunca las filas). Para cotejarlo con el registro, calcule el SHA-256 del archivo descargado.
 
 Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`, `actor_id`, `role`,
 `source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `reason`, `actor_kind`, `actor_name`,
@@ -218,7 +230,15 @@ estrictamente por organización (`organization_id NOT NULL`): las mutaciones pur
 plataforma sin cabecera `X-Organization-Id` quedan fuera de `audit_entry` (el omite emite `WARN` y suma la métrica
 `backoffice_audit_skipped_total`). La exportación `PARAMETERS_AUDIT` (`CSV`, `PDF` y `XLSX`) **sí aplica** los mismos
 filtros que `GET /audit` (`resource`, `actor_id`, `event_type`, `entity_type`, `course_id`, `from`, `to`, `q` y
-`sort`) con tope de `20 000` filas (422 `BACKOFFICE_REPORT_TOO_LARGE` si los supera).
+`sort`) con tope de `20 000` filas (422 `BACKOFFICE_REPORT_TOO_LARGE` si los supera). Deja fuera las propias
+exportaciones de reportes (`REPORT_EXPORTED`) salvo que `event_type` las pida; esa exclusión vale en la consulta, así
+que también la respetan el chequeo de datos (422 `BACKOFFICE_EXPORT_NO_DATA`) y el tope.
+
+**Contrato del archivo (cambió con #423).** Las columnas son 8, con los encabezados en el idioma del pedido:
+`Fecha, Evento, Tipo, Recurso, Antes, Después, Motivo, Responsable` (antes 9: `Evento, Entidad, Clave, Nombre,
+Antes, Despues, Motivo, Modificado por, Fecha`). El evento y el tipo salen en palabras y no como código, el recurso
+une nombre y clave como «Nombre (CLAVE)», y Antes/Después son texto legible en lugar de JSON, sin los campos `id`
+ni `*_id`. Es un archivo para personas: quien necesite los códigos y el JSON originales los tiene en `GET /audit`.
 
 ## Gobernanza LLM
 
@@ -426,7 +446,7 @@ grilla 2x4 de KPIs y marca de agua diagonal exclusiva de `ORGANIZATION_SUMMARY`.
   course-service (`GET /course-cohorts/{id}?organization_id=…`, scope `course.cohorts.read`) **antes** de abrir
   la transacción del job. El job guarda el nombre, el estado y las fechas que responde Cursos, no los del pedido,
   y vuelve a seleccionar con esas fechas. La cohorte no tiene fuente en Cursos y queda vacía.
-- Un 404 de Cursos con código `COURSE_COHORT_NOT_FOUND` → 403 `ORGANIZATION_MISMATCH` (`params.field =
+- Un 404 de Cursos que cumpla la firma de ausencia de cohorte descrita abajo → 403 `ORGANIZATION_MISMATCH` (`params.field =
   organization_summary.courses`). Cualquier otra falla (caída, token rechazado, 404 del Gateway) → 503
   `SERVICE_UNAVAILABLE`. En ningún caso se crea el job.
 - Con `off` no se consulta Cursos: los cursos se imprimen como llegaron y el PDF lo aclara en una nota.
@@ -442,10 +462,23 @@ plataforma (tpi-api-gateway#94); el resto de `/reports/exports/**` sigue siendo 
 | GET | `/platform/organizations/{organizationId}/summary-exports/{jobId}/download` | ídem | — | PDF / 400 / 404 / 410 |
 
 - Solo sesión de plataforma: una sesión de organización recibe 403, aunque tenga el rol `ADMIN` legacy.
-- El pedido no lleva cursos. Backoffice toma los cursos que Cursos publicó para la organización
-  (`reporting.course_organization`, poblada por los eventos de curso) y lee cada uno de course-service con el token
-  de servicio de esa organización. Uno que Cursos ya no tiene en la organización (`COURSE_COHORT_NOT_FOUND`) se
-  omite; cualquier otra falla → 503 y no se crea el job. Un curso que nunca emitió un evento no aparece.
+- El pedido no lleva cursos. Backoffice lee las cohortes de la organización en una sola pasada paginada desde
+  course-service (`GET /api/course/course-cohorts/by-organization?organization_id=...&page=...&size=100`,
+  scope `course.cohorts.read`, misma visibilidad que Settings: `DRAFT`, `ACTIVE` y `ARCHIVED`, sin desactivadas
+  y con `settings` incluidos directamente en cada ítem). No consulta `reporting.course_organization` ni
+  requiere `course-ownership-reconciliation` para emitir el export, ni hace llamadas fallback por ID.
+- En cada página valida `organization_id` e integridad de paginación (`total_pages`, `total_elements`, `page`,
+  límite de tamaño de página y consistencia del conteo final con `total_elements`), luego filtra por período
+  (inicio o fin dentro del rango inclusivo). Ante error en cualquier página, inconsistencia de paginación o
+  desajuste de organización falla cerrado con 503 sin crear el job ni emitir un PDF parcial.
+- **Firma de ausencia (selección explícita por organización, `GET /course-cohorts/{id}`):** HTTP 404 con un único
+  objeto JSON UTF-8, sin claves duplicadas ni contenido sobrante. El clasificador solo analiza hasta 8 KiB del
+  cuerpo **ya recibido**: no limita la recepción ni el almacenamiento en memoria del cliente HTTP. El código
+  dedicado `COURSE_COHORT_NOT_FOUND` admite campos adicionales y no requiere la firma estándar; si incluye
+  `status`, debe ser el entero 404. El código `NOT_FOUND` exige `status` entero 404, `type`
+  `https://tpi.utn.frc/errors/resource-not-found`, `detail` igual a `Course Cohort not found` e `instance`
+  exactamente igual a la ruta solicitada, sin query. Si el Gateway reescribe esa ruta, no se presume que la
+  respuesta corresponde a la cohorte: un 404 no reconocido u otra falla de Cursos sigue siendo 503.
 - Se imprimen los que empiezan o terminan en el período: ninguno → 422 `BACKOFFICE_EXPORT_NO_DATA`; más de 200 → 400.
 - Con `course-verification=off` no hay de dónde leer los cursos: 503.
 - El job queda en la organización (RLS) con `requester_role = PLATFORM_ADMIN`. Los GET solo devuelven los informes

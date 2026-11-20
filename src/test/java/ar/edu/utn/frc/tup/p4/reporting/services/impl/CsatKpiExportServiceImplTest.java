@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
@@ -59,6 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -113,6 +115,10 @@ class CsatKpiExportServiceImplTest {
     /** Tenant scope must not be applied for skipped audits. */
     @Mock
     private TenantContext tenantContext;
+
+    /** Cover of the PDF file; null keeps the plain table in these tests. */
+    @Mock
+    private ExportReportMetaFactory reportMetaFactory;
 
     /** Export service under test. */
     @InjectMocks
@@ -254,9 +260,25 @@ class CsatKpiExportServiceImplTest {
         // THEN
         // 19 columns narrow the cells, so a header may wrap: compare the text without line breaks
         String flat = pdf.replaceAll("\\s+", "");
-        assertTrue(flat.contains("Respuestas"));
-        assertTrue(flat.contains("Abstenciones"));
+        assertTrue(flat.contains("Resp."));
+        assertTrue(flat.contains("Abst."));
         assertTrue(flat.contains("Disponible"));
+        verify(reportMetaFactory).buildOnRequest(eq("CSAT_KPI"),
+                eq(List.of(new ExportReportMeta.Item("Alcance", CsatKpiRows.COURSE_FALLBACK))), any());
+    }
+
+    @Test
+    @DisplayName("A spreadsheet keeps the full headers and never asks for a cover")
+    void exportCourse_csv_asksForNoCover() {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.of("Programación IV"));
+
+        // WHEN
+        service.exportCourse(COURSE_ID, ExportFormat.CSV);
+
+        // THEN
+        verifyNoInteractions(reportMetaFactory);
     }
 
     @Test
@@ -448,7 +470,8 @@ class CsatKpiExportServiceImplTest {
         when(csatKpiService.getPlatformKpis()).thenReturn(List.of());
         ExportAuditor platformAuditor = new ExportAuditor(
                 recorder, actorResolver, correlationResolver, tenantContext, new SimpleMeterRegistry());
-        service = new CsatKpiExportServiceImpl(csatKpiService, nameResolver, fileWriters, clock, platformAuditor);
+        service = new CsatKpiExportServiceImpl(csatKpiService, nameResolver, fileWriters, clock, platformAuditor,
+                reportMetaFactory);
         RequestAttributes previous = RequestContextHolder.getRequestAttributes();
         RequestContextHolder.resetRequestAttributes();
         Logger logger = (Logger) LoggerFactory.getLogger(CsatKpiExportServiceImpl.class);

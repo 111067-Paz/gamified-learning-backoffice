@@ -10,6 +10,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Rows of the parameters export, the same for every file format. They come in
@@ -65,18 +66,26 @@ final class ParameterExportRows {
      * @return the rows, empty when there are no parameters
      */
     static List<List<String>> of(final List<ParameterResponseDto> parameters, final ObjectMapper mapper) {
+        return of(parameters, value -> valueCell(value, mapper));
+    }
+
+    // One row per parameter, in the order of the screen, with the values
+    // written by the given function: a printed report words them instead
+    // of showing the JSON the registry stores.
+    static List<List<String>> of(final List<ParameterResponseDto> parameters,
+                                 final Function<Object, String> valueText) {
         return parameters.stream()
                 .sorted(SCREEN_ORDER)
-                .map(parameter -> row(parameter, mapper))
+                .map(parameter -> row(parameter, valueText))
                 .toList();
     }
 
-    private static List<String> row(final ParameterResponseDto parameter, final ObjectMapper mapper) {
+    private static List<String> row(final ParameterResponseDto parameter, final Function<Object, String> valueText) {
         return List.of(
                 text(parameter.getKey()),
                 text(parameter.getName()),
                 text(parameter.getDescription()),
-                valueCell(parameter.getValue(), mapper),
+                parameter.getValue() == null ? EMPTY : valueText.apply(parameter.getValue()),
                 parameter.getVersion() == null ? EMPTY : String.valueOf(parameter.getVersion()),
                 DEPRECATED_STATUS.equals(parameter.getStatus()) ? INACTIVE : ACTIVE,
                 consumers(parameter.getConsumers()),

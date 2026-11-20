@@ -1,7 +1,12 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.PdfTableLayout;
 import ar.edu.utn.frc.tup.p4.reporting.configs.OrganizationSummaryProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.CourseVerificationMode;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
@@ -16,6 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -25,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
@@ -207,7 +217,7 @@ class ExportReportMetaFactoryTest {
         // THEN
         assertEquals("Resumen del curso", cohort.sheetName());
         assertEquals(ES.get("note.risk"), cohort.note());
-        assertEquals("Auditoría de parámetros", audit.sheetName());
+        assertEquals("Auditoría administrativa", audit.sheetName());
         assertEquals("", audit.note());
     }
 
@@ -248,9 +258,9 @@ class ExportReportMetaFactoryTest {
         ExportReportMeta fallback = factory.build(unsupported, GENERATED_AT, 1, null);
 
         // THEN
-        assertEquals("Auditoría de parámetros globales", byDefault.title());
+        assertEquals("Auditoría administrativa", byDefault.title());
         assertEquals("es", byDefault.language());
-        assertEquals("Auditoría de parámetros globales", fallback.title());
+        assertEquals("Auditoría administrativa", fallback.title());
         assertEquals("es", fallback.language());
     }
 
@@ -265,7 +275,7 @@ class ExportReportMetaFactoryTest {
         ExportReportMeta meta = factory.build(job(ExportType.PARAMETERS_AUDIT, null), GENERATED_AT, 40, ExportReportMeta.Organization.NONE);
 
         // THEN
-        assertEquals("Auditoría de parámetros globales", meta.title());
+        assertEquals("Auditoría administrativa", meta.title());
         assertEquals("40", valueOf(meta, ES.get("label.records")));
         assertNull(valueOf(meta, ES.get("label.course")));
         assertNull(valueOf(meta, ES.get("label.total_students")));
@@ -447,5 +457,117 @@ class ExportReportMetaFactoryTest {
         // THEN
         assertEquals(t01Png, teacherPanelOrg.logoDataUrl());
         assertNull(bothAbsent.logoDataUrl());
+    }
+
+    @Test
+    @DisplayName("With its rows read, each report gets its PDF layout; the organization summary keeps its own")
+    void build_withTable_decoratesEveryTypeButTheOrganizationSummary() {
+        // GIVEN
+        lenient().when(nameResolver.courseName(anyString())).thenReturn(Optional.of("Programación IV"));
+        ExportTable students = ExportTable.of(StudentRows.headers(ES, false),
+                List.of(List.of("Ana", "P4", "1", "1", "0", "1", "0", "0", "Riesgo alto", "")));
+        ExportTable atRisk = ExportTable.of(StudentRows.headers(ES, true),
+                List.of(List.of("Ana", "P4", "Riesgo alto", "1", "1", "0", "1", "0", "0", "")));
+        ExportTable audit = ExportTable.of(ParameterAuditRows.HEADERS,
+                List.of(List.of("15/11/2026 16:10", "Docente asignado", "", "", "", "", "", "")));
+        ExportTable dynamic = ExportTable.of(List.of("Curso"), List.of(List.of("P4")));
+        AuditHistoryFilter byCourse = AuditHistoryFilter.of(AuditQueryDto.builder().courseId(UUID.randomUUID()).build());
+
+        // WHEN
+        ExportReportMeta cohort = factory.build(job(ExportType.COHORT_SUMMARY, COURSE_ID), GENERATED_AT, students,
+                ExportReportMeta.Organization.NONE, null);
+        ExportReportMeta panel = factory.build(job(ExportType.TEACHER_PANEL, null), GENERATED_AT, students,
+                ExportReportMeta.Organization.NONE, null);
+        ExportReportMeta risk = factory.build(job(ExportType.STUDENTS_AT_RISK, COURSE_ID), GENERATED_AT, atRisk,
+                ExportReportMeta.Organization.NONE, null);
+        ExportReportMeta audited = factory.build(job(ExportType.PARAMETERS_AUDIT, null), GENERATED_AT, audit,
+                ExportReportMeta.Organization.NONE, byCourse);
+        ExportReportMeta metrics = factory.build(job(ExportType.DYNAMIC_METRICS, COURSE_ID), GENERATED_AT, dynamic,
+                ExportReportMeta.Organization.NONE, null);
+        ExportReportMeta ai = factory.build(job(ExportType.AI_CONSUMPTION_METRICS, null), GENERATED_AT, dynamic,
+                ExportReportMeta.Organization.NONE, null);
+        ExportReportMeta summary = factory.build(job(ExportType.ORGANIZATION_SUMMARY, null), GENERATED_AT, dynamic,
+                ExportReportMeta.Organization.NONE, null);
+
+        // THEN
+        assertTrue(cohort.tableLayout().hiddenColumns().contains(StudentRows.COURSE_COLUMN));
+        assertTrue(panel.tableLayout().hiddenColumns().isEmpty());
+        assertEquals("1", risk.secondaryInfo().getFirst().value());
+        assertEquals("Filtros aplicados: Programación IV · Sin las exportaciones de reportes", audited.subtitle());
+        assertTrue(audited.tableLayout().hideEmptyColumns());
+        assertTrue(metrics.tableLayout().readable());
+        assertTrue(ai.tableLayout().readable());
+        assertEquals(PdfTableLayout.CLASSIC, summary.tableLayout());
+    }
+
+    @Test
+    @DisplayName("A course filter whose name cannot be read is still listed, as an unnamed course")
+    void build_auditFilterCourseUnreadable_listsUnnamedCourse() {
+        // GIVEN
+        when(nameResolver.courseName(anyString())).thenThrow(new IllegalStateException("directory down"));
+        ExportTable audit = ExportTable.of(ParameterAuditRows.HEADERS, List.of());
+        AuditHistoryFilter byCourse = AuditHistoryFilter.of(AuditQueryDto.builder().courseId(UUID.randomUUID()).build());
+
+        // WHEN
+        ExportReportMeta meta = factory.build(job(ExportType.PARAMETERS_AUDIT, null), GENERATED_AT, audit,
+                ExportReportMeta.Organization.NONE, byCourse);
+
+        // THEN
+        assertEquals("Filtros aplicados: Curso sin nombre · Sin las exportaciones de reportes", meta.subtitle());
+    }
+
+    @Test
+    @DisplayName("A file exported on request carries the organization of the session, its title and its layout")
+    void buildOnRequest_withOrganization_namesItAndKeepsTheLayout() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        when(organizationNamePort.displayName(ORGANIZATION_ID)).thenReturn(Optional.of("TUP"));
+        PdfTableLayout layout = PdfTableLayout.readableLayout();
+        try {
+            // WHEN
+            ExportReportMeta meta = factory.buildOnRequest("CSAT_KPI",
+                    List.of(new ExportReportMeta.Item("Alcance", "Toda la plataforma")), layout);
+
+            // THEN
+            assertEquals("Indicadores de satisfacción (CSAT y NPS)", meta.title());
+            assertEquals("TUP", meta.organization().name());
+            assertEquals("Fecha de generación", meta.info().getFirst().label());
+            assertEquals("Toda la plataforma", meta.info().get(1).value());
+            assertEquals("KPIs CSAT", meta.sheetName());
+            assertEquals(layout, meta.tableLayout());
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    @DisplayName("A file exported on request outside a session of an organization has no organization")
+    void buildOnRequest_withoutOrganization_hasNone() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+
+        // WHEN
+        ExportReportMeta meta = factory.buildOnRequest("PARAMETERS_COURSE", List.of(), PdfTableLayout.CLASSIC);
+
+        // THEN
+        assertEquals("Parámetros de curso", meta.title());
+        assertEquals(ExportReportMeta.Organization.NONE, meta.organization());
+    }
+
+    @Test
+    @DisplayName("A file exported on request is worded in the language asked for")
+    void buildOnRequest_english_isWordedInEnglish() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+
+        // WHEN
+        ExportReportMeta meta = factory.buildOnRequest("USERS_AUDIT", List.of(), PdfTableLayout.CLASSIC, "en");
+
+        // THEN
+        assertEquals("Users and access audit", meta.title());
+        assertEquals("Generation date", meta.info().getFirst().label());
+        assertEquals("en", meta.language());
     }
 }

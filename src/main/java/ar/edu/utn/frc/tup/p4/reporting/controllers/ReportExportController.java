@@ -60,8 +60,11 @@ public class ReportExportController {
             summary = "Request report export",
             description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY. "
                     + "`AI_CONSUMPTION_METRICS` is rejected with 501 until T07 consumption data is integrated. "
-                    + "`PARAMETERS_AUDIT` reads the organization's audit_entry with the same filters and order "
-                    + "as GET /audit. Its author prefers the historical name, then the directory, then a neutral label. "
+                    + "`PARAMETERS_AUDIT` reads the organization's audit_entry with the filters and order of GET "
+                    + "/audit, leaving REPORT_EXPORTED out unless event_type asks for it. Its columns are worded: "
+                    + "Fecha, Evento, Tipo, Recurso, Antes, Después, Motivo, Responsable, in the language of the "
+                    + "request. Its author prefers the historical name, then the directory, then "
+                    + "\"Responsable no identificado\" (or \"Sistema\" / \"Servicio\"). "
                     + "Optional filters: resource, actor_id, event_type, entity_type, course_id, q, sort, from, to; "
                     + "course_id inside filters narrows the audit; the top-level course_id is ignored. "
                     + "`filters` on any other type is rejected with 400. "
@@ -128,8 +131,8 @@ public class ReportExportController {
             @ApiResponse(
                     responseCode = "503",
                     description = "Service Unavailable (`SERVICE_UNAVAILABLE`) - course-service could not verify the "
-                            + "ORGANIZATION_SUMMARY courses (down, a rejected service token, a 404 that is not its "
-                            + "COURSE_COHORT_NOT_FOUND); no job is created",
+                            + "ORGANIZATION_SUMMARY courses (down, a rejected service token, or a 404 that does not match "
+                            + "a recognized cohort resource error); no job is created",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "501",

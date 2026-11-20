@@ -100,8 +100,9 @@ public final class OrganizationSummaryRows {
             final OrganizationSummaryFiltersDto filters) {
         final List<CourseSummaryItemDto> selected = new ArrayList<>();
         for (final CourseSummaryItemDto course : coursesOf(filters)) {
-            if (course != null && (inPeriod(course.getStartDate(), filters)
-                    || inPeriod(course.getEndDate(), filters))) {
+            if (course != null && startsOrEndsInPeriod(
+                    course.getStartDate(), course.getEndDate(),
+                    filters.getFrom(), filters.getTo())) {
                 selected.add(course);
             }
         }
@@ -150,11 +151,16 @@ public final class OrganizationSummaryRows {
         return filters.getCourses() == null ? List.of() : filters.getCourses();
     }
 
+    // True when a course starts or ends within the inclusive [from, to] period.
+    static boolean startsOrEndsInPeriod(
+            final LocalDate startDate, final LocalDate endDate,
+            final LocalDate from, final LocalDate to) {
+        return inPeriod(startDate, from, to) || inPeriod(endDate, from, to);
+    }
+
     private static boolean inPeriod(
-            final LocalDate day, final OrganizationSummaryFiltersDto filters) {
-        return day != null
-                && !day.isBefore(filters.getFrom())
-                && !day.isAfter(filters.getTo());
+            final LocalDate day, final LocalDate from, final LocalDate to) {
+        return day != null && !day.isBefore(from) && !day.isAfter(to);
     }
 
     private static ResponseStatusException badRequest(final String message) {

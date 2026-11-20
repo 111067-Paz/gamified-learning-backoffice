@@ -133,6 +133,8 @@ public enum BackofficeErrorCode {
     BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Export definition not allowed"),
     /** Export of a report that has no rows to put in the file. */
     BACKOFFICE_EXPORT_NO_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "Export has no data"),
+    /** A registered cohort cannot be resolved for a complete platform report. */
+    BACKOFFICE_EXPORT_COHORT_UNAVAILABLE(HttpStatus.CONFLICT, "A registered cohort is unavailable"),
     /** Export failed error code. */
     BACKOFFICE_EXPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Export job failed"),
 
