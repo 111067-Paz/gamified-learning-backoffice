@@ -18,7 +18,6 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
-import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
@@ -122,9 +121,6 @@ public class OrganizationSummaryExportService {
     /** Opens the short transaction that stores the job, after the courses are verified. */
     private final PlatformTransactionManager transactionManager;
 
-    /** Courses registered for each organization by the Courses events. */
-    private final CourseOrganizationRepository courseOrganizationRepository;
-
     /** Records summary acceptance under its target organization. */
     private final ExportAuditor exportAuditor;
 
@@ -167,7 +163,7 @@ public class OrganizationSummaryExportService {
     }
 
     /**
-     * Platform export of the courses registered for the organization.
+     * Platform export of an organization's cohorts read from course-service.
      * @param organizationId organization of the route
      * @param request period and language
      * @return the accepted job
@@ -179,8 +175,8 @@ public class OrganizationSummaryExportService {
         requireOrganization(organizationId);
         final OrganizationSummaryFiltersDto period = periodOf(request.getFrom(), request.getTo(), List.of());
         OrganizationSummaryRows.validate(period, LocalDate.now(OrganizationSummaryRows.ZONE));
-        final List<CourseSummaryItemDto> courses = courseVerifier.readOrganizationCourses(
-                courseOrganizationRepository.findCourseIdsByOrganizationId(organizationId), organizationId);
+        final List<CourseSummaryItemDto> courses = courseVerifier.listOrganizationCoursesForPeriod(
+                organizationId, request.getFrom(), request.getTo());
         final OrganizationSummaryFiltersDto stored = periodOf(request.getFrom(), request.getTo(), courses);
         final List<CourseSummaryItemDto> printed = OrganizationSummaryRows.select(stored);
         requireCourses(printed);

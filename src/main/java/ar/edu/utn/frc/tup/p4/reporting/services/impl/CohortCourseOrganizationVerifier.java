@@ -14,8 +14,6 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.micrometer.core.instrument.MeterRegistry;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
@@ -26,6 +24,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,11 +36,10 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * Reads cohorts from Courses using the organization's token and scope.
  * Recognizes only dedicated or strictly matched cohort-resource 404s.
- * Explicit selection refuses absence (403); discovery fails closed (409).
+ * Selection refuses absence (403); catalog discovery fails closed (503).
  * Other failures, including generic Gateway 404s, remain 503.
  */
 @Slf4j
-@RequiredArgsConstructor
 public class CohortCourseOrganizationVerifier implements CourseOrganizationVerifier {
 
     /** Code of course-service for a cohort it does not have in the organization. */
@@ -68,9 +66,6 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     /** Maximum number of already-buffered bytes to parse as a cohort error. */
     private static final int MAX_PROBLEM_BYTES = 8192;
 
-    /** Counter for reports blocked by unavailable or invalid cohort associations. */
-    private static final String COHORT_CONFLICT_COUNTER = "backoffice.reporting.platform.summary.cohort.conflicts";
-
     /** Reads only the problem bodies of rejected cohort lookups. */
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -83,8 +78,23 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
     /** Audience, scope and path of the read of a cohort. */
     private final T02ClientProperties properties;
 
-    /** Records platform export conflicts without tenant or course labels. */
-    private final MeterRegistry metrics;
+    /** Paginated catalog reader for platform organization exports. */
+    private final T02OrganizationCohortCatalog catalog;
+
+    /**
+     * Creates a verifier backed by course-service.
+     * @param coursesClient RestClient configured for course-service
+     * @param tokenProvider provider of per-organization service tokens
+     * @param clientProperties audience, scope and endpoint paths for T02
+     */
+    public CohortCourseOrganizationVerifier(final RestClient coursesClient,
+                                            final ServiceTokenProvider tokenProvider,
+                                            final T02ClientProperties clientProperties) {
+        this.courses = coursesClient;
+        this.tokens = tokenProvider;
+        this.properties = clientProperties;
+        this.catalog = new T02OrganizationCohortCatalog(coursesClient, tokenProvider, clientProperties);
+    }
 
     /**
      * {@inheritDoc}
@@ -112,22 +122,17 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
      * {@inheritDoc}
      */
     @Override
-    public List<CourseSummaryItemDto> readOrganizationCourses(final List<String> courseIds,
-                                                              final UUID organizationId) {
-        for (String courseId : courseIds) {
-            if (!CanonicalUuids.isCanonical(courseId)) {
-                throw platformCohortUnavailable();
+    public List<CourseSummaryItemDto> listOrganizationCoursesForPeriod(final UUID organizationId,
+                                                                       final LocalDate from,
+                                                                       final LocalDate to) {
+        final List<CourseSummaryItemDto> result = new ArrayList<>();
+        for (T02CourseCohortDto cohort : catalog.listOrganizationCohorts(organizationId)) {
+            if (OrganizationSummaryRows.startsOrEndsInPeriod(
+                    cohort.getStartDate(), cohort.getEndDate(), from, to)) {
+                result.add(toCourse(cohort.getId(), cohort));
             }
         }
-        final Map<String, CourseSummaryItemDto> found = new LinkedHashMap<>();
-        for (String courseId : courseIds) {
-            if (!found.containsKey(courseId)) {
-                final T02CourseCohortDto cohort = findCohort(courseId, organizationId)
-                        .orElseThrow(this::platformCohortUnavailable);
-                found.put(courseId, toCourse(courseId, cohort));
-            }
-        }
-        return new ArrayList<>(found.values());
+        return result;
     }
 
     // Empty only when course-service says the organization has no such cohort.
@@ -154,6 +159,7 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
                 log.warn("Courses answered the check of a course without a body: the report is not accepted");
                 throw unavailable(null);
             }
+            validateCohortIdentity(cohort, courseId, organizationId);
             return Optional.of(cohort);
         } catch (HttpClientErrorException rejected) {
             if (rejected.getStatusCode().isSameCodeAs(HttpStatus.NOT_FOUND)
@@ -231,11 +237,21 @@ public class CohortCourseOrganizationVerifier implements CourseOrganizationVerif
                 && hasText(problem, "instance", requestedResourcePath);
     }
 
-    private BackofficeException platformCohortUnavailable() {
-        metrics.counter(COHORT_CONFLICT_COUNTER).increment();
-        log.warn("Platform organization report refused because of an invalid or unavailable cohort association");
-        return new BackofficeException(HttpStatus.CONFLICT, BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE,
-                "A registered cohort is invalid or unavailable. Review the organization's cohort associations before retrying.");
+    private static void validateCohortIdentity(final T02CourseCohortDto cohort,
+                                               final String courseId,
+                                               final UUID organizationId) {
+        final String returnedOrg = cohort.getOrganizationId();
+        if (returnedOrg != null && (!CanonicalUuids.isCanonical(returnedOrg)
+                || !organizationId.toString().equalsIgnoreCase(returnedOrg))) {
+            log.warn("Courses answered a cohort with mismatched organization_id: the report is not accepted");
+            throw unavailable(null);
+        }
+        final String returnedId = cohort.getId();
+        if (returnedId != null && (!CanonicalUuids.isCanonical(returnedId)
+                || !courseId.equalsIgnoreCase(returnedId))) {
+            log.warn("Courses answered a cohort with mismatched id: the report is not accepted");
+            throw unavailable(null);
+        }
     }
 
     private static boolean hasText(final JsonNode problem, final String field, final String expected) {

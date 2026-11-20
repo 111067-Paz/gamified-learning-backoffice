@@ -2,19 +2,21 @@
 
 This is **operator-only tooling, not an automatic production repair**. Deploy the consumer prevention and V181 schema first. Do not run apply merely because preview returns a candidate. The report layout, frontend and authorization are unchanged.
 
-## Diagnose a blocked platform export
+## Scope and relation to Platform exports
 
-A platform export that returns `409 BACKOFFICE_EXPORT_COHORT_UNAVAILABLE` did not create a job. One invalid or
-unavailable cohort association blocks the entire report, even outside the requested period: the associations are
-checked before period filtering. Do not retry until the blocker is resolved.
+Platform `ORGANIZATION_SUMMARY` exports no longer read `reporting.course_organization`: they paginate the
+authoritative organization catalog directly from Courses (`GET /api/course/course-cohorts/by-organization`) and
+fail closed with `503` on catalog, routing or dependency errors. Contaminated rows in
+`reporting.course_organization` therefore do not block Platform `ORGANIZATION_SUMMARY` exports.
 
-1. Use the read-only preview below to identify potential enrollment-key contamination for the affected organization.
+This runbook remains the operator procedure to maintain `reporting.course_organization` hygiene for other
+reporting readers and ingestion ownership checks that still rely on that table:
+
+1. Use the read-only preview below to identify potential enrollment-key contamination for an organization.
 2. Confirm each candidate with Courses and verify ownership and references before requesting repair approval.
-3. If the preview does not explain the conflict, reconcile the registered ownership list with the authoritative
-   cohort list for the same organization. An invalid identifier, a legitimate inactive cohort or an invisible
-   resource is not automatically an enrollment-key repair candidate. Coordinate those cases with Courses.
-
-A routing or dependency error can still return 503.
+3. If the preview does not explain an ownership discrepancy, reconcile the registered ownership list with the
+   authoritative cohort list for the same organization. An invalid identifier, a legitimate inactive cohort or an
+   invisible resource is not automatically an enrollment-key repair candidate. Coordinate those cases with Courses.
 
 To list malformed active identifiers for one organization, use a read-only session with the approved maintenance
 connection. Replace the example UUID with the affected organization. Keep the results in the restricted review record.
@@ -95,11 +97,11 @@ Each script owns its transaction; do not wrap it inside another transaction. `ON
 
 - Confirm the journal and retained original rows agree with the approved manifest.
 - Confirm normal repository reads no longer return quarantined IDs and still return the correct cohorts. SQL-only tests are **not** proof of Hibernate behavior.
-- Generate/download the Platform report for the incident organization and eligible period; verify Settings has not regressed. Compare expected courses/counts, not merely HTTP status.
+- Confirm other reporting readers that consult `reporting.course_organization` reflect the repaired ownership rows; optionally run a smoke check of the Platform `ORGANIZATION_SUMMARY` export (which reads directly from `GET /api/course/course-cohorts/by-organization`) and verify Settings has not regressed.
 - Confirm new enrollment events register cohort IDs rather than enrollment IDs.
 
-Other invalid or unavailable cohorts can still block the report with 409. Unrecognized errors and dependency
-failures can still cause 503. Repairing this batch does not validate the remaining associations.
+Repairing a reviewed batch does not validate any remaining unreviewed associations in `reporting.course_organization`.
+For Platform `ORGANIZATION_SUMMARY` exports, unrecognized catalog responses and dependency failures fail closed with `503`.
 
 ## 4. Guarded rollback and limitations
 
@@ -112,11 +114,12 @@ After separate approval, a fresh privileged psql session can restore only the se
 
 Rollback checks original owner/time and exact journal-matched invalidation before clearing it, records restoration and is safe to repeat only while state remains unchanged. It retains correct cohort mappings and all journal history. Diverged state aborts rather than overwriting later work.
 
-**Rolling back the data repair makes the known bad IDs visible again and can reintroduce the 409 report
-block with the current verifier.** A 503 remains possible for unrecognized errors or dependency failures.
-Rollback is not a recovery strategy for the report. Reverting the application to a version without the
-restriction also exposes quarantined rows, and reverting the consumer re-enables contamination. Coordinate
-application/data rollback and reassess the incident. Never drop V181 columns or the repair journal.
+**Rolling back the data repair makes the known bad IDs visible again in `reporting.course_organization` for all
+reporting readers that query that table** (while Platform `ORGANIZATION_SUMMARY` exports read directly from
+T02's `GET /api/course/course-cohorts/by-organization` catalog and fail closed with `503` on catalog or dependency
+errors). Reverting the application to a version without the `@SQLRestriction` also exposes quarantined rows, and
+reverting the consumer re-enables contamination. Coordinate application/data rollback and reassess the incident.
+Never drop V181 columns or the repair journal.
 
 ## Events of a quarantined identifier
 

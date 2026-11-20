@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,12 +23,11 @@ public interface CourseOrganizationVerifier {
             List<CourseSummaryItemDto> courses, UUID organizationId);
 
     /**
-     * Reads courses no caller listed, as their owner describes them. One the
-     * organization cannot resolve prevents the report (409).
-     * Other failed reads return 503.
-     * @param courseIds courses registered for the organization
-     * @param organizationId organization the report belongs to
-     * @return the courses found, in order, one per id
-     */
-    List<CourseSummaryItemDto> readOrganizationCourses(List<String> courseIds, UUID organizationId);
+     * Lists non-deleted organization cohorts in the inclusive period.
+     * @param organizationId target organization
+     * @param from inclusive start date
+     * @param to inclusive end date
+     * @return courses in the period */
+    List<CourseSummaryItemDto> listOrganizationCoursesForPeriod(
+            UUID organizationId, LocalDate from, LocalDate to);
 }
