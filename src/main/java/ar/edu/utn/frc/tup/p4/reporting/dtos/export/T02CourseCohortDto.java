@@ -10,9 +10,10 @@ import java.time.LocalDate;
 import java.util.Map;
 
 /**
- * The part of the answer of course-service (T02) to
- * GET /api/course/course-cohorts/{id} that an ORGANIZATION_SUMMARY prints,
- * read in snake_case. Everything else in the cohort is ignored.
+ * Cohort fields answered by course-service (T02) on
+ * GET /api/course/course-cohorts/{id} and
+ * GET /api/course/course-cohorts/by-organization, read in snake_case.
+ * Everything else in the cohort payload is ignored.
  */
 @Getter
 @Setter
@@ -22,6 +23,10 @@ public class T02CourseCohortDto {
 
     /** Cohort identifier. */
     private String id;
+
+    /** Owning organization identifier returned by catalog listings. */
+    @JsonProperty("organization_id")
+    private String organizationId;
 
     /** Base course identifier in course-service. */
     @JsonProperty("course_base_id")

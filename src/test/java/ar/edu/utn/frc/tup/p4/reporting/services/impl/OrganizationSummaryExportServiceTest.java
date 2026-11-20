@@ -17,7 +17,6 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.PlatformOrganizationSummaryRe
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
-import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
@@ -62,7 +61,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -97,8 +95,6 @@ class OrganizationSummaryExportServiceTest {
     private CourseOrganizationVerifier courseVerifier;
     @Mock
     private PlatformTransactionManager transactionManager;
-    @Mock
-    private CourseOrganizationRepository courseOrganizationRepository;
 
     /** Records accepted exports before dispatch. */
     @Mock
@@ -115,8 +111,8 @@ class OrganizationSummaryExportServiceTest {
         authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
         authzProperties.getHeaders().setRoles("X-User-Roles");
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
-                accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties, courseVerifier,
-                transactionManager, courseOrganizationRepository, exportAuditor);
+                accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties,
+                courseVerifier, transactionManager, exportAuditor);
     }
 
     @AfterEach
@@ -451,7 +447,7 @@ class OrganizationSummaryExportServiceTest {
         // GIVEN
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
                 accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties,
-                new UnverifiedCourseOrganizationVerifier(), transactionManager, courseOrganizationRepository, exportAuditor);
+                new UnverifiedCourseOrganizationVerifier(), transactionManager, exportAuditor);
         session(SESSION_ORG, "ADMIN");
         Authentication caller = caller("ROLE_ADMIN");
         when(accessGuard.currentCaller()).thenReturn(caller);
@@ -495,12 +491,13 @@ class OrganizationSummaryExportServiceTest {
     // ---- Platform route: the organization comes from the path, the courses from Courses ---
 
     @Test
-    @DisplayName("The platform route stores the courses of the organization that Courses answers")
+    @DisplayName("The platform route stores the courses of the organization that Courses lists for the period")
     void requestPlatformExport_platformSession_storesCoursesReadFromCourses() {
         // GIVEN
         session(null, "ADMIN");
         when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
-        acceptPlatformJobs(List.of(COURSE_ID, OUTSIDE_COURSE_ID), List.of(
+        LocalDate from = TODAY.minusDays(29);
+        acceptPlatformJobs(from, TODAY, List.of(
                 course(COURSE_ID, TODAY.minusDays(10), TODAY.plusDays(60)),
                 course(OUTSIDE_COURSE_ID, TODAY.minusDays(400), TODAY.minusDays(300))));
 
@@ -514,7 +511,7 @@ class OrganizationSummaryExportServiceTest {
         assertEquals("/api/backoffice/platform/organizations/" + OTHER_ORG + "/summary-exports/"
                 + saved.getId() + "/download", saved.getDownloadUrl());
         assertEquals(List.of(COURSE_ID), storedCourseIds(saved));
-        verify(courseVerifier).readOrganizationCourses(List.of(COURSE_ID, OUTSIDE_COURSE_ID), OTHER_ORG);
+        verify(courseVerifier).listOrganizationCoursesForPeriod(OTHER_ORG, from, TODAY);
         verify(tenantContext).apply(ReportScope.forOrganization(OTHER_ORG));
         verify(exportAuditor).requested(saved, null);
         verify(asyncProcessor).processExportAsync(saved.getId());
@@ -532,7 +529,7 @@ class OrganizationSummaryExportServiceTest {
         // WHEN / THEN
         assertThrows(AccessDeniedException.class,
                 () -> service.requestPlatformExport(OTHER_ORG, platformRequest(TODAY)));
-        verifyNoInteractions(exportAuditor, courseOrganizationRepository, courseVerifier, exportJobRepository);
+        verifyNoInteractions(exportAuditor, courseVerifier, exportJobRepository);
     }
 
     @Test
@@ -549,7 +546,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(404, exception.getStatusCode().value());
-        verifyNoInteractions(exportAuditor, courseOrganizationRepository, courseVerifier, exportJobRepository);
+        verifyNoInteractions(exportAuditor, courseVerifier, exportJobRepository);
     }
 
     @Test
@@ -566,7 +563,7 @@ class OrganizationSummaryExportServiceTest {
 
         // THEN
         assertEquals(400, exception.getStatusCode().value());
-        verifyNoInteractions(exportAuditor, courseOrganizationRepository, courseVerifier, exportJobRepository);
+        verifyNoInteractions(exportAuditor, courseVerifier, exportJobRepository);
     }
 
     @Test
@@ -576,8 +573,8 @@ class OrganizationSummaryExportServiceTest {
         session(null, "ADMIN");
         when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
         when(organizationStatusRepository.exists(OTHER_ORG)).thenReturn(true);
-        when(courseOrganizationRepository.findCourseIdsByOrganizationId(OTHER_ORG)).thenReturn(List.of());
-        when(courseVerifier.readOrganizationCourses(List.of(), OTHER_ORG)).thenReturn(List.of());
+        when(courseVerifier.listOrganizationCoursesForPeriod(OTHER_ORG, TODAY.minusDays(29), TODAY))
+                .thenReturn(List.of());
 
         // WHEN
         BusinessRuleViolationException exception = assertThrows(BusinessRuleViolationException.class,
@@ -599,8 +596,7 @@ class OrganizationSummaryExportServiceTest {
         for (int index = 0; index <= OrganizationSummaryFiltersDto.MAX_COURSES; index++) {
             many.add(course(new UUID(1L, index).toString(), TODAY.minusDays(1), TODAY.plusDays(30)));
         }
-        when(courseOrganizationRepository.findCourseIdsByOrganizationId(OTHER_ORG)).thenReturn(List.of(COURSE_ID));
-        when(courseVerifier.readOrganizationCourses(any(), eq(OTHER_ORG))).thenReturn(many);
+        when(courseVerifier.listOrganizationCoursesForPeriod(eq(OTHER_ORG), any(), any())).thenReturn(many);
 
         // WHEN
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
@@ -618,9 +614,8 @@ class OrganizationSummaryExportServiceTest {
         session(null, "ADMIN");
         when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
         when(organizationStatusRepository.exists(OTHER_ORG)).thenReturn(true);
-        when(courseOrganizationRepository.findCourseIdsByOrganizationId(OTHER_ORG)).thenReturn(List.of(COURSE_ID));
         doThrow(new ExternalServiceUnavailableException("course-service", "down", null))
-                .when(courseVerifier).readOrganizationCourses(any(), eq(OTHER_ORG));
+                .when(courseVerifier).listOrganizationCoursesForPeriod(eq(OTHER_ORG), any(), any());
 
         // WHEN / THEN
         assertThrows(ExternalServiceUnavailableException.class,
@@ -629,38 +624,15 @@ class OrganizationSummaryExportServiceTest {
     }
 
     @Test
-    @DisplayName("An unavailable registered cohort returns a conflict without creating or dispatching a job")
-    void requestPlatformExport_registeredCohortUnavailable_doesNotCreateJob() {
-        // GIVEN
-        session(null, "ADMIN");
-        when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
-        when(organizationStatusRepository.exists(OTHER_ORG)).thenReturn(true);
-        when(courseOrganizationRepository.findCourseIdsByOrganizationId(OTHER_ORG)).thenReturn(List.of(COURSE_ID));
-        when(courseVerifier.readOrganizationCourses(List.of(COURSE_ID), OTHER_ORG))
-                .thenThrow(new BackofficeException(HttpStatus.CONFLICT,
-                        BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, "A registered cohort is unavailable"));
-
-        // WHEN
-        BackofficeException failure = assertThrows(BackofficeException.class,
-                () -> service.requestPlatformExport(OTHER_ORG, platformRequest(TODAY)));
-
-        // THEN
-        assertEquals(HttpStatus.CONFLICT.value(), failure.getStatusCode().value());
-        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_COHORT_UNAVAILABLE, failure.getErrorCode());
-        verifyNoInteractions(exportAuditor, exportJobRepository, asyncProcessor, transactionManager);
-    }
-
-    @Test
     @DisplayName("With the verification off the platform route cannot read the courses: 503")
     void requestPlatformExport_verificationOff_throwsUnavailable() {
         // GIVEN
         service = new OrganizationSummaryExportService(exportJobRepository, asyncProcessor, modelMapper,
                 accessGuard, tenantContext, organizationStatusRepository, permissionEvaluator, authzProperties,
-                new UnverifiedCourseOrganizationVerifier(), transactionManager, courseOrganizationRepository, exportAuditor);
+                new UnverifiedCourseOrganizationVerifier(), transactionManager, exportAuditor);
         session(null, "ADMIN");
         when(accessGuard.currentCaller()).thenReturn(caller("ROLE_ADMIN"));
         when(organizationStatusRepository.exists(OTHER_ORG)).thenReturn(true);
-        when(courseOrganizationRepository.findCourseIdsByOrganizationId(OTHER_ORG)).thenReturn(List.of(COURSE_ID));
 
         // WHEN / THEN
         assertThrows(ExternalServiceUnavailableException.class,
@@ -670,10 +642,9 @@ class OrganizationSummaryExportServiceTest {
 
     // ---- Helpers ---------------------------------------------------------------------------
 
-    private void acceptPlatformJobs(List<String> registered, List<CourseSummaryItemDto> read) {
+    private void acceptPlatformJobs(LocalDate from, LocalDate to, List<CourseSummaryItemDto> read) {
         when(organizationStatusRepository.exists(OTHER_ORG)).thenReturn(true);
-        when(courseOrganizationRepository.findCourseIdsByOrganizationId(OTHER_ORG)).thenReturn(registered);
-        when(courseVerifier.readOrganizationCourses(registered, OTHER_ORG)).thenReturn(read);
+        when(courseVerifier.listOrganizationCoursesForPeriod(OTHER_ORG, from, to)).thenReturn(read);
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(modelMapper.map(any(ExportJob.class), eq(ExportJobResponseDto.class))).thenReturn(expectedResponse);
     }

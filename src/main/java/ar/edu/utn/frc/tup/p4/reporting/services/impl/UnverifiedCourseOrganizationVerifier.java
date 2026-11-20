@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.CourseOrganizationVerifier;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,12 +42,17 @@ public class UnverifiedCourseOrganizationVerifier implements CourseOrganizationV
     }
 
     /**
-     * Without course-service there is nothing to read: always a 503.
+     * Without course-service the catalog cannot be read: always a 503.
      */
     @Override
-    public List<CourseSummaryItemDto> readOrganizationCourses(final List<String> courseIds,
-                                                              final UUID organizationId) {
-        throw new ExternalServiceUnavailableException(DEPENDENCY,
+    public List<CourseSummaryItemDto> listOrganizationCoursesForPeriod(final UUID organizationId,
+                                                                       final LocalDate from,
+                                                                       final LocalDate to) {
+        throw unavailable();
+    }
+
+    private static ExternalServiceUnavailableException unavailable() {
+        return new ExternalServiceUnavailableException(DEPENDENCY,
                 "The courses of the organization cannot be read with course verification off", null);
     }
 }
