@@ -183,7 +183,7 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
 | `REPORTING_EXPORT_NAMES_ENABLED` | `false` | Nombres de alumnos, autores y cursos en los exports y en la proyección histórica de auditoría de cursos desde Usuarios y Cursos (#254); necesita `users.directory.by-ids` y `course.cohorts.read` |
 | `AUDIT_COURSE_EVENTS_ENABLED` | `true` | Proyecta en `administration.audit_entry` los cinco eventos de gobierno de cursos de `courses.events` |
-| `REPORTING_ORGANIZATION_SUMMARY_COURSE_VERIFICATION` | `enforce` | Verifica en Cursos que cada curso del PDF de resumen de organización sea de la organización (sesión de organización y de plataforma): 404 o id no UUID da 403 `ORGANIZATION_MISMATCH`; Cursos caído, 5xx o sin token da 503. No depende de `REPORTING_EXPORT_NAMES_ENABLED`. Necesita el scope `course.cohorts.read` en las necesidades de `backoffice-service` del registro de tpi-system-compose y el secreto de servicio. `off` no llama a Cursos, registra un WARN y el PDF indica que los cursos no están verificados |
+| `REPORTING_ORGANIZATION_SUMMARY_COURSE_VERIFICATION` | `enforce` | Verifica en Cursos que cada curso del PDF de resumen de organización sea de la organización (sesión de organización y de plataforma): 404 o id no UUID da 403 `ORGANIZATION_MISMATCH`; Cursos caído, 5xx o sin token da 503. No depende de `REPORTING_EXPORT_NAMES_ENABLED`. Necesita el scope `course.cohorts.read` en las necesidades de `backoffice-service` del registro de tpi-system-compose y el secreto de servicio. `off` solo aplica a sesiones de organización (no llama a Cursos, registra un WARN y el PDF indica que los cursos no están verificados); para sesiones de plataforma `UnverifiedCourseOrganizationVerifier` responde siempre 503, por lo que `off` **no** mitiga la ausencia de `tpi-course#359` |
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
 | `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |
@@ -305,7 +305,10 @@ backoffice-service:
   - llm.golden-set.manage
   - llm.institutional-calibration.manage
   - course.teaching-membership.read
+  - course.parameters.read
   - accounting.account.read
+  - users.directory.by-ids
+  - course.cohorts.read
 ```
 
 La siembra de vidas consulta por Gateway `/api/accounting/courses/{courseId}/accounts/{studentId}/lives-availability`,
@@ -461,3 +464,65 @@ Reglas de nombre de rama:
 - **Pendiente en `develop`.** Al 02/11 solo queda abierta la #323 (límites del período SYS-05), que
   no agrega migraciones. La próxima versión libre es `V171`; si otra PR la reserva, recalcular
   después de cada merge.
+
+## Despliegue de 3.1.0
+
+### Orden de despliegue y prerrequisitos
+
+1. **`course-service` con `platform-org/platform-service#359`:** debe estar desplegado **antes** o junto con
+   Backoffice 3.1.0. Expone `GET /api/course/course-cohorts/by-organization`, requerido por el resumen
+   de plataforma `ORGANIZATION_SUMMARY` (#432). Sin él, el endpoint responde `503` (y
+   `REPORTING_ORGANIZATION_SUMMARY_COURSE_VERIFICATION=off` no lo mitiga en sesiones de plataforma).
+2. **Permiso `course.cohorts.read`:** confirmar que `backoffice-service` tiene concedido
+   `course.cohorts.read` en `platform-org/platform-service` (`registry/services.yml`).
+3. **Valor por defecto de `REPORTING_T02_MEMBERSHIP_ENABLED` y secreto de servicio:** en 3.1.0 el
+   default de `reporting.access.t02-membership-enabled` pasa de `false` a `true`
+   (`application.properties`). Con el flag activo, `T02ClientConfig` detiene el arranque
+   (`IllegalStateException`) si faltan `APP_CLIENT_ID`/`SERVICE_CLIENT_ID` o
+   `APP_CLIENT_SECRET`/`SERVICE_CLIENT_SECRET`. Verificar antes de levantar la imagen que el secreto
+   esté inyectado (por Vault Agent en `/run/secrets/app.env` o variable de entorno); en despliegues
+   aislados sin cliente de servicio, definir explícitamente `REPORTING_T02_MEMBERSHIP_ENABLED=false`.
+4. **Snapshot previo de `backoffice-db`:** tomar respaldo completo antes de iniciar la imagen 3.1.0
+   (ver sección de reversión más abajo).
+5. **Despliegue de `backoffice-service:3.1.0` (migraciones `V173`..`V181`):** aplica 9 migraciones
+   nuevas sin modificar las previas de `main` (`V172`). No ejecutar automáticamente la reconciliación
+   manual de `#421`.
+6. **Coordinación con el frontend (cambios de contrato):** en 3.1.0 cambian de `List<...>` a
+   `PageDto<...>` las respuestas de `GET /api/backoffice/llm/models`, `/llm/providers`,
+   `/llm/provider-credentials` y `/llm/golden-set/runs`, y `PARAMETERS_AUDIT` pasa de 6 columnas
+   (historial de parámetros en `v3.0.0`) a 8 columnas desde `administration.audit_entry`. Desplegar
+   el frontend compatible con `PageDto` coordinadamente con Backoffice 3.1.0 (un frontend de 3.0.0
+   esperaría un arreglo en las pantallas administrativas de LLM). Se mantiene versión menor (`3.1.0`)
+   porque backend y frontend se despliegan de manera coordinada dentro de la plataforma del TPI y no
+   como API pública con consumidores externos versionados.
+7. **Verificación post-despliegue y cierre GitFlow:** ejecutar el smoke test del PDF
+   `ORGANIZATION_SUMMARY` en vivo con `enforce` activo, crear el tag `v3.1.0` sobre `main` y realizar
+   el back-merge de `main` hacia `develop`.
+
+### Migraciones `V173`..`V181` y volumen ensayado
+
+- En el TPI no existe una base productiva separada de mayor volumen; el entorno vivo compartido es
+  `backoffice-db`, donde `V173`..`V181` se ejecutaron con `success = true` en **892 ms totales**
+  (`V180`: **281 ms** sobre 1.432 eventos de `courses.events` y 501 filas en `audit_entry`).
+- **Advertencia sobre `V180` en volúmenes grandes:** `V180` recorre `reporting.ingested_event` dentro
+  de la transacción de Flyway usando un bloque `BEGIN ... EXCEPTION` por fila (una subtransacción por
+  fila). Si se aplicara sobre una base mucho más grande con réplicas concurrentes en despliegue
+  rodante, superar 64 subtransacciones activas puede desbordar la caché de `PGPROC` y degradar
+  snapshots concurrentes; en ese escenario se recomienda aplicar la migración en ventana controlada
+  sin réplicas viejas atendiendo en paralelo.
+
+### Plan de recuperación y límites de reversión (rollback)
+
+Una vez aplicadas `V173`..`V181`, **no es seguro volver únicamente la imagen a `3.0.0` manteniendo la
+base migrada**:
+- `3.0.0` no reconoce el nuevo valor de enum `ORGANIZATION_SUMMARY` en `reporting.export_job`
+  (`V176`) al leer filas persistidas.
+- `3.0.0` carece del `@SQLRestriction` sobre `invalidated_at` en `CourseOrganization` (`V181`), por lo
+  que trataría cohortes invalidadas como válidas.
+- `3.0.0` no escribe en `administration.audit_entry` (`V178`..`V180`) e ignora la baja lógica
+  `deleted_at` de alertas manuales (`V175`).
+
+Por lo tanto, el plan de recuperación ante un fallo crítico tras actualizar a `3.1.0` consiste en
+detener `backoffice-service`, **restaurar el snapshot previo de `backoffice-db`** tomado en el paso 4
+y volver a levantar la imagen `3.0.0`.
+
