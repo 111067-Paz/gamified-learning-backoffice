@@ -234,11 +234,14 @@ filtros que `GET /audit` (`resource`, `actor_id`, `event_type`, `entity_type`, `
 exportaciones de reportes (`REPORT_EXPORTED`) salvo que `event_type` las pida; esa exclusión vale en la consulta, así
 que también la respetan el chequeo de datos (422 `BACKOFFICE_EXPORT_NO_DATA`) y el tope.
 
-**Contrato del archivo (cambió con #423).** Las columnas son 8, con los encabezados en el idioma del pedido:
-`Fecha, Evento, Tipo, Recurso, Antes, Después, Motivo, Responsable` (antes 9: `Evento, Entidad, Clave, Nombre,
-Antes, Despues, Motivo, Modificado por, Fecha`). El evento y el tipo salen en palabras y no como código, el recurso
-une nombre y clave como «Nombre (CLAVE)», y Antes/Después son texto legible en lugar de JSON, sin los campos `id`
-ni `*_id`. Es un archivo para personas: quien necesite los códigos y el JSON originales los tiene en `GET /audit`.
+**Contrato del archivo (cambió en 3.1.0 respecto de v3.0.0).** En `v3.0.0`, `PARAMETERS_AUDIT` leía el historial de
+parámetros (`global_parameter_history` / `organization_parameter_history`) con 6 columnas:
+`Clave, Versión, Valor, Motivo, Modificado por, Fecha`. En `3.1.0`, la exportación pasa a leer
+`administration.audit_entry` con 8 columnas y encabezados en el idioma del pedido:
+`Fecha, Evento, Tipo, Recurso, Antes, Después, Motivo, Responsable` (#423 consolidó este formato final tras un borrador
+intermedio de 9 columnas en `develop`). El evento y el tipo salen en palabras y no como código, el recurso une nombre y
+clave como «Nombre (CLAVE)», y Antes/Después son texto legible en lugar de JSON, sin los campos `id` ni `*_id`. Es un
+archivo para personas: quien necesite los códigos y el JSON originales los tiene en `GET /audit`.
 
 ## Gobernanza LLM
 
