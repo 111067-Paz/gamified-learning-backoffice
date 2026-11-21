@@ -103,6 +103,15 @@ endpoint.
 
 - `GET /parameters` omite PAR-26: SYS-06 es la superficie de edición. La lectura/escritura
   por clave, historial y eventos de PAR-26 se conservan.
+- `GET /parameters` y `GET /parameters/{key}/history` sin `page` ni `size` responden el arreglo
+  completo de siempre; con `page` o `size` responden el sobre
+  `{content, page, size, total_elements, total_pages}`. Query `page`
+  (desde 0, 0..1000000) y `size` (1..100; por defecto 100 en `/parameters`, 10 en el historial);
+  fuera de rango o no numérico da `400` `application/problem+json`. Orden fijo: `/parameters` por
+  `key` ascendente, historial por `version` descendente. Una página fuera de rango trae `content`
+  vacío con los totales reales. Quien migra al sobre lee `content` y, si `total_pages > 1`, recorre
+  las páginas. `/llm/models`, `/llm/providers` y `/llm/provider-credentials` responden el sobre
+  siempre (10 por defecto).
 - PAR-09 admite 1..10 niveles consecutivos y exige el primero en 0 XP (RF-NIV-04).
 - El owner vigente de T08 es `T08_ACCOUNTING` (V55). T09 admite `market-service` y
   `tema-09-market-service` como producers (V52).

@@ -26,6 +26,7 @@ import org.springframework.web.client.RestClient;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
@@ -74,7 +75,9 @@ class T02TeacherMembershipAdapterTest {
         gateway = new WireMockServer(options().dynamicPort());
         gateway.start();
         tokenProvider = mock(ServiceTokenProvider.class);
-        when(tokenProvider.tokenFor(AUDIENCE, SCOPE)).thenReturn("tok-1");
+        // The membership call asserts the organization of the request (the Gateway tenant route requires it).
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, UUID.fromString(ORGANIZATION)))
+                .thenReturn("tok-1");
         properties = new T02ClientProperties();
         properties.setRetryBackoffMs(0);
         adapterLogger = (Logger) LoggerFactory.getLogger(T02TeacherMembershipAdapter.class);
@@ -121,6 +124,106 @@ class T02TeacherMembershipAdapterTest {
     private void stubStatus(HttpStatus status) {
         gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
                 .willReturn(aResponse().withStatus(status.value())));
+    }
+
+    @Test
+    @DisplayName("An active GESTOR assignment manages the cohort in the requested organization")
+    void isManager_activeGestor_returnsTrue() {
+        // GIVEN
+        stubMembership(body("GESTOR", true));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertTrue(manager);
+        gateway.verify(1, getRequestedFor(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .withQueryParam("organization_id", equalTo(ORGANIZATION)));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"PROFESSOR", "PROFESSOR_READ_ONLY", "STUDENT", "UNKNOWN"})
+    @DisplayName("A teaching or unknown role is not a GESTOR assignment")
+    void isManager_otherRole_returnsFalse(String role) {
+        // GIVEN
+        stubMembership(body(role, true));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @Test
+    @DisplayName("An inactive GESTOR does not manage the cohort")
+    void isManager_inactiveGestor_returnsFalse() {
+        // GIVEN
+        stubMembership(body("GESTOR", false));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @Test
+    @DisplayName("Removing GESTOR from configured staff roles also disables management")
+    void isManager_gestorRoleDisabled_returnsFalse() {
+        // GIVEN
+        properties.setTeacherRoles(List.of("PROFESSOR"));
+        stubMembership(body("GESTOR", true));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"invalid"})
+    @DisplayName("GESTOR membership without a valid organization never calls T02")
+    void isManager_invalidOrganization_returnsFalse(String organizationId) {
+        // GIVEN an organization that cannot be trusted
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, organizationId);
+
+        // THEN
+        assertFalse(manager);
+        gateway.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {403, 404, 500})
+    @DisplayName("A rejected or unavailable membership fails closed for GESTOR")
+    void isManager_rejectedMembership_returnsFalse(int status) {
+        // GIVEN
+        gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .willReturn(aResponse().withStatus(status)));
+
+        // WHEN
+        boolean manager = newAdapter().isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
+    }
+
+    @Test
+    @DisplayName("A disabled T02 integration never confirms management")
+    void isManager_disabledAdapter_returnsFalse() {
+        // GIVEN
+        FailClosedTeacherMembershipAdapter adapter = new FailClosedTeacherMembershipAdapter();
+
+        // WHEN
+        boolean manager = adapter.isManager(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN
+        assertFalse(manager);
     }
 
     @Test
@@ -378,7 +481,7 @@ class T02TeacherMembershipAdapterTest {
 
         // THEN
         assertFalse(member, "a 401 after the renewal fails closed");
-        verify(tokenProvider).invalidate(AUDIENCE, SCOPE);
+        verify(tokenProvider).invalidateForOrganization(AUDIENCE, SCOPE, UUID.fromString(ORGANIZATION));
         gateway.verify(2, getRequestedFor(urlPathEqualTo(membershipUrl(COURSE_ID))));
     }
 
@@ -469,7 +572,7 @@ class T02TeacherMembershipAdapterTest {
     @DisplayName("A service token that cannot be obtained is not a member and T02 is never called")
     void isMember_serviceTokenFails_returnsFalseWithoutCallingT02() {
         // GIVEN
-        when(tokenProvider.tokenFor(AUDIENCE, SCOPE))
+        when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, UUID.fromString(ORGANIZATION)))
                 .thenThrow(new ServiceTokenException(HttpStatus.BAD_GATEWAY, "identity refused the token", null));
 
         // WHEN

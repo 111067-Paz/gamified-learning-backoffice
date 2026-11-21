@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
@@ -13,19 +14,23 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
-import org.junit.jupiter.api.BeforeEach;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.AlertThresholdAuditor;
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
-import org.mockito.InOrder;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
+import org.mockito.InjectMocks;
+import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.Mock;
 import org.modelmapper.ModelMapper;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -36,6 +41,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,16 +49,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.lenient;
 
 /**
  * Unit tests for {@link AlertThresholdServiceImpl}.
@@ -80,8 +90,22 @@ class AlertThresholdServiceImplTest {
     @Mock
     private ReportScopeResolver reportScopeResolver;
 
+    /** Valid sustained breach duration used by audit fixtures. */
+    private static final int AUDIT_DURATION = 15;
+
+    /** Isolated entity-to-response mapping. */
+    @Mock
     private ModelMapper modelMapper;
 
+    /** Audit collaborator for local threshold mutations. */
+    @Mock
+    private AlertThresholdAuditor auditor;
+
+    /** Request validation boundary. */
+    @Mock
+    private AlertThresholdValidator validator;
+
+    @InjectMocks
     private AlertThresholdServiceImpl alertThresholdService;
 
     @BeforeEach
@@ -91,16 +115,10 @@ class AlertThresholdServiceImplTest {
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         lenient().when(courseOrganizationRepository.findById(anyString())).thenAnswer(invocation ->
                 Optional.of(courseOrganization(invocation.getArgument(0))));
-        modelMapper = new ModelMapper();
-        alertThresholdService = new AlertThresholdServiceImpl(
-                alertThresholdRepository,
-                alertRepository,
-                courseOrganizationRepository,
-                reportScopeResolver,
-                modelMapper,
-                new AlertThresholdValidator(),
-                breachTracker
-        );
+        lenient().when(validator.sanitizeCourseId(anyString()))
+                .thenAnswer(invocation -> ((String) invocation.getArgument(0)).trim());
+        lenient().when(modelMapper.map(any(AlertThreshold.class), eq(AlertThresholdResponseDto.class)))
+                .thenAnswer(invocation -> responseFor(invocation.getArgument(0)));
     }
 
     @AfterEach
@@ -144,6 +162,8 @@ class AlertThresholdServiceImplTest {
         // THEN
         assertNotNull(response);
         assertEquals(id, response.getId());
+        verify(auditor).created(savedThreshold);
+        verifyNoMoreInteractions(auditor);
         assertEquals(AlertIndicator.FAILURE_RATE, response.getIndicator());
         assertEquals(COURSE_ID, response.getCourseId());
         assertEquals(BigDecimal.valueOf(10), response.getMinValue());
@@ -203,6 +223,7 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertThrows(BusinessConflictException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -225,6 +246,7 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertThrows(BusinessConflictException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -235,12 +257,16 @@ class AlertThresholdServiceImplTest {
                 .indicator(null)
                 .build();
 
+        doThrow(new IllegalArgumentException("Indicator is mandatory"))
+                .when(validator).validateRequest(request);
+
         // WHEN
         final Executable action = () -> alertThresholdService.createThreshold(request);
 
         // THEN
         final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, action);
         assertEquals("Indicator is mandatory", exception.getMessage());
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -253,11 +279,15 @@ class AlertThresholdServiceImplTest {
                 .maxValue(null)
                 .build();
 
+        doThrow(new IllegalArgumentException("At least one boundary (min_value or max_value) must be provided"))
+                .when(validator).validateRequest(request);
+
         // WHEN
         final Executable action = () -> alertThresholdService.createThreshold(request);
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -270,12 +300,16 @@ class AlertThresholdServiceImplTest {
                 .maxValue(BigDecimal.valueOf(20))
                 .build();
 
+        doThrow(new IllegalArgumentException("Minimum value cannot be greater than maximum value"))
+                .when(validator).validateRequest(request);
+
         // WHEN
         final Executable action = () -> alertThresholdService.createThreshold(request);
 
         // THEN
         final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, action);
         assertEquals("Minimum value cannot be greater than maximum value", exception.getMessage());
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -287,11 +321,15 @@ class AlertThresholdServiceImplTest {
                 .minValue(BigDecimal.valueOf(-5))
                 .build();
 
+        doThrow(new IllegalArgumentException("Minimum value cannot be negative"))
+                .when(validator).validateRequest(request);
+
         // WHEN
         final Executable action = () -> alertThresholdService.createThreshold(request);
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -304,12 +342,15 @@ class AlertThresholdServiceImplTest {
                 .minValue(BigDecimal.valueOf(10))
                 .build();
 
+        when(validator.sanitizeCourseId("ALL")).thenThrow(
+                new IllegalArgumentException("Course ID cannot be the reserved scope marker 'ALL'"));
         // WHEN
         final Executable action = () -> alertThresholdService.createThreshold(request);
 
         // THEN
         final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, action);
         assertEquals("Course ID cannot be the reserved scope marker 'ALL'", exception.getMessage());
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -343,6 +384,13 @@ class AlertThresholdServiceImplTest {
         assertEquals(BigDecimal.valueOf(15), existing.getMinValue());
         assertEquals(BigDecimal.valueOf(35), existing.getMaxValue());
         assertEquals(15, existing.getDurationMinutes());
+        ArgumentCaptor<Map<String, Object>> before = ArgumentCaptor.captor();
+        verify(auditor).updated(eq(existing), before.capture());
+        assertEquals(BigDecimal.TEN, before.getValue().get("min_value"));
+        assertEquals(BigDecimal.valueOf(30), before.getValue().get("max_value"));
+        assertEquals(true, before.getValue().get("enabled"));
+        assertEquals(15, before.getValue().get("duration_minutes"));
+        verifyNoMoreInteractions(auditor);
         verify(breachTracker).reset(id);
         verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
@@ -372,6 +420,10 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertNull(existing.getDurationMinutes());
+        ArgumentCaptor<Map<String, Object>> before = ArgumentCaptor.captor();
+        verify(auditor).updated(eq(existing), before.capture());
+        assertEquals(45, before.getValue().get("duration_minutes"));
+        verifyNoMoreInteractions(auditor);
         verify(breachTracker).reset(id);
     }
 
@@ -449,11 +501,14 @@ class AlertThresholdServiceImplTest {
 
         when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
 
+        doThrow(new IllegalArgumentException("Threshold identity cannot change"))
+                .when(validator).validateUpdate(any(), any(), any());
         // WHEN
         final Executable action = () -> alertThresholdService.updateThreshold(id, request);
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -474,11 +529,14 @@ class AlertThresholdServiceImplTest {
 
         when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
 
+        doThrow(new IllegalArgumentException("Threshold identity cannot change"))
+                .when(validator).validateUpdate(any(), any(), any());
         // WHEN
         final Executable action = () -> alertThresholdService.updateThreshold(id, request);
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -532,6 +590,7 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -550,6 +609,7 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertThrows(ResourceNotFoundException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -616,6 +676,7 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -635,6 +696,8 @@ class AlertThresholdServiceImplTest {
         // THEN
         assertNotNull(response);
         assertEquals(id, response.getId());
+        verifyNoInteractions(auditor);
+
         verify(reportScopeResolver).resolve(null);
     }
 
@@ -668,6 +731,7 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -826,6 +890,7 @@ class AlertThresholdServiceImplTest {
         // THEN
         final ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, action);
         assertEquals("Alert threshold not found with ID: " + id, exception.getReason());
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -957,6 +1022,7 @@ class AlertThresholdServiceImplTest {
         // THEN
         final ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, action);
         assertEquals("Alert threshold not found with ID: " + id, exception.getReason());
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -965,6 +1031,9 @@ class AlertThresholdServiceImplTest {
         // GIVEN
         final AlertThresholdRequestDto request = null;
 
+        doThrow(new IllegalArgumentException("Threshold request payload must not be null"))
+                .when(validator).validateRequest(request);
+
         // WHEN
         final Executable action = () -> alertThresholdService.createThreshold(request);
 
@@ -972,6 +1041,7 @@ class AlertThresholdServiceImplTest {
         final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, action);
         assertEquals("Threshold request payload must not be null", exception.getMessage());
         verifyNoInteractions(alertThresholdRepository);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -984,11 +1054,15 @@ class AlertThresholdServiceImplTest {
                 .maxValue(null)
                 .build();
 
+        doThrow(new IllegalArgumentException("At least one boundary (min_value or max_value) must be provided"))
+                .when(validator).validateRequest(request);
+
         // WHEN
         final Executable action = () -> alertThresholdService.updateThreshold(UUID.randomUUID(), request);
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -996,6 +1070,8 @@ class AlertThresholdServiceImplTest {
     void getThresholds_scopeMarkerAll_throwsIllegalArgumentException() {
         // GIVEN
 
+        when(validator.sanitizeCourseId("ALL")).thenThrow(
+                new IllegalArgumentException("Course ID cannot be the reserved scope marker 'ALL'"));
         // WHEN
         final Executable action = () -> alertThresholdService.getThresholds("ALL");
 
@@ -1003,6 +1079,7 @@ class AlertThresholdServiceImplTest {
         final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, action);
         assertEquals("Course ID cannot be the reserved scope marker 'ALL'", exception.getMessage());
         verify(alertThresholdRepository, never()).findByCourseIdAndDeletedAtIsNull(any(String.class));
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -1023,6 +1100,7 @@ class AlertThresholdServiceImplTest {
         final ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, action);
         assertEquals("Alert threshold course not found", exception.getMessage());
         verify(alertThresholdRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -1046,6 +1124,7 @@ class AlertThresholdServiceImplTest {
         final ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, action);
         assertEquals("Alert threshold course not found", exception.getMessage());
         verify(alertThresholdRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -1066,6 +1145,7 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertThrows(BusinessConflictException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -1088,6 +1168,7 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertThrows(BusinessConflictException.class, action);
+        verifyNoInteractions(auditor);
     }
 
     private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
@@ -1121,6 +1202,7 @@ class AlertThresholdServiceImplTest {
 
         // WHEN / THEN
         assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.getThresholdById(id));
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -1143,6 +1225,7 @@ class AlertThresholdServiceImplTest {
 
         // WHEN / THEN
         assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.updateThreshold(id, request));
+        verifyNoInteractions(auditor);
     }
 
     @Test
@@ -1158,5 +1241,206 @@ class AlertThresholdServiceImplTest {
 
         // WHEN / THEN
         assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.deleteThreshold(id));
+        verifyNoInteractions(auditor);
+    }
+    /** Builds the mapper response fixture.
+     * @param threshold source fixture
+     * @return response fixture
+     */
+    private AlertThresholdResponseDto responseFor(AlertThreshold threshold) {
+        return AlertThresholdResponseDto.builder()
+                .id(threshold.getId()).indicator(threshold.getIndicator())
+                .courseId(threshold.getCourseId()).minValue(threshold.getMinValue())
+                .maxValue(threshold.getMaxValue()).enabled(threshold.isEnabled())
+                .durationMinutes(threshold.getDurationMinutes())
+                .createdAt(threshold.getCreatedAt()).updatedAt(threshold.getUpdatedAt()).build();
+    }
+    /** Checks scale and nullable request fields.
+     * @param min lower boundary
+     * @param max upper boundary
+     * @param enabled requested enabled state
+     * @param durationPresent whether duration is explicitly null
+     */
+    @ParameterizedTest
+    @CsvSource({"10,30,true,false", "10.00,30.0,,false",
+        "10,30,true,true", ",30,true,false", "10,,true,false"})
+    @DisplayName("Unchanged updates reset and persist without writing audit rows")
+    void updateThreshold_unchanged_recordsNothing(BigDecimal min, BigDecimal max,
+                                                  Boolean enabled, boolean durationPresent) {
+        // GIVEN
+        AlertThreshold existing = auditThreshold();
+        existing.setMinValue(min);
+        existing.setMaxValue(max);
+        AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(existing.getIndicator()).minValue(min).maxValue(max)
+                .enabled(enabled).build();
+        if (min != null) {
+            request.setMinValue(min.setScale(2));
+        }
+        if (durationPresent) {
+            request.setDurationMinutes(null);
+        }
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(existing.getId()))
+                .thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing)).thenReturn(existing);
+        // WHEN
+        alertThresholdService.updateThreshold(existing.getId(), request);
+        // THEN
+        verifyNoInteractions(auditor);
+        InOrder order = inOrder(breachTracker, alertThresholdRepository);
+        order.verify(breachTracker).reset(existing.getId());
+        order.verify(alertThresholdRepository).save(existing);
+    }
+
+    /** Checks each configurable field independently triggers an audit.
+     * @param field configurable field variation
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"min", "max", "enabled", "duration", "clearMin", "clearMax",
+        "setMin", "setMax", "clearDuration"})
+    @DisplayName("Changing any configurable field records exactly once")
+    void updateThreshold_singleFieldChange_recordsOnce(String field) {
+        // GIVEN
+        AlertThreshold existing = auditThreshold();
+        AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(existing.getIndicator()).minValue(existing.getMinValue())
+                .maxValue(existing.getMaxValue()).enabled(null).build();
+        switch (field) {
+            case "min" -> request.setMinValue(BigDecimal.ONE);
+            case "max" -> request.setMaxValue(BigDecimal.TEN.add(BigDecimal.ONE));
+            case "enabled" -> request.setEnabled(false);
+            case "duration" -> request.setDurationMinutes(AUDIT_DURATION);
+            case "clearMin" -> request.setMinValue(null);
+            case "clearMax" -> request.setMaxValue(null);
+            case "setMin" -> existing.setMinValue(null);
+            case "setMax" -> existing.setMaxValue(null);
+            case "clearDuration" -> {
+                existing.setDurationMinutes(AUDIT_DURATION);
+                request.setDurationMinutes(null);
+            }
+            default -> throw new IllegalArgumentException("Unknown fixture field");
+        }
+        Map<String, Object> expectedBefore = AlertThresholdAuditor.snapshot(existing);
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(existing.getId()))
+                .thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing)).thenReturn(existing);
+        // WHEN
+        alertThresholdService.updateThreshold(existing.getId(), request);
+        // THEN
+        verify(auditor).updated(existing, expectedBefore);
+        verifyNoMoreInteractions(auditor);
+    }
+
+    /** Checks the snapshot is taken before soft-deletion changes the entity. */
+    @Test
+    @DisplayName("Deletion records once after persistence and alert resolution")
+    void deleteThreshold_success_recordsOriginalSnapshot() {
+        // GIVEN
+        AlertThreshold existing = auditThreshold();
+        Map<String, Object> before = AlertThresholdAuditor.snapshot(existing);
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(existing.getId()))
+                .thenReturn(Optional.of(existing));
+        // WHEN
+        alertThresholdService.deleteThreshold(existing.getId());
+        // THEN
+        InOrder order = inOrder(alertThresholdRepository, alertRepository, auditor);
+        order.verify(alertThresholdRepository).save(existing);
+        order.verify(alertRepository).findByThresholdIdAndStatus(existing.getId(), AlertStatus.ACTIVE);
+        order.verify(auditor).deleted(existing, before);
+        assertEquals(true, before.get("enabled"));
+        assertFalse(existing.isEnabled());
+        assertNotNull(existing.getDeletedAt());
+        verifyNoMoreInteractions(auditor);
+    }
+
+    /** Checks every mutation propagates audit failures to its transaction.
+     * @param action mutation to exercise
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "update", "delete"})
+    @DisplayName("Audit failures escape each transactional mutation")
+    void mutation_auditFailure_propagatesException(String action) {
+        // GIVEN
+        AlertThreshold existing = auditThreshold();
+        AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(existing.getIndicator()).minValue(BigDecimal.ONE).build();
+        IllegalStateException failure = new IllegalStateException("Audit unavailable");
+        Executable mutation;
+        if ("create".equals(action)) {
+            when(alertThresholdRepository.saveAndFlush(any())).thenReturn(existing);
+            doThrow(failure).when(auditor).created(existing);
+            mutation = () -> alertThresholdService.createThreshold(request);
+        } else {
+            when(alertThresholdRepository.findByIdAndDeletedAtIsNull(existing.getId()))
+                    .thenReturn(Optional.of(existing));
+            if ("update".equals(action)) {
+                when(alertThresholdRepository.save(existing)).thenReturn(existing);
+                doThrow(failure).when(auditor).updated(eq(existing), any());
+                mutation = () -> alertThresholdService.updateThreshold(existing.getId(), request);
+            } else {
+                doThrow(failure).when(auditor).deleted(eq(existing), any());
+                mutation = () -> alertThresholdService.deleteThreshold(existing.getId());
+            }
+        }
+        // WHEN
+        IllegalStateException exception = assertThrows(IllegalStateException.class, mutation);
+        // THEN
+        assertSame(failure, exception);
+    }
+
+    /** Creates the shared mutation fixture.
+     * @return enabled threshold with both boundaries
+     */
+    private AlertThreshold auditThreshold() {
+        return buildThreshold(UUID.randomUUID(), AlertIndicator.FAILURE_RATE, null,
+                BigDecimal.TEN, BigDecimal.TEN, true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+    }
+    /** Checks duration omission is a no-op rather than an implicit clear. */
+    @Test
+    @DisplayName("An omitted duration retains the configured value without auditing")
+    void updateThreshold_omittedDuration_recordsNothing() {
+        // GIVEN
+        AlertThreshold existing = auditThreshold();
+        existing.setDurationMinutes(AUDIT_DURATION);
+        AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(existing.getIndicator()).minValue(existing.getMinValue())
+                .maxValue(existing.getMaxValue()).enabled(true).build();
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(existing.getId()))
+                .thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing)).thenReturn(existing);
+        // WHEN
+        alertThresholdService.updateThreshold(existing.getId(), request);
+        // THEN
+        assertEquals(AUDIT_DURATION, existing.getDurationMinutes());
+        verifyNoInteractions(auditor);
+        InOrder order = inOrder(breachTracker, alertThresholdRepository);
+        order.verify(breachTracker).reset(existing.getId());
+        order.verify(alertThresholdRepository).save(existing);
+    }
+
+    /** Checks unsuccessful persistence never reaches the audit boundary.
+     * @param action update or delete operation
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"update", "delete"})
+    @DisplayName("Failed threshold persistence leaves no audit write")
+    void mutation_persistenceFailure_recordsNothing(String action) {
+        // GIVEN
+        AlertThreshold existing = auditThreshold();
+        AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(existing.getIndicator()).minValue(BigDecimal.ONE).build();
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(existing.getId()))
+                .thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing))
+                .thenThrow(new DataIntegrityViolationException("Threshold persistence failed"));
+        Executable mutation = "update".equals(action)
+                ? () -> alertThresholdService.updateThreshold(existing.getId(), request)
+                : () -> alertThresholdService.deleteThreshold(existing.getId());
+        // WHEN
+        DataIntegrityViolationException failure = assertThrows(DataIntegrityViolationException.class, mutation);
+        // THEN
+        assertEquals("Threshold persistence failed", failure.getMessage());
+        verifyNoInteractions(auditor);
     }
 }

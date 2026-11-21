@@ -73,7 +73,7 @@ class LivesConfigValuesTest {
     }
 
     @Test
-    @DisplayName("Zero lives and the int bound are inside the rule")
+    @DisplayName("Zero lives and the integer maximum bound are inside the read rule")
     void parse_bounds_returnsCapacity() {
         // GIVEN
         Map<String, Object> value = Map.of("initial_lives", 0L, "max_lives", (long) Integer.MAX_VALUE);
@@ -85,6 +85,22 @@ class LivesConfigValuesTest {
         assertTrue(lives.isPresent());
         assertEquals(0, lives.get().getInitialLives());
         assertEquals(Integer.MAX_VALUE, lives.get().getMaxLives());
+    }
+
+    @Test
+    @DisplayName("Historical cohort overrides with more than 10 lives are parsed and preserved")
+    void parse_historicalCohortLivesAbove10_returnsCapacity() {
+        // GIVEN
+        Map<String, Object> value = Map.of("initial_lives", 3, "max_lives", 100);
+
+        // WHEN
+        Optional<CohortLivesConfigDto> lives = LivesConfigValues.parse(value, LivesConfigSource.COHORT);
+
+        // THEN
+        assertTrue(lives.isPresent());
+        assertEquals(3, lives.get().getInitialLives());
+        assertEquals(100, lives.get().getMaxLives());
+        assertEquals(LivesConfigSource.COHORT, lives.get().getSource());
     }
 
     private static Map<String, Object> nullMaxLives() {

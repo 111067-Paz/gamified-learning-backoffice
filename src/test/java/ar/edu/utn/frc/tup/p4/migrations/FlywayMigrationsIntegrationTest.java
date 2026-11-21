@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.migrations;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationVersion;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -18,9 +20,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -117,30 +122,39 @@ class FlywayMigrationsIntegrationTest {
         }
     }
 
+    /** Highest declared versioned migration script discovered dynamically. */
+    private static String latestDeclaredVersion;
+
     /**
      * Applies every migration with the same schemas as the application configuration.
      */
     @BeforeAll
     static void migrate() {
-        migrateResult = Flyway.configure()
+        Flyway flyway = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .schemas("administration", "reporting")
                 .defaultSchema("administration")
                 .locations("classpath:db/migration")
-                .load()
-                .migrate();
+                .load();
+        migrateResult = flyway.migrate();
+        latestDeclaredVersion = Arrays.stream(flyway.info().all())
+                .map(MigrationInfo::getVersion)
+                .filter(Objects::nonNull)
+                .max(Comparator.naturalOrder())
+                .map(MigrationVersion::getVersion)
+                .orElseThrow();
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V172")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV172() {
+    @DisplayName("Every migration applies on an empty database up to the latest script")
+    void migrate_onEmptyDatabase_appliesEveryMigrationToLatest() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("172", migrateResult.targetSchemaVersion);
+        assertEquals(latestDeclaredVersion, migrateResult.targetSchemaVersion);
     }
 
     @Test

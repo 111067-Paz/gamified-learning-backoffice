@@ -678,13 +678,58 @@ class ParameterDefinitionCatalogIntegrationTest {
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
 
         // WHEN
-        MvcResult list = mockMvc.perform(asService(get(BASE_URL), READ_SCOPE))
-                .andExpect(status().isOk()).andReturn();
+        // (the list is paginated, so the pages are walked until the new key shows up)
+        JsonNode entry = null;
+        int totalPages = 1;
+        for (int page = 0; page < totalPages && entry == null; page++) {
+            MvcResult list = mockMvc.perform(asService(get(BASE_URL), READ_SCOPE)
+                            .param("page", String.valueOf(page)).param("size", "100"))
+                    .andExpect(status().isOk()).andReturn();
+            JsonNode envelope = body(list);
+            totalPages = envelope.path("total_pages").asInt();
+            for (JsonNode candidate : envelope.path("content")) {
+                if (key.equals(candidate.path("key").asText())) {
+                    entry = candidate;
+                }
+            }
+        }
 
         // THEN
-        JsonNode entry = findByKey(body(list), "key", key);
+        assertThat(entry).as("entry %s in the paginated list", key).isNotNull();
         assertThat(entry.get("value").asInt()).isEqualTo(5);
         assertThat(entry.get("version").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A consumer reading the bare array gets exactly the entries of every page of the envelope")
+    void listParameters_bareArrayAndAllPages_holdTheSameEntriesInOrder() throws Exception {
+        // GIVEN a catalog with one more definition, read by a consumer service
+        String key = uniqueKey("it.pages.");
+        ObjectNode request = drawerPayload(key, "INTEGER", objectMapper.getNodeFactory().numberNode(7),
+                objectMapper.nullNode());
+        mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
+
+        // WHEN the consumer reads the array, then walks every page of size 3
+        JsonNode array = body(mockMvc.perform(asService(get(BASE_URL), READ_SCOPE))
+                .andExpect(status().isOk()).andReturn());
+        List<JsonNode> walked = new ArrayList<>();
+        int totalPages = 1;
+        long totalElements = -1;
+        for (int page = 0; page < totalPages; page++) {
+            JsonNode envelope = body(mockMvc.perform(asService(get(BASE_URL), READ_SCOPE)
+                            .param("page", String.valueOf(page)).param("size", "3"))
+                    .andExpect(status().isOk()).andReturn());
+            totalPages = envelope.path("total_pages").asInt();
+            totalElements = envelope.path("total_elements").asLong();
+            envelope.path("content").forEach(walked::add);
+        }
+
+        // THEN nothing is lost, repeated or reordered between both shapes, over several pages
+        assertThat(array.isArray()).isTrue();
+        assertThat(totalPages).isGreaterThan(1);
+        assertThat(totalElements).isEqualTo(array.size());
+        assertThat(walked).containsExactlyElementsOf(array);
+        assertThat(walked).anySatisfy(entry -> assertThat(entry.path("key").asText()).isEqualTo(key));
     }
 
     @Test

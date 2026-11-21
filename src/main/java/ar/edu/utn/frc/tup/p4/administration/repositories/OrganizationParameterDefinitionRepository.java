@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.repositories;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 import java.util.List;
 import java.util.Optional;
@@ -9,7 +10,8 @@ import java.util.UUID;
 
 /** Persistence queries for organization-owned parameter definitions. */
 public interface OrganizationParameterDefinitionRepository
-        extends JpaRepository<OrganizationParameterDefinition, UUID> {
+        extends JpaRepository<OrganizationParameterDefinition, UUID>,
+        JpaSpecificationExecutor<OrganizationParameterDefinition> {
 
     /**
      * Finds a definition only inside its owning organization.

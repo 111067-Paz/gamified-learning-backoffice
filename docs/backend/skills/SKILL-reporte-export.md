@@ -40,17 +40,24 @@ POST /api/backoffice/reports/exports
 ```
 
 - `export_type`: `COHORT_SUMMARY`, `TEACHER_PANEL`, `DYNAMIC_METRICS`, `PARAMETERS_AUDIT`,
-  `AI_CONSUMPTION_METRICS`, `STUDENTS_AT_RISK`.
-- `format`: `CSV` (default), `PDF`, `XLSX`.
-- `course_id` es obligatorio salvo en los tipos de plataforma.
+  `AI_CONSUMPTION_METRICS`, `STUDENTS_AT_RISK`, `ORGANIZATION_SUMMARY`.
+- `format`: `CSV` (default), `PDF`, `XLSX` (`ORGANIZATION_SUMMARY` solo PDF).
+- `course_id` es obligatorio salvo en los tipos de plataforma / `ORGANIZATION_SUMMARY`.
 - El job nace `PENDING` con `requester_id` y `requester_role` del contexto.
+- `language` (`es` por defecto, `en`, `pt`) elige el idioma de los textos que rodean la tabla en PDF y Excel
+  (`ReportTexts`, `reports/export_texts*.properties`). El job lo guarda en `export_job.language`. En
+  `ORGANIZATION_SUMMARY` también traduce encabezados, celdas y formatos de fecha (`MM/dd/yyyy` en `en`,
+  `dd/MM/yyyy` en `es`/`pt`); en los demás tipos la tabla sigue en español (comparten CSV).
 - Si el reporte no tiene filas, el pedido se rechaza con **422 `BACKOFFICE_EXPORT_NO_DATA`** antes de crear el
   job (`ExportDataPrecheck`), en cualquier formato. El front lo muestra como aviso; no se genera ni se descarga
   ningún archivo vacío.
-- El PDF lleva, además de la tabla, el logo de la organización (setting `SYS-07`, solo PNG: OpenPDF no lee SVG
-  ni WebP), el título y una descripción del tipo de reporte, la fecha de generación, el total de alumnos y el
-  curso, y un pie con «Pág. N de M» (`ExportReportMetaFactory`). Aplica a las exportaciones asíncronas; el export
-  de KPI de CSAT (`CsatKpiExportServiceImpl`) sigue armando una tabla sin esta información.
+- El PDF lleva, además de la tabla, el logo de la organización (setting `SYS-07` —PNG/SVG/WebP normalizado a
+  PNG— o, si falta o no es legible como PNG, fallback global al logo en `users-service` T01), el título y
+  una descripción del tipo de reporte, la fecha de generación, los KPIs resumen y un pie con «Pág. N de M»
+  (`ExportReportMetaFactory`). `ORGANIZATION_SUMMARY` agrega además subtítulo institucional, grillas 2x4 de
+  KPIs y marca de agua diagonal con el nombre de la organización (`watermark = true`). Aplica a las
+  exportaciones asíncronas; el export de KPI de CSAT (`CsatKpiExportServiceImpl`) sigue armando una tabla
+  sin esta información.
 
 **`DYNAMIC_METRICS`** exporta un reporte dinámico: el pedido lleva su definición, con los mismos nombres
 y reglas que `POST /reports/run`, y **exactamente una** de estas dos fuentes (`DynamicExportDefinitionCodec`):

@@ -16,7 +16,7 @@ import org.springframework.web.client.RestClient;
  * client is not created and the no-op port answers: no name, no call.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(T01OrganizationClientProperties.class)
+@EnableConfigurationProperties({T01UsersClientProperties.class, T01OrganizationClientProperties.class})
 @NoArgsConstructor
 public class T01OrganizationClientConfig {
 
@@ -28,7 +28,7 @@ public class T01OrganizationClientConfig {
      * Declares the RestClient; fails the startup without a service client.
      * @param builders source of RestClient builders that propagate traceparent
      * @param gateway base URL of the Gateway
-     * @param t01 settings of the organization client
+     * @param users shared settings of the clients to users-service
      * @param tokenProvider source of the Backoffice service token
      * @return the client to the organization lookup of users-service
      */
@@ -39,7 +39,7 @@ public class T01OrganizationClientConfig {
     public RestClient t01OrganizationRestClient(
             final ManagedRestClientBuilders builders,
             final T01ClientProperties gateway,
-            final T01OrganizationClientProperties t01,
+            final T01UsersClientProperties users,
             final ServiceTokenProvider tokenProvider) {
         if (!tokenProvider.isProvisioned()) {
             throw new IllegalStateException(
@@ -48,6 +48,6 @@ public class T01OrganizationClientConfig {
                     + "reporting.access.t01-organization-name-enabled=true");
         }
         return T01OrganizationRestClientFactory.create(builders.create(),
-                gateway.getBaseUrl(), t01);
+                gateway.getBaseUrl(), users);
     }
 }

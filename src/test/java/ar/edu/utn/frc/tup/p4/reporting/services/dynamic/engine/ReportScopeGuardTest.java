@@ -46,7 +46,7 @@ class ReportScopeGuardTest {
     @DisplayName("resolve - the answer of the shared resolver is the scope, whatever the role")
     void resolve_courseAsked_delegatesToTheSharedResolver() {
         // GIVEN
-        when(resolver.resolve("c-1")).thenReturn(ReportScope.ofCourse("c-1"));
+        when(resolver.resolveUnapplied("c-1")).thenReturn(ReportScope.ofCourse("c-1"));
 
         // WHEN
         ReportScope scope = guard.resolve("c-1");
@@ -59,21 +59,21 @@ class ReportScopeGuardTest {
     @DisplayName("resolve - no course asked: the platform is asked to the resolver as it came, null")
     void resolve_noCourse_asksTheResolverForThePlatform() {
         // GIVEN
-        when(resolver.resolve(null)).thenReturn(ReportScope.all());
+        when(resolver.resolveUnapplied(null)).thenReturn(ReportScope.all());
 
         // WHEN
         ReportScope scope = guard.resolve(null);
 
         // THEN
         assertEquals(ReportScope.all(), scope);
-        verify(resolver).resolve(null);
+        verify(resolver).resolveUnapplied(null);
     }
 
     @Test
     @DisplayName("resolve - the 403 of the resolver reaches the caller untouched")
     void resolve_resolverDenies_propagatesAccessDenied() {
         // GIVEN
-        when(resolver.resolve("c-other")).thenThrow(new AccessDeniedException("Not a course of the caller"));
+        when(resolver.resolveUnapplied("c-other")).thenThrow(new AccessDeniedException("Not a course of the caller"));
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> guard.resolve("c-other"));
@@ -116,13 +116,13 @@ class ReportScopeGuardTest {
     @DisplayName("resolve - a blank course is delegated to the resolver untouched")
     void resolve_blankCourse_delegatesAsIs() {
         // GIVEN
-        when(resolver.resolve("   ")).thenReturn(ReportScope.all());
+        when(resolver.resolveUnapplied("   ")).thenReturn(ReportScope.all());
 
         // WHEN
         ReportScope scope = guard.resolve("   ");
 
         // THEN
         assertEquals(ReportScope.all(), scope);
-        verify(resolver).resolve("   ");
+        verify(resolver).resolveUnapplied("   ");
     }
 }

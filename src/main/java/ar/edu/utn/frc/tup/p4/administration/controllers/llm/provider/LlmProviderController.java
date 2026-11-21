@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.CreateProviderCredentialRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.DiscoveredModelDto;
@@ -9,6 +10,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDt
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
@@ -25,6 +28,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -57,15 +61,19 @@ public class LlmProviderController {
     private final LlmProviderService providerService;
 
     /**
-     * Lists all supported LLM providers.
+     * Lists the supported LLM providers, one page at a time.
      *
-     * @return list of provider summaries
+     * @param query page and size, the default size is 10
+     * @return page envelope of provider summaries, ordered by provider key
      */
     @Operation(summary = "List supported LLM providers",
-            description = "Retrieves the catalog of supported LLM providers from the upstream service. Role: ADMIN only.")
+            description = "Retrieves the catalog of supported LLM providers from the upstream service as a page "
+                    + "(default size 10, ordered by provider key). Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "List of supported providers",
-                    content = @Content(array = @ArraySchema(schema = @Schema(implementation = ProviderSummaryDto.class)))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Page of supported providers"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = "Bad request: invalid page or size",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
                     description = OpenApiResponses.UNAUTHORIZED_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
@@ -85,22 +93,26 @@ public class LlmProviderController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/providers")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
-    public ResponseEntity<List<ProviderSummaryDto>> listProviders() {
-        List<ProviderSummaryDto> providers = providerService.getProviders();
+    public ResponseEntity<PageDto<ProviderSummaryDto>> listProviders(@Valid @ParameterObject PageQueryDto query) {
+        PageDto<ProviderSummaryDto> providers = providerService.getProviders(query);
         return ResponseEntity.ok(providers);
     }
 
     /**
-     * Lists all registered provider credentials without secret values.
+     * Lists the provider credentials without secrets, one page at a time.
      *
-     * @return list of credential summaries
+     * @param query page and size, the default size is 10
+     * @return page envelope of credential summaries, ordered by credential id
      */
     @Operation(summary = "List provider credentials",
-            description = "Lists registered provider credentials without exposing secrets. Role: ADMIN only.")
+            description = "Lists registered provider credentials without exposing secrets, as a page "
+                    + "(default size 10, ordered by credential id). Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "List of registered provider credentials",
-                    content = @Content(array = @ArraySchema(schema =
-                            @Schema(implementation = ProviderCredentialSummaryDto.class)))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK,
+                    description = "Page of registered provider credentials"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = "Bad request: invalid page or size",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
                     description = OpenApiResponses.UNAUTHORIZED_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
@@ -120,8 +132,9 @@ public class LlmProviderController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/provider-credentials")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
-    public ResponseEntity<List<ProviderCredentialSummaryDto>> listCredentials() {
-        List<ProviderCredentialSummaryDto> credentials = providerService.getCredentials();
+    public ResponseEntity<PageDto<ProviderCredentialSummaryDto>> listCredentials(
+            @Valid @ParameterObject PageQueryDto query) {
+        PageDto<ProviderCredentialSummaryDto> credentials = providerService.getCredentials(query);
         return ResponseEntity.ok(credentials);
     }
 
@@ -162,6 +175,7 @@ public class LlmProviderController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/provider-credentials")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public ResponseEntity<ProviderCredentialSummaryDto> createCredential(
             @Valid @RequestBody CreateProviderCredentialRequestDto request) {
         ProviderCredentialSummaryDto created = providerService.createCredential(request);
@@ -203,6 +217,7 @@ public class LlmProviderController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/provider-credentials/{credentialId}")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public ResponseEntity<Void> disableCredential(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         providerService.disableCredential(credentialId);

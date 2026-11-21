@@ -127,7 +127,7 @@ class ReportRunControllerTest {
         "{\"config\": {\"course_id\": \"c-101\"}, \"page\": 0, \"size\": 50}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": -1, \"size\": 50}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 0}",
-        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 101}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 1001}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"], \"from\": \"2026-09-30\", \"to\": \"2026-09-01\"},"
                 + " \"page\": 0, \"size\": 50}"
     })

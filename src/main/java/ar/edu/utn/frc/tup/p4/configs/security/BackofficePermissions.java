@@ -16,6 +16,9 @@ public final class BackofficePermissions {
      */
     public static final String ORGANIZATION_REPORTS_READ = "backoffice.org-reports.read";
 
+    /** Generate and download the period report of any organization (platform). */
+    public static final String PLATFORM_ORGANIZATION_REPORTS_READ = "backoffice.platform-org-reports.read";
+
     /** Create, edit and delete templates and generate exports (organization). */
     public static final String REPORTS_WRITE = "backoffice.reports.write";
 

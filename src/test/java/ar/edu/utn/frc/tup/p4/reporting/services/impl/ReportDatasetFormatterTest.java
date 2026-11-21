@@ -1,9 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
@@ -14,7 +11,6 @@ import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -25,13 +21,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -46,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -71,18 +64,6 @@ class ReportDatasetFormatterTest {
     /** Identifier of a course, as T02 gives it. */
     private static final String COURSE_UUID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 
-    /** Identifier of an administrator, as the X-User-Id header gives it. */
-    private static final String ADMIN_UUID = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
-
-    /** Position of the "Motivo" column of the audit export. */
-    private static final int AUDIT_REASON_COLUMN = 3;
-
-    /** Position of the "Modificado por" column of the audit export. */
-    private static final int AUDIT_AUTHOR_COLUMN = 4;
-
-    /** Position of the "Fecha" column of the audit export. */
-    private static final int AUDIT_DATE_COLUMN = 5;
-
     /** What a cell holding an identifier looks like. */
     private static final Pattern UUID_PATTERN = Pattern.compile(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", Pattern.CASE_INSENSITIVE);
@@ -94,7 +75,7 @@ class ReportDatasetFormatterTest {
     private ExportNameResolver nameResolver;
 
     @Mock
-    private OrganizationParameterHistoryRepository organizationHistoryRepository;
+    private ParameterAuditRows parameterAuditRows;
 
     @Mock
     private DynamicReportRows dynamicReportRows;
@@ -107,8 +88,23 @@ class ReportDatasetFormatterTest {
     void setUp() {
         engineProperties = new ReportEngineProperties();
         formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
-                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()),
+                parameterAuditRows,
                 dynamicReportRows);
+    }
+
+    /** Checks the formatter forwards persisted audit ordering unchanged. */
+    @Test
+    @DisplayName("Audit filters and sort are delegated without changing the returned order")
+    void getRows_auditSort_delegatesToAuditRows() {
+        // GIVEN
+        List<List<String>> expected = List.of(List.of("first"), List.of("second"));
+        when(parameterAuditRows.build(AuditHistoryFilter.NONE, "actor_name,desc", TestOrganizations.ORGANIZATION_ID,
+                ReportTexts.DEFAULT_LANGUAGE)).thenReturn(expected);
+        // WHEN
+        List<List<String>> result = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT,
+                AuditHistoryFilter.NONE, "actor_name,desc", TestOrganizations.ORGANIZATION_ID);
+        // THEN
+        assertSame(expected, result);
     }
 
     @Test
@@ -148,7 +144,7 @@ class ReportDatasetFormatterTest {
         List<String> headers = formatter.getHeaders(ExportType.PARAMETERS_AUDIT);
 
         // THEN
-        assertEquals(List.of("Clave", "Versión", "Valor", "Motivo", "Modificado por", "Fecha"), headers);
+        assertEquals(ParameterAuditRows.HEADERS, headers);
     }
 
     @Test
@@ -174,152 +170,6 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT returns mapped history rows")
-    void getRows_parametersAudit_returnsHistoryRows() {
-        // GIVEN
-        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
-                .paramKey("PAR-12")
-                .version(1)
-                .value("{\"initial_lives\":3}")
-                .reason("Initial seed")
-                .updatedBy("admin@utn.edu.ar")
-                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
-                .build();
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(h1)));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals(1, rows.size());
-        assertEquals("PAR-12", rows.get(0).get(0));
-        assertEquals("1", rows.get(0).get(1));
-        assertEquals("{\"initial_lives\":3}", rows.get(0).get(2));
-        assertEquals("Initial seed", rows.get(0).get(3));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT with filters reads the history through them, newest first")
-    void getRows_parametersAuditWithFilters_readsThroughTheFilters() {
-        // GIVEN
-        AuditHistoryFilter filter = AuditHistoryFilter.of("PAR-12", null, List.of("PARAMETER_CHANGED"), null, null);
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRow("SYSTEM_ALIGN"))));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, filter, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals(1, rows.size());
-        ArgumentCaptor<Sort> order = ArgumentCaptor.forClass(Sort.class);
-        verify(organizationHistoryRepository).findAll(anySpecification(), order.capture());
-        assertEquals(Sort.by(Sort.Order.desc("updatedAt"), Sort.Order.asc("paramKey"), Sort.Order.desc("version")),
-                order.getValue());
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT with only event types the history does not hold reads nothing")
-    void getRows_parametersAuditWithForeignEventTypes_returnsNoRows() {
-        // GIVEN
-        AuditHistoryFilter filter = AuditHistoryFilter.of(null, null, List.of("ADMIN_ASSIGNED"), null, null);
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, filter, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals(List.of(), rows);
-        verifyNoInteractions(organizationHistoryRepository);
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT with no filter, or a null one, reads the whole history as before")
-    void getRows_parametersAuditWithNoFilter_readsTheWholeHistory() {
-        // GIVEN
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRow("SYSTEM_ALIGN"))));
-
-        // WHEN
-        List<List<String>> none = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT,
-                AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-        List<List<String>> nullFilter = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, null, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals(1, none.size());
-        assertEquals(1, nullFilter.size());
-        verify(organizationHistoryRepository, times(2)).findAll(anySpecification(), any(Sort.class));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT with Map value serializes properly as JSON")
-    void getRows_parametersAudit_withMapValue_serializesAsJson() {
-        // GIVEN
-        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
-                .paramKey("PAR-12")
-                .version(1)
-                .value(Map.of("initial_lives", 3))
-                .reason("Initial seed")
-                .updatedBy("admin@utn.edu.ar")
-                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
-                .build();
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(h1)));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals(1, rows.size());
-        assertEquals("{\"initial_lives\":3}", rows.get(0).get(2));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT with UUID in value does not wipe configuration")
-    void getRows_parametersAudit_withUuidInValue_doesNotWipeValue() {
-        // GIVEN
-        String jsonWithUuid = "{\"model_id\":\"" + STUDENT_UUID + "\"}";
-        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
-                .paramKey("PAR-15")
-                .version(1)
-                .value(jsonWithUuid)
-                .reason("Config update")
-                .updatedBy("admin@utn.edu.ar")
-                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
-                .build();
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(h1)));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals(1, rows.size());
-        assertEquals("{\"model_id\":\"[id]\"}", rows.get(0).get(2));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT replaces a UUID in the reason")
-    void getRows_parametersAuditWithUuidInReason_redactsIt() {
-        // GIVEN
-        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
-                .paramKey("PAR-15")
-                .version(1)
-                .value("{}")
-                .reason("Changed for " + STUDENT_UUID + " by hand")
-                .updatedBy("SYSTEM_ALIGN")
-                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
-                .build();
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(h1)));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals("Changed for [id] by hand", rows.get(0).get(AUDIT_REASON_COLUMN));
-    }
-
-    @Test
     @DisplayName("getRows for AI_CONSUMPTION_METRICS fails, so a stale job ends FAILED instead of a fake file")
     void getRows_aiConsumptionMetrics_throwsUnsupportedOperation() {
         // GIVEN / WHEN
@@ -329,166 +179,6 @@ class ReportDatasetFormatterTest {
         UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, action);
         assertEquals("AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated",
                 ex.getMessage());
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT shows the author name the resolver knows")
-    void getRows_parametersAuditWithKnownAuthor_showsTheName() {
-        // GIVEN
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRow(ADMIN_UUID))));
-        when(nameResolver.studentNames(Set.of(ADMIN_UUID))).thenReturn(Map.of(ADMIN_UUID, "Laura Gómez"));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals("Laura Gómez", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT with an unknown author uses a neutral label, not a role")
-    void getRows_parametersAuditWithUnknownAuthor_usesNeutralLabel() {
-        // GIVEN
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRow(ADMIN_UUID))));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT hides an author that is neither an id nor a system marker")
-    void getRows_parametersAuditWithFreeTextAuthor_usesNeutralLabel() {
-        // GIVEN
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRow("admin@utn.edu.ar"), auditRow("system_align"))));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
-        assertEquals("Usuario sin nombre", rows.get(1).get(AUDIT_AUTHOR_COLUMN));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT keeps a system author that is not an identifier")
-    void getRows_parametersAuditWithSystemAuthor_keepsIt() {
-        // GIVEN
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRow("SYSTEM_ALIGN"))));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals("SYSTEM_ALIGN", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
-        verifyNoInteractions(nameResolver);
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT without author uses the neutral label")
-    void getRows_parametersAuditWithoutAuthor_usesNeutralLabel() {
-        // GIVEN
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRow(null))));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT looks the authors up in one call, not one by one")
-    void getRows_parametersAuditManyRows_looksAuthorsUpInOneCall() {
-        // GIVEN
-        String otherAdmin = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRow(ADMIN_UUID), auditRow(otherAdmin), auditRow(ADMIN_UUID))));
-
-        // WHEN
-        formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        verify(nameResolver, times(1)).studentNames(Set.of(ADMIN_UUID, otherAdmin));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT reads the stored date as UTC and writes it in the engine zone")
-    void getRows_parametersAuditDate_isShiftedFromUtcToEngineZone() {
-        // GIVEN: 02:30 UTC of the 9th is 23:30 of the 8th in Cordoba (UTC-3)
-        GlobalParameterHistory row = GlobalParameterHistory.builder()
-                .paramKey("PAR-12").version(2).value("{}").reason("Change")
-                .updatedBy("SYSTEM_ALIGN").updatedAt(LocalDateTime.of(2026, 10, 9, 2, 30))
-                .build();
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(row)));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals("08/10/2026 23:30", rows.get(0).get(AUDIT_DATE_COLUMN));
-    }
-
-    @Test
-    @DisplayName("getRows for PARAMETERS_AUDIT without history returns no rows")
-    void getRows_parametersAuditWithoutHistory_returnsEmpty() {
-        // GIVEN
-        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of()));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals(List.of(), rows);
-        verifyNoInteractions(nameResolver);
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> Specification<T> anySpecification() {
-        return any(Specification.class);
-    }
-
-    private static List<OrganizationParameterHistory> organizational(final List<GlobalParameterHistory> rows) {
-        return rows.stream().map(row -> OrganizationParameterHistory.builder()
-                .organizationId(TestOrganizations.ORGANIZATION_ID)
-                .paramKey(row.getParamKey())
-                .value(row.getValue())
-                .version(row.getVersion())
-                .reason(row.getReason())
-                .updatedBy(row.getUpdatedBy())
-                .updatedAt(row.getUpdatedAt())
-                .build()).toList();
-    }
-
-    private static GlobalParameterHistory auditRowWithUuids() {
-        return GlobalParameterHistory.builder()
-                .paramKey("PAR-12")
-                .version(1)
-                .value("{\"owner\":\"" + STUDENT_UUID + "\"}")
-                .reason("Requested by " + COURSE_UUID)
-                .updatedBy(ADMIN_UUID)
-                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
-                .build();
-    }
-
-    private static GlobalParameterHistory auditRow(final String updatedBy) {
-        return GlobalParameterHistory.builder()
-                .paramKey("PAR-12")
-                .version(1)
-                .value("{\"initial_lives\":3}")
-                .reason("Initial seed")
-                .updatedBy(updatedBy)
-                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
-                .build();
     }
 
     @Test
@@ -554,6 +244,19 @@ class ReportDatasetFormatterTest {
         // THEN
         UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, action);
         assertEquals(ReportDatasetFormatter.DYNAMIC_NEEDS_DEFINITION, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("getRows for an organization summary is refused: its rows come from the job filters")
+    void getRows_organizationSummary_throwsUnsupported() {
+        // GIVEN / WHEN
+        Executable action = () -> formatter.getRows(ExportType.ORGANIZATION_SUMMARY, "C-1", GENERATED_AT,
+                AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
+
+        // THEN
+        UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, action);
+        assertEquals("ORGANIZATION_SUMMARY rows come from the job filters, not from the reporting read model",
+                ex.getMessage());
     }
 
     @Test
@@ -643,7 +346,7 @@ class ReportDatasetFormatterTest {
         StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder()
                 .studentId(STUDENT_UUID).courseId(COURSE_UUID).build();
         when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
-        when(nameResolver.studentNames(anyCollection())).thenReturn(Map.of(STUDENT_UUID, "Ana Pérez"));
+        when(nameResolver.studentNames(anyCollection(), eq(TestOrganizations.ORGANIZATION_ID))).thenReturn(Map.of(STUDENT_UUID, "Ana Pérez"));
         when(nameResolver.courseName(COURSE_UUID)).thenReturn(Optional.of("Programación IV 2026"));
 
         // WHEN
@@ -677,7 +380,7 @@ class ReportDatasetFormatterTest {
         // GIVEN
         StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder().studentId(STUDENT_UUID).build();
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(summary));
-        when(nameResolver.studentNames(anyCollection())).thenReturn(Map.of(STUDENT_UUID, name));
+        when(nameResolver.studentNames(anyCollection(), eq(TestOrganizations.ORGANIZATION_ID))).thenReturn(Map.of(STUDENT_UUID, name));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
@@ -704,8 +407,9 @@ class ReportDatasetFormatterTest {
 
     @ParameterizedTest(name = "{0}")
     // DYNAMIC_METRICS has no rows by type: DynamicReportRowsTest covers its cells.
+    // ORGANIZATION_SUMMARY rows come from the job filters: OrganizationSummaryRowsTest covers them.
     @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE,
-            names = {"AI_CONSUMPTION_METRICS", "DYNAMIC_METRICS"})
+            names = {"AI_CONSUMPTION_METRICS", "DYNAMIC_METRICS", "ORGANIZATION_SUMMARY", "PARAMETERS_AUDIT"})
     @DisplayName("getRows never writes an identifier in any cell")
     void getRows_everyExportType_neverContainsAnUuid(ExportType type) {
         // GIVEN: the identifiers are UUIDs and no name is known
@@ -715,8 +419,6 @@ class ReportDatasetFormatterTest {
                 .riskLevel(RiskLevel.RED)
                 .build();
         lenient().when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
-        lenient().when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(organizational(List.of(auditRowWithUuids())));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(type, COURSE_UUID, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
@@ -780,7 +482,7 @@ class ReportDatasetFormatterTest {
         formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
-        verify(nameResolver, times(1)).studentNames(anyCollection());
+        verify(nameResolver, times(1)).studentNames(anyCollection(), eq(TestOrganizations.ORGANIZATION_ID));
         verify(nameResolver, times(1)).courseName("C-1");
     }
 

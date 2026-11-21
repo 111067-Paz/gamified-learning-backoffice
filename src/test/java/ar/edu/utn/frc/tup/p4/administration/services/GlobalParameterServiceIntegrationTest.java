@@ -3,13 +3,17 @@ package ar.edu.utn.frc.tup.p4.administration.services;
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,22 +87,30 @@ class GlobalParameterServiceIntegrationTest {
     /** Repository used to verify immutable organization parameter history. */
     private final OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
 
+    /** Repository used to verify strictly organization-scoped audit writes. */
+    private final AuditEntryRepository auditEntryRepository;
+
     /**
      * Constructor injection follows the strict injection standard of the
      * project; JUnit needs the {@code @Autowired} for the SpringExtension.
      *
      * @param parameterService          use case port under test
      * @param globalParameterRepository repository used to verify the persisted state
+     * @param organizationParameterRepository organization override repository
+     * @param organizationParameterHistoryRepository organization history repository
+     * @param auditEntryRepository audit entry repository
      */
     @Autowired
     GlobalParameterServiceIntegrationTest(GlobalParameterService parameterService,
                                          GlobalParameterRepository globalParameterRepository,
                                          OrganizationParameterRepository organizationParameterRepository,
-                                         OrganizationParameterHistoryRepository organizationParameterHistoryRepository) {
+                                         OrganizationParameterHistoryRepository organizationParameterHistoryRepository,
+                                         AuditEntryRepository auditEntryRepository) {
         this.parameterService = parameterService;
         this.globalParameterRepository = globalParameterRepository;
         this.organizationParameterRepository = organizationParameterRepository;
         this.organizationParameterHistoryRepository = organizationParameterHistoryRepository;
+        this.auditEntryRepository = auditEntryRepository;
     }
 
     /**
@@ -142,13 +154,17 @@ class GlobalParameterServiceIntegrationTest {
         // GIVEN the Flyway seed ran on the PostgreSQL container
 
         // WHEN
-        List<ParameterResponseDto> catalog = parameterService.findAll();
+        PageDto<ParameterResponseDto> page = parameterService.findAll(new PageQueryDto());
+        List<ParameterResponseDto> catalog = page.getContent();
 
         // THEN
         assertThat(catalog).hasSize(24);
+        assertThat(page.getTotalElements()).isEqualTo(24);
+        assertThat(page.getTotalPages()).isEqualTo(1);
         assertThat(catalog).extracting(ParameterResponseDto::getKey)
                 .contains("PAR-01", "PAR-13", "PAR-03", "PAR-06", "PAR-07", "PAR-12", "PAR-24", "PAR-27")
-                .doesNotContain("PAR-26");
+                .doesNotContain("PAR-26")
+                .isSorted();
     }
 
     /**
@@ -209,6 +225,37 @@ class GlobalParameterServiceIntegrationTest {
         assertThat(organizationParameterHistoryRepository
                 .findAllByOrganizationIdAndParamKeyOrderByVersionAsc(organizationId, "PAR-26"))
                 .hasSize(1);
+        List<AuditEntry> auditRows = auditEntryRepository.findAll().stream()
+                .filter(entry -> organizationId.equals(entry.getOrganizationId()))
+                .toList();
+        assertThat(auditRows).hasSize(1);
+        assertThat(auditRows.getFirst().getActorKind()).isEqualTo("SYSTEM");
+        assertThat(auditRows.getFirst().getActorId()).isEqualTo("SYSTEM");
+        assertThat(auditRows.getFirst().getEntityKey()).isEqualTo("PAR-26");
+    }
+
+    /** Platform-level parameter updates must not write organization audit entries. */
+    @Test
+    @DisplayName("Platform parameter update without organization context writes zero audit rows")
+    void update_platformParameterWithoutOrganization_writesZeroAuditRows() {
+        // GIVEN
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+        long auditCountBefore = auditEntryRepository.count();
+        Object originalValue = globalParameterRepository.findByParamKey("PAR-13").orElseThrow().getValue();
+
+        // WHEN
+        try {
+            parameterService.update("PAR-13", request(5),
+                    "idem-platform-update-" + UUID.randomUUID(), "usr-admin-8831");
+
+            // THEN
+            assertThat(auditEntryRepository.count()).isEqualTo(auditCountBefore);
+        } finally {
+            parameterService.update("PAR-13",
+                    UpdateParameterRequestDto.builder()
+                            .value(originalValue).reason("Restore platform baseline").build(),
+                    "idem-platform-restore-" + UUID.randomUUID(), "usr-admin-8831");
+        }
     }
 
     /**

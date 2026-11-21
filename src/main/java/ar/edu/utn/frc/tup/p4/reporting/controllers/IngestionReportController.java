@@ -38,6 +38,9 @@ public class IngestionReportController {
     /** Default size of the latest-events page. */
     private static final String DEFAULT_EVENTS_LIMIT = "50";
 
+    /** Page asked for when the caller sends none: the newest events. */
+    private static final String DEFAULT_EVENTS_PAGE = "0";
+
     /** Read port for the per-team counters and freshness. */
     private final IngestionStatsQuery ingestionStatsQuery;
 
@@ -82,19 +85,24 @@ public class IngestionReportController {
 
     /**
      * Lists the latest accepted events, newest first.
+     * For filters, totals and every page see GET /ingestion/history.
      * @param sourceTeam team to filter by; omitted returns every team
      * @param limit maximum number of events, between 1 and 200
+     * @param page zero-based page of {@code limit} events, between 0 and 1000
      * @return the events
      */
     @Operation(
             summary = "Latest ingested events",
             description = "Returns the latest accepted events, newest first, optionally filtered by source team. "
+                    + "Ask page=1, 2... for the older ones: a page shorter than limit is the last. "
+                    + "For filters by period, event type or organization, totals and sorting use "
+                    + "GET /reports/ingestion/history. "
                     + "An organization caller only receives the events of its organization.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Latest accepted events"),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Bad Request - limit is outside 1 to 200",
+                    description = "Bad Request - limit is outside 1 to 200 or page outside 0 to 1000",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
@@ -112,7 +120,9 @@ public class IngestionReportController {
             @Parameter(description = "Source team filter; omit to return all teams", example = "T03")
             @RequestParam(value = "sourceTeam", required = false) String sourceTeam,
             @Parameter(description = "Maximum events to return (1 to 200)", example = "50")
-            @RequestParam(value = "limit", defaultValue = DEFAULT_EVENTS_LIMIT) int limit) {
-        return ingestedEventQuery.findLatestEvents(sourceTeam, limit);
+            @RequestParam(value = "limit", defaultValue = DEFAULT_EVENTS_LIMIT) int limit,
+            @Parameter(description = "Zero-based page of limit events; 0 is the newest (0 to 1000)", example = "0")
+            @RequestParam(value = "page", defaultValue = DEFAULT_EVENTS_PAGE) int page) {
+        return ingestedEventQuery.findLatestEvents(sourceTeam, limit, page);
     }
 }

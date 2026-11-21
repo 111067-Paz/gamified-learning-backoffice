@@ -1,13 +1,26 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorResolver;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditCorrelationResolver;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriter;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -22,9 +35,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -42,7 +59,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
@@ -64,11 +88,48 @@ class CsatKpiExportServiceImplTest {
     @Mock
     private ExportNameResolver nameResolver;
 
+    /** Synchronous audit boundary, called before returning a file. */
+    @Mock
+    private ExportAuditor exportAuditor;
+
+    /** Mocked registry retaining the existing format fixtures. */
+    @Mock
+    private ExportFileWriters fileWriters;
+
+    /** Mocked generation clock. */
+    @Mock
+    private Clock clock;
+
+    /** Audit storage must stay untouched without an organization. */
+    @Mock
+    private AuditRecorder recorder;
+
+    /** Trusted identity must not be resolved for skipped audits. */
+    @Mock
+    private AuditActorResolver actorResolver;
+
+    /** Correlation must not be resolved for skipped audits. */
+    @Mock
+    private AuditCorrelationResolver correlationResolver;
+
+    /** Tenant scope must not be applied for skipped audits. */
+    @Mock
+    private TenantContext tenantContext;
+
+    /** Cover of the PDF file; null keeps the plain table in these tests. */
+    @Mock
+    private ExportReportMetaFactory reportMetaFactory;
+
+    /** Export service under test. */
+    @InjectMocks
     private CsatKpiExportServiceImpl service;
 
+    /** Configures optional fixtures for valid and rejected requests. */
     @BeforeEach
     void setUp() {
-        service = new CsatKpiExportServiceImpl(csatKpiService, nameResolver, WRITERS, CLOCK);
+        lenient().when(fileWriters.writerFor(any())).thenAnswer(call -> WRITERS.writerFor(call.getArgument(0)));
+        lenient().when(clock.instant()).thenReturn(CLOCK.instant());
+        lenient().when(clock.getZone()).thenReturn(CLOCK.getZone());
     }
 
     static Stream<ExportFormat> supportedFormats() {
@@ -199,9 +260,25 @@ class CsatKpiExportServiceImplTest {
         // THEN
         // 19 columns narrow the cells, so a header may wrap: compare the text without line breaks
         String flat = pdf.replaceAll("\\s+", "");
-        assertTrue(flat.contains("Respuestas"));
-        assertTrue(flat.contains("Abstenciones"));
+        assertTrue(flat.contains("Resp."));
+        assertTrue(flat.contains("Abst."));
         assertTrue(flat.contains("Disponible"));
+        verify(reportMetaFactory).buildOnRequest(eq("CSAT_KPI"),
+                eq(List.of(new ExportReportMeta.Item("Alcance", CsatKpiRows.COURSE_FALLBACK))), any());
+    }
+
+    @Test
+    @DisplayName("A spreadsheet keeps the full headers and never asks for a cover")
+    void exportCourse_csv_asksForNoCover() {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.of("Programación IV"));
+
+        // WHEN
+        service.exportCourse(COURSE_ID, ExportFormat.CSV);
+
+        // THEN
+        verifyNoInteractions(reportMetaFactory);
     }
 
     @Test
@@ -288,7 +365,7 @@ class CsatKpiExportServiceImplTest {
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> service.exportCourse(COURSE_ID, ExportFormat.PDF));
-        verifyNoInteractions(nameResolver);
+        verifyNoInteractions(nameResolver, exportAuditor);
     }
 
     @Test
@@ -299,6 +376,7 @@ class CsatKpiExportServiceImplTest {
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> service.exportPlatform(ExportFormat.CSV));
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -307,6 +385,133 @@ class CsatKpiExportServiceImplTest {
         // GIVEN / WHEN / THEN
         assertThrows(IllegalArgumentException.class, () -> service.exportCourse("  ", ExportFormat.CSV));
         assertThrows(IllegalArgumentException.class, () -> service.exportCourse(null, ExportFormat.CSV));
-        verifyNoInteractions(csatKpiService);
+        verifyNoInteractions(csatKpiService, exportAuditor);
+    }
+
+    /** Course scope is retained without copying KPI values into the audit. */
+    @ParameterizedTest
+    @EnumSource(ExportFormat.class)
+    @DisplayName("Course export records only its metadata once before returning")
+    void exportCourse_success_recordsOnce(ExportFormat format) {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.empty());
+        // WHEN
+        ExportDownloadDto download = service.exportCourse(COURSE_ID, format);
+        // THEN
+        assertTrue(download.getContent().length > 0);
+        verify(exportAuditor).recordSync("CSAT", format, "es", COURSE_ID, Map.of("scope", "course"));
+        verifyNoMoreInteractions(exportAuditor);
+    }
+
+    /** Platform metadata must not include the exported courses or their data. */
+    @Test
+    @DisplayName("Platform export records its scope without data rows")
+    void exportPlatform_success_recordsOnce() {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenReturn(List.of());
+        // WHEN
+        ExportDownloadDto download = service.exportPlatform(ExportFormat.CSV);
+        // THEN
+        assertTrue(download.getContent().length > 0);
+        verify(exportAuditor).recordSync("CSAT", ExportFormat.CSV, "es", null, Map.of("scope", "platform"));
+        verifyNoMoreInteractions(exportAuditor);
+    }
+
+    /** Audit storage failures prevent a course download from being returned. */
+    @Test
+    @DisplayName("Course audit failure propagates instead of returning bytes")
+    void exportCourse_auditFails_returnsNoDownload() {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.empty());
+        IllegalStateException failure = new IllegalStateException("Audit storage unavailable");
+        doThrow(failure).when(exportAuditor)
+                .recordSync("CSAT", ExportFormat.CSV, "es", COURSE_ID, Map.of("scope", "course"));
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> service.exportCourse(COURSE_ID, ExportFormat.CSV));
+        // THEN
+        assertEquals(failure, thrown);
+    }
+
+    /** Audit storage failures also prevent a platform download. */
+    @Test
+    @DisplayName("Platform audit failure propagates instead of returning bytes")
+    void exportPlatform_auditFails_returnsNoDownload() {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenReturn(List.of());
+        IllegalStateException failure = new IllegalStateException("Audit storage unavailable");
+        doThrow(failure).when(exportAuditor)
+                .recordSync("CSAT", ExportFormat.CSV, "es", null, Map.of("scope", "platform"));
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> service.exportPlatform(ExportFormat.CSV));
+        // THEN
+        assertEquals(failure, thrown);
+    }
+
+    /** Format validation happens before audit or KPI reads. */
+    @Test
+    @DisplayName("Missing format leaves no audit record")
+    void exportPlatform_nullFormat_recordsNothing() {
+        // GIVEN
+        // WHEN
+        assertThrows(IllegalArgumentException.class, () -> service.exportPlatform(null));
+        // THEN
+        verifyNoInteractions(exportAuditor, csatKpiService, nameResolver);
+    }
+
+    /** Missing tenant scope skips storage but preserves the success log. */
+    @Test
+    @DisplayName("Platform request without organization returns a file and keeps its log")
+    void exportPlatform_platformWithoutOrganization_skipsAuditAndKeepsLog() {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenReturn(List.of());
+        ExportAuditor platformAuditor = new ExportAuditor(
+                recorder, actorResolver, correlationResolver, tenantContext, new SimpleMeterRegistry());
+        service = new CsatKpiExportServiceImpl(csatKpiService, nameResolver, fileWriters, clock, platformAuditor,
+                reportMetaFactory);
+        RequestAttributes previous = RequestContextHolder.getRequestAttributes();
+        RequestContextHolder.resetRequestAttributes();
+        Logger logger = (Logger) LoggerFactory.getLogger(CsatKpiExportServiceImpl.class);
+        // Other tests of the suite may raise this logger's level; pin INFO here.
+        Level previousLevel = logger.getLevel();
+        logger.setLevel(Level.INFO);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            // WHEN
+            ExportDownloadDto download = service.exportPlatform(ExportFormat.CSV);
+            // THEN
+            assertTrue(download.getContent().length > 0);
+            verifyNoInteractions(recorder, actorResolver, correlationResolver, tenantContext);
+            assertTrue(logs.list.stream().map(ILoggingEvent::getFormattedMessage)
+                    .anyMatch(message -> message.startsWith("csat_kpi_export ") && message.contains("outcome=ok")));
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+            logger.setLevel(previousLevel);
+            RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+
+    /** Failed file generation must not produce a successful export audit. */
+    @Test
+    @DisplayName("File generation failure leaves no audit record")
+    void exportPlatform_writerFails_recordsNothing() {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenReturn(List.of());
+        ExportFileWriter writer = mock(ExportFileWriter.class);
+        when(fileWriters.writerFor(ExportFormat.CSV)).thenReturn(writer);
+        IllegalStateException failure = new IllegalStateException("File generation failed");
+        when(writer.write(any(ExportTable.class))).thenThrow(failure);
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> service.exportPlatform(ExportFormat.CSV));
+        // THEN
+        assertEquals(failure, thrown);
+        verifyNoInteractions(exportAuditor);
     }
 }

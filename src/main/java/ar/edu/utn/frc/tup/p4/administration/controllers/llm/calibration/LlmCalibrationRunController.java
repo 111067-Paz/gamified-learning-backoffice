@@ -3,9 +3,13 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,7 +18,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -35,16 +38,18 @@ public class LlmCalibrationRunController {
     private final LlmCalibrationService calibrationService;
 
     /**
-     * Lists the institutional calibration runs as T07 reports them.
+     * Lists the institutional calibration runs as T07 reports them, one page at
+     * a time.
      *
-     * @return the runs, in the order T07 sent them; an empty array when there
-     *         are none.
+     * @param query page and size, the default size is 10.
+     * @return the page envelope, with the runs in the order T07 sent them; empty
+     *         content when there are none.
      */
     @GetMapping("/golden-set/runs")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
-    public ResponseEntity<List<Map<String, Object>>> listRuns() {
-        return ResponseEntity.ok(calibrationService.getRuns());
+    public ResponseEntity<PageDto<Map<String, Object>>> listRuns(@Valid @ParameterObject PageQueryDto query) {
+        return ResponseEntity.ok(calibrationService.getRuns(query));
     }
 
     /**

@@ -71,7 +71,7 @@ class ExecutableMetricsTest {
 
         // WHEN
         List<ReportMetric> kept = executableMetrics.of(
-                List.of(ReportMetric.LATE_SUBMISSIONS, ReportMetric.APPROVAL_RATE, ReportMetric.AI_TUTOR_USAGE));
+                List.of(ReportMetric.AI_TUTOR_USAGE, ReportMetric.APPROVAL_RATE));
 
         // THEN
         assertThat(kept).containsExactly(ReportMetric.APPROVAL_RATE);

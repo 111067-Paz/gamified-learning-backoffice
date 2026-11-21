@@ -5,7 +5,10 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,6 +20,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,6 +47,9 @@ public class ParameterController {
     /** OpenAPI response code of a successful call. */
     private static final String HTTP_OK = "200";
 
+    /** OpenAPI response code of an invalid page or size. */
+    private static final String HTTP_BAD_REQUEST = "400";
+
     /** OpenAPI response code of a caller without the required role. */
     private static final String HTTP_FORBIDDEN = "403";
 
@@ -67,6 +74,12 @@ public class ParameterController {
     /** Example of parameter key parameter. */
     private static final String PARAM_KEY_EXAMPLE = "PAR-13";
 
+    /** Read access of the catalog: people with a role or services with the read scope. */
+    private static final String PARAMETER_READ = "@parameterReadAuthorization.allowed()";
+
+    /** Legacy role still accepted where the parameters write permission is required. */
+    private static final String LEGACY_ADMIN = "ADMIN";
+
     /** Description of forbidden access. */
     private static final String FORBIDDEN_DESCRIPTION = "Forbidden: insufficient permissions";
 
@@ -76,18 +89,21 @@ public class ParameterController {
     private final GlobalParameterService parameterService;
 
     /**
-     * Lists the current catalog of parameters.
-     * @return the current value and version of every parameter
+     * Lists the whole current catalog as a bare array: the contract every
+     * consumer reads today, kept while they migrate to the paginated one.
+     * Hidden in the generated OpenAPI: springdoc folds both methods of the
+     * path into one operation, documented by the paginated method and
+     * {@code ParameterArrayOpenApiCustomizer}.
+     * @return the current value and version of every listed parameter
      */
     @Operation(
-            summary = "Active catalog of parameters",
-            description = "Returns current value and version of each parameter. "
-                    + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
-                    + "(legacy READ_PARAMS still accepted). "
-                    + "Leaves out PAR-26, which system setting SYS-06 edits; it stays readable by key. "
-                    + "Never exposes change author nor history.")
+            hidden = true,
+            summary = "Active catalog of parameters (bare array)",
+            description = "Without page and size, returns the whole catalog as a JSON array sorted by "
+                    + "key ascending, as before the paginated contract. Sending page or size returns "
+                    + "the paginated envelope instead. Same roles and exclusions as the paginated call.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = HTTP_OK, description = "Current catalog"),
+            @ApiResponse(responseCode = HTTP_OK, description = "Whole current catalog"),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
                     description = FORBIDDEN_DESCRIPTION,
@@ -97,10 +113,47 @@ public class ParameterController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("@parameterReadAuthorization.allowed()")
-    @GetMapping
+    @PreAuthorize(PARAMETER_READ)
+    @GetMapping(params = {"!page", "!size"})
     public List<ParameterResponseDto> findAll() {
         return parameterService.findAll();
+    }
+
+    /**
+     * Lists one page of the current catalog of parameters.
+     * @param query page and size; the size defaults to 100
+     * @return the current value and version of the parameters of the page
+     */
+    @Operation(
+            summary = "Active catalog of parameters",
+            description = "With page or size, returns a page of the current value and version of each "
+                    + "parameter, sorted by key ascending. The default size is 100; iterate pages while "
+                    + "page is lower than total_pages - 1. Without page and size, returns the whole "
+                    + "catalog as a bare array instead (deprecated, transitional until consumers migrate). "
+                    + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
+                    + "(legacy READ_PARAMS still accepted). "
+                    + "Leaves out PAR-26, which system setting SYS-06 edits; it stays readable by key. "
+                    + "Never exposes change author nor history.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = HTTP_OK,
+                    description = "Whole catalog as an array (no page nor size) or one page of it"),
+            @ApiResponse(
+                    responseCode = HTTP_BAD_REQUEST,
+                    description = "Invalid page or size",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = FORBIDDEN_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(PARAMETER_READ)
+    @GetMapping
+    public PageDto<ParameterResponseDto> findPage(@Valid @ParameterObject PageQueryDto query) {
+        return parameterService.findAll(query);
     }
 
     /**
@@ -129,7 +182,7 @@ public class ParameterController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("@parameterReadAuthorization.allowed()")
+    @PreAuthorize(PARAMETER_READ)
     @GetMapping("/{key}")
     public ParameterResponseDto findByKey(
             @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
@@ -145,7 +198,7 @@ public class ParameterController {
      */
     @Operation(summary = "Effective parameter value for an organization",
             description = "Requires X-Organization-Id. Resolves the organization override before the platform default.")
-    @PreAuthorize("@parameterReadAuthorization.allowed()")
+    @PreAuthorize(PARAMETER_READ)
     @GetMapping("/{key}/effective")
     public ParameterResponseDto findEffectiveByKey(@PathVariable String key) {
         return parameterService.findEffectiveByKey(key);
@@ -186,7 +239,8 @@ public class ParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LEGACY_ADMIN})
+    @ResolveAuditActor
     @PutMapping("/{key}")
     public ParameterResponseDto update(
             @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
@@ -202,15 +256,20 @@ public class ParameterController {
     }
 
     /**
-     * Gets the historical audit log of a parameter.
+     * Gets the whole historical audit log of a parameter as a bare array,
+     * the contract the front end reads today. Hidden in the generated
+     * OpenAPI, like {@link #findAll()}.
      * @param key parameter identifier, e.g. PARAM_KEY_EXAMPLE
-     * @return list of versions and change reasons, from newest to oldest
+     * @return every version and change reason, from newest to oldest
      */
     @Operation(
-            summary = "Version history of a parameter",
-            description = "Returns immutable change history with previous values, reason and author. Role: ADMIN only.")
+            hidden = true,
+            summary = "Version history of a parameter (bare array)",
+            description = "Without page and size, returns the whole history as a JSON array from newest to "
+                    + "oldest, as before the paginated contract. Sending page or size returns the "
+                    + "paginated envelope instead. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = HTTP_OK, description = "Chronological version history"),
+            @ApiResponse(responseCode = HTTP_OK, description = "Whole version history, newest first"),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
                     description = "Forbidden: requires ADMIN role",
@@ -225,12 +284,55 @@ public class ParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
-    @GetMapping("/{key}/history")
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LEGACY_ADMIN})
+    @GetMapping(value = "/{key}/history", params = {"!page", "!size"})
     public List<ParameterHistoryResponseDto> findHistoryByKey(
             @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
             @PathVariable String key) {
         return parameterService.findHistoryByKey(key);
+    }
+
+    /**
+     * Gets one page of the historical audit log of a parameter.
+     * @param key parameter identifier, e.g. PARAM_KEY_EXAMPLE
+     * @param query page and size of the history page
+     * @return page of versions and change reasons, from newest to oldest
+     */
+    @Operation(
+            summary = "Version history of a parameter",
+            description = "With page or size, returns a page of the immutable change history with previous "
+                    + "values, reason and author, from newest to oldest. The default size is 10; iterate "
+                    + "pages while page is lower than total_pages - 1. Without page and size, returns the "
+                    + "whole history as a bare array instead (deprecated, transitional until consumers "
+                    + "migrate). Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = HTTP_OK,
+                    description = "Whole history as an array (no page nor size) or one page of it, newest first"),
+            @ApiResponse(
+                    responseCode = HTTP_BAD_REQUEST,
+                    description = "Invalid page or size",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = "Forbidden: requires ADMIN role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_NOT_FOUND,
+                    description = NOT_FOUND_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LEGACY_ADMIN})
+    @GetMapping("/{key}/history")
+    public PageDto<ParameterHistoryResponseDto> findHistoryPage(
+            @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
+            @PathVariable String key,
+            @Valid @ParameterObject PageQueryDto query) {
+        return parameterService.findHistoryByKey(key, query);
     }
 
     /**
@@ -266,7 +368,8 @@ public class ParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LEGACY_ADMIN})
+    @ResolveAuditActor
     @DeleteMapping("/{key}")
     public ParameterResponseDto deleteByKey(
             @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)

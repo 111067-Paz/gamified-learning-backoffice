@@ -25,6 +25,12 @@ import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublishe
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +38,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -39,6 +47,9 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -61,6 +72,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -100,6 +112,10 @@ class GlobalParameterServiceImplTest {
     @Mock
     private AdministrativeAuditPublisher administrativeAuditPublisher;
 
+    /** Transactional audit entry boundary. */
+    @Mock
+    private AuditRecorder auditRecorder;
+
     @Mock
     private ParameterValidationService parameterValidationService;
 
@@ -116,6 +132,110 @@ class GlobalParameterServiceImplTest {
     private GlobalParameterServiceImpl globalParameterService;
 
     private GlobalParameter sampleParameter;
+
+    /** Verifies raw snapshots, reason normalization and actor classification.
+     * @param actorId legacy actor identifier
+     * @param principalType trusted Gateway principal type
+     * @param kind expected origin
+     */
+    @ParameterizedTest
+    @CsvSource(value = {"admin-1,user,PERSON", "service-1,service,SERVICE",
+            "SYSTEM,user,SYSTEM", "SYSTEM_SEED,user,SYSTEM", "SYSTEM_JOB_1,user,SYSTEM",
+            "NULL,user,SYSTEM", "'   ',user,SYSTEM", "SYSTEMATIC,user,PERSON"}, nullValues = "NULL")
+    @DisplayName("Organization updates record raw values, trimmed reason and actor origin")
+    void update_organizationAction_recordsAuditEntry(String actorId, String principalType, AuditActorKind kind) {
+        // GIVEN
+        MockHttpServletRequest http = new MockHttpServletRequest();
+        http.addHeader("X-Organization-Id", ORGANIZATION_ID.toString());
+        http.addHeader("X-Principal-Type", principalType);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(http));
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("  tune  ").build();
+
+        // WHEN
+        globalParameterService.update("PAR-13", request, null, actorId);
+
+        // THEN
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        AuditRecord entry = record.getValue();
+        assertEquals(ORGANIZATION_ID, entry.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_CHANGED, entry.getEventType());
+        assertEquals(AuditEntityTypes.GLOBAL_PARAMETER, entry.getEntityType());
+        assertEquals("PAR-13", entry.getEntityKey());
+        assertEquals(sampleParameter.getName(), entry.getEntityLabel());
+        assertEquals(3, entry.getOldValue());
+        assertEquals(5, entry.getNewValue());
+        assertEquals("tune", entry.getReason());
+        assertEquals(actorId, entry.getActorId());
+        assertEquals("ADMIN", entry.getActorRole());
+        assertEquals(kind, entry.getActorKind());
+        assertNull(entry.getActorName());
+    }
+
+    /** Verifies the name after organization metadata synchronization. */
+    @Test
+    @DisplayName("Organization definition names win over catalogue names after an update")
+    void update_organizationDefinition_recordsUpdatedLabel() {
+        // GIVEN
+        OrganizationParameterDefinition definition = new OrganizationParameterDefinition();
+        definition.setParamKey("PAR-13");
+        definition.setStatus("ACTIVE");
+        definition.setName("Previous name");
+        definition.setValueType("INTEGER");
+        when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-13"))
+                .thenReturn(Optional.of(definition));
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        globalParameterService.update("PAR-13", UpdateParameterRequestDto.builder()
+                .value(5).name("  Current name  ").build(), null, "admin-1");
+
+        // THEN
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        assertEquals("Current name", record.getValue().getEntityLabel());
+    }
+
+    /** Verifies definition deletion uses null rather than the Kafka snapshot. */
+    @Test
+    @DisplayName("Deprecating an organization definition records the removed value and null")
+    void deleteByKey_organizationDefinition_recordsDeprecation() {
+        // GIVEN
+        String key = "org.limit";
+        OrganizationParameterDefinition definition = new OrganizationParameterDefinition();
+        definition.setParamKey(key);
+        definition.setStatus("ACTIVE");
+        definition.setName("Course limit");
+        definition.setValueType("INTEGER");
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(key).value(8).version(1).build();
+        when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(definition));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.of(override));
+        when(organizationParameterHistoryRepository.save(any(OrganizationParameterHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.deleteByKey(key, "admin-1");
+
+        // THEN
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        AuditRecord entry = record.getValue();
+        assertEquals(ORGANIZATION_ID, entry.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_DELETED, entry.getEventType());
+        assertEquals(AuditEntityTypes.PARAMETER_DEFINITION, entry.getEntityType());
+        assertEquals(key, entry.getEntityKey());
+        assertEquals("Course limit", entry.getEntityLabel());
+        assertEquals(8, entry.getOldValue());
+        assertNull(entry.getNewValue());
+        assertEquals("ORGANIZATION_PARAMETER_DELETED", entry.getReason());
+        assertEquals("admin-1", entry.getActorId());
+        assertEquals("ADMIN", entry.getActorRole());
+        assertEquals(AuditActorKind.PERSON, entry.getActorKind());
+        assertNull(entry.getActorName());
+    }
 
     @BeforeEach
     void setUp() {
@@ -158,7 +278,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
 
         // THEN
         assertNotNull(result);
@@ -179,7 +299,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter, institutionalDomains));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
 
         // THEN
         assertEquals(1, result.size());
@@ -221,7 +341,7 @@ class GlobalParameterServiceImplTest {
                 .ownerMicroservice("T10_ROADMAP").paramKey("t10.limit").readiness("READY").drift(true).build()));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
 
         // THEN
         ParameterResponseDto seeded = result.get(0);
@@ -276,7 +396,7 @@ class GlobalParameterServiceImplTest {
                 .thenReturn(List.of(activeDef, deprecatedDef));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
 
         // THEN
         assertNotNull(result);
@@ -302,12 +422,144 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of());
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
 
         // THEN
         assertNotNull(result);
         assertTrue(result.isEmpty());
         verify(globalParameterRepository).findAll();
+    }
+
+    private GlobalParameter catalogParameter(String key) {
+        return GlobalParameter.builder()
+                .id(UUID.randomUUID()).paramKey(key).name(key).value(1).version(1)
+                .updatedBy("SYSTEM_SEED").updatedAt(LocalDateTime.now()).build();
+    }
+
+    @Test
+    @DisplayName("findAll with defaults returns the whole catalog in one page of 100 sorted by key")
+    void findAll_defaultQuery_returnsWholeCatalogSortedByKey() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of(
+                catalogParameter("PAR-03"), catalogParameter("PAR-01"), catalogParameter("PAR-02")));
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto());
+
+        // THEN
+        assertEquals(List.of("PAR-01", "PAR-02", "PAR-03"),
+                result.getContent().stream().map(ParameterResponseDto::getKey).toList());
+        assertEquals(0, result.getPage());
+        assertEquals(100, result.getSize());
+        assertEquals(3, result.getTotalElements());
+        assertEquals(1, result.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("findAll with size 2 returns consecutive slices of the key-sorted catalog")
+    void findAll_sizeTwo_returnsConsecutiveSlices() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of(
+                catalogParameter("PAR-05"), catalogParameter("PAR-02"), catalogParameter("PAR-04"),
+                catalogParameter("PAR-01"), catalogParameter("PAR-03")));
+
+        // WHEN
+        PageDto<ParameterResponseDto> first = globalParameterService.findAll(
+                PageQueryDto.builder().page(0).size(2).build());
+        PageDto<ParameterResponseDto> second = globalParameterService.findAll(
+                PageQueryDto.builder().page(1).size(2).build());
+        PageDto<ParameterResponseDto> third = globalParameterService.findAll(
+                PageQueryDto.builder().page(2).size(2).build());
+
+        // THEN
+        assertEquals(List.of("PAR-01", "PAR-02"),
+                first.getContent().stream().map(ParameterResponseDto::getKey).toList());
+        assertEquals(List.of("PAR-03", "PAR-04"),
+                second.getContent().stream().map(ParameterResponseDto::getKey).toList());
+        assertEquals(List.of("PAR-05"),
+                third.getContent().stream().map(ParameterResponseDto::getKey).toList());
+        assertEquals(5, first.getTotalElements());
+        assertEquals(3, first.getTotalPages());
+        assertEquals(5, third.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("findAll leaves PAR-26 out of both the page content and total_elements")
+    void findAll_par26InDatabase_isExcludedFromContentAndTotals() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of(
+                catalogParameter("PAR-01"), catalogParameter("PAR-26"), catalogParameter("PAR-02")));
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto());
+
+        // THEN
+        assertEquals(List.of("PAR-01", "PAR-02"),
+                result.getContent().stream().map(ParameterResponseDto::getKey).toList());
+        assertEquals(2, result.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("findAll past the last page returns empty content with the real totals")
+    void findAll_pagePastEnd_returnsEmptyContentWithRealTotals() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of(
+                catalogParameter("PAR-01"), catalogParameter("PAR-02"), catalogParameter("PAR-03")));
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(
+                PageQueryDto.builder().page(5).size(2).build());
+
+        // THEN
+        assertTrue(result.getContent().isEmpty());
+        assertEquals(5, result.getPage());
+        assertEquals(3, result.getTotalElements());
+        assertEquals(2, result.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("findAll merges organization-owned definitions into the sorted page and totals")
+    void findAll_organizationOwnedDefinition_isMergedSortedAndCounted() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of(catalogParameter("PAR-13")));
+        OrganizationParameterDefinition owned = new OrganizationParameterDefinition();
+        owned.setId(UUID.randomUUID());
+        owned.setOrganizationId(ORGANIZATION_ID);
+        owned.setParamKey("org.owned.param");
+        owned.setName("Owned");
+        owned.setDefaultValue(7);
+        owned.setValueType("INTEGER");
+        owned.setParameterType("SYSTEM");
+        owned.setStatus("ACTIVE");
+        owned.setOrigin("MANUAL");
+        owned.setCreatedAt(LocalDateTime.now());
+        owned.setCreatedBy("USER_1");
+        when(organizationParameterDefinitionRepository.findAllByOrganizationIdOrderByParamKeyAsc(ORGANIZATION_ID))
+                .thenReturn(List.of(owned));
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto());
+
+        // THEN
+        assertEquals(List.of("PAR-13", "org.owned.param"),
+                result.getContent().stream().map(ParameterResponseDto::getKey).toList());
+        assertEquals(2, result.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("findAll with an empty catalog returns an empty envelope with zero totals")
+    void findAll_emptyCatalog_returnsEmptyEnvelope() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of());
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto());
+
+        // THEN
+        assertTrue(result.getContent().isEmpty());
+        assertEquals(100, result.getSize());
+        assertEquals(0, result.getTotalElements());
+        assertEquals(0, result.getTotalPages());
     }
 
     @Test
@@ -337,7 +589,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
 
         // THEN
         assertEquals(1, result.size());
@@ -425,7 +677,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
 
         // THEN
         assertEquals(1, result.size());
@@ -549,6 +801,9 @@ class GlobalParameterServiceImplTest {
         ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
         verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
         assertEquals("", historyCaptor.getValue().getReason());
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        assertNull(record.getValue().getReason());
     }
 
     @Test
@@ -569,6 +824,9 @@ class GlobalParameterServiceImplTest {
         ArgumentCaptor<OrganizationParameterHistory> historyCaptor = ArgumentCaptor.forClass(OrganizationParameterHistory.class);
         verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
         assertEquals("", historyCaptor.getValue().getReason());
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        assertNull(record.getValue().getReason());
     }
 
     @Test
@@ -933,11 +1191,17 @@ class GlobalParameterServiceImplTest {
 
         when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
-        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionAsc(ORGANIZATION_ID, key)).thenReturn(List.of(v1, v2));
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(v2, v1), PageRequest.of(0, 10), 2));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(ORGANIZATION_ID, key, 2))
+                .thenReturn(Optional.empty());
 
         // WHEN
-        List<ParameterHistoryResponseDto> history =
-                globalParameterService.findHistoryByKey(key);
+        PageDto<ParameterHistoryResponseDto> page =
+                globalParameterService.findHistoryByKey(key, new PageQueryDto());
+        List<ParameterHistoryResponseDto> history = page.getContent();
 
         // THEN
         assertNotNull(history);
@@ -951,6 +1215,10 @@ class GlobalParameterServiceImplTest {
         assertEquals(2, history.get(1).getVersion());
         assertEquals(4, history.get(1).getValue());
         assertEquals(3, history.get(1).getPreviousValue());
+        assertEquals(0, page.getPage());
+        assertEquals(10, page.getSize());
+        assertEquals(2, page.getTotalElements());
+        assertEquals(1, page.getTotalPages());
     }
 
     @Test
@@ -962,8 +1230,217 @@ class GlobalParameterServiceImplTest {
         // WHEN & THEN
         ParameterNotFoundException ex = assertThrows(
                 ParameterNotFoundException.class,
-                () -> globalParameterService.findHistoryByKey("PAR-99"));
+                () -> globalParameterService.findHistoryByKey("PAR-99", new PageQueryDto()));
         assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
+        verifyNoInteractions(organizationParameterHistoryRepository, globalParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for an organization takes the oldest row's previous value from the predecessor lookup")
+    void findHistoryByKey_organizationPageBoundary_usesPredecessorLookup() {
+        // GIVEN
+        String key = "PAR-13";
+        OrganizationParameterHistory v3 = organizationRow(key, 3, 30);
+        OrganizationParameterHistory v2 = organizationRow(key, 2, 20);
+        OrganizationParameterHistory v1 = organizationRow(key, 1, 10);
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(v3, v2), PageRequest.of(0, 2), 3));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(ORGANIZATION_ID, key, 2))
+                .thenReturn(Optional.of(v1));
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(
+                key, PageQueryDto.builder().page(0).size(2).build());
+
+        // THEN
+        assertEquals(2, page.getContent().size());
+        assertEquals(20, page.getContent().get(0).getPreviousValue());
+        assertEquals(10, page.getContent().get(1).getPreviousValue());
+        assertEquals(3, page.getTotalElements());
+        assertEquals(2, page.getTotalPages());
+        verify(organizationParameterHistoryRepository)
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(ORGANIZATION_ID, key, 2);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for an organization falls back to the global value when there is no predecessor")
+    void findHistoryByKey_organizationFirstVersion_fallsBackToGlobalValue() {
+        // GIVEN
+        String key = "PAR-13";
+        OrganizationParameterHistory v1 = organizationRow(key, 1, 10);
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(v1), PageRequest.of(0, 10), 1));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(ORGANIZATION_ID, key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(key, new PageQueryDto());
+
+        // THEN
+        assertEquals(3, page.getContent().getFirst().getPreviousValue());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey without paging gives the oldest organization row the global value as previous")
+    void findHistoryByKeyArray_organizationContext_oldestFallsBackToGlobalValue() {
+        // GIVEN
+        String key = "PAR-13";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), argThat(Pageable::isUnpaged)))
+                .thenReturn(new PageImpl<>(List.of(organizationRow(key, 2, 20), organizationRow(key, 1, 10))));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(ORGANIZATION_ID, key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        List<ParameterHistoryResponseDto> history = globalParameterService.findHistoryByKey(key);
+
+        // THEN
+        assertEquals(2, history.size());
+        assertEquals(10, history.get(0).getPreviousValue());
+        assertEquals(3, history.get(1).getPreviousValue());
+        verifyNoInteractions(globalParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for an organization falls back to the owned definition default without a global value")
+    void findHistoryByKey_organizationOwnedDefinition_fallsBackToDefaultValue() {
+        // GIVEN
+        String key = "org.owned";
+        OrganizationParameterHistory v1 = organizationRow(key, 1, "x");
+        OrganizationParameterDefinition definition = new OrganizationParameterDefinition();
+        definition.setDefaultValue("base");
+        when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(definition));
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(false);
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(v1), PageRequest.of(0, 10), 1));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(ORGANIZATION_ID, key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(key, new PageQueryDto());
+
+        // THEN
+        assertEquals("base", page.getContent().getFirst().getPreviousValue());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for an organization falls back to an empty list when no global value nor default exists")
+    void findHistoryByKey_organizationPar26WithoutBaseline_fallsBackToEmptyList() {
+        // GIVEN
+        String key = "PAR-26";
+        OrganizationParameterHistory v1 = organizationRow(key, 1, List.of("a.edu"));
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(false);
+        when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, key))
+                .thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(v1), PageRequest.of(0, 10), 1));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(ORGANIZATION_ID, key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(key, new PageQueryDto());
+
+        // THEN
+        assertEquals(List.of(), page.getContent().getFirst().getPreviousValue());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for an organization with an empty page skips the predecessor lookup and keeps totals")
+    void findHistoryByKey_organizationPagePastEnd_returnsEmptyContentWithTotals() {
+        // GIVEN
+        String key = "PAR-13";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(5, 10), 3));
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(
+                key, PageQueryDto.builder().page(5).build());
+
+        // THEN
+        assertTrue(page.getContent().isEmpty());
+        assertEquals(5, page.getPage());
+        assertEquals(3, page.getTotalElements());
+        assertEquals(1, page.getTotalPages());
+        verify(organizationParameterHistoryRepository, never())
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(any(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for an organization never reads another organization's rows")
+    void findHistoryByKey_organizationContext_queriesOnlyItsOwnOrganization() {
+        // GIVEN
+        String key = "PAR-13";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
+
+        // WHEN
+        globalParameterService.findHistoryByKey(key, new PageQueryDto());
+
+        // THEN
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(organizationParameterHistoryRepository).findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), pageable.capture());
+        assertEquals(0, pageable.getValue().getPageNumber());
+        assertEquals(10, pageable.getValue().getPageSize());
+        verifyNoInteractions(globalParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for an organization throws not found when neither global nor owned definition exists")
+    void findHistoryByKey_organizationUnknownKey_throwsParameterNotFoundException() {
+        // GIVEN
+        when(globalParameterRepository.existsByParamKey("PAR-99")).thenReturn(false);
+        when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-99"))
+                .thenReturn(Optional.empty());
+
+        // WHEN & THEN
+        assertThrows(ParameterNotFoundException.class,
+                () -> globalParameterService.findHistoryByKey("PAR-99", new PageQueryDto()));
+        verifyNoInteractions(organizationParameterHistoryRepository);
+    }
+
+    private OrganizationParameterHistory organizationRow(String key, int version, Object value) {
+        return OrganizationParameterHistory.builder()
+                .organizationId(ORGANIZATION_ID)
+                .paramKey(key)
+                .value(value)
+                .version(version)
+                .reason("reason " + version)
+                .updatedBy("admin-001")
+                .updatedAt(LocalDateTime.now())
+                .build();
+    }
+
+    private GlobalParameterHistory globalRow(String key, int version, Object value) {
+        return GlobalParameterHistory.builder()
+                .paramKey(key)
+                .version(version)
+                .value(value)
+                .reason("reason " + version)
+                .updatedBy("admin")
+                .updatedAt(LocalDateTime.now())
+                .build();
     }
 
     @Test
@@ -1264,6 +1741,68 @@ class GlobalParameterServiceImplTest {
         verify(globalParameterRepository).saveAndFlush(param);
         verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
         verify(parameterChangeRecorder).record(param, 30, null);
+        verifyNoInteractions(auditRecorder);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey without paging reads the whole platform history unpaged, newest first")
+    void findHistoryByKeyArray_platformContext_returnsWholeHistoryWithPreviousValues() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-01";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionDesc(eq(key), argThat(Pageable::isUnpaged)))
+                .thenReturn(new PageImpl<>(List.of(globalRow(key, 3, 30), globalRow(key, 2, 20),
+                        globalRow(key, 1, 10))));
+        when(globalParameterHistoryRepository.findTopByParamKeyAndVersionLessThanOrderByVersionDesc(key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        List<ParameterHistoryResponseDto> history = globalParameterService.findHistoryByKey(key);
+
+        // THEN
+        assertEquals(List.of(3, 2, 1), history.stream().map(ParameterHistoryResponseDto::getVersion).toList());
+        assertEquals(20, history.get(0).getPreviousValue());
+        assertEquals(10, history.get(1).getPreviousValue());
+        assertNull(history.get(2).getPreviousValue());
+        verifyNoInteractions(organizationParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey without paging rejects an unknown platform key before reading any history")
+    void findHistoryByKeyArray_platformUnknownKey_throwsParameterNotFoundException() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.existsByParamKey("PAR-99")).thenReturn(false);
+
+        // WHEN / THEN
+        assertThrows(ParameterNotFoundException.class, () -> globalParameterService.findHistoryByKey("PAR-99"));
+        verifyNoInteractions(globalParameterHistoryRepository, organizationParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findAll without paging returns every entry sorted by key, beyond the default page of 100")
+    void findAllArray_moreThanOnePage_returnsWholeCatalogSortedByKey() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        List<GlobalParameter> unsorted = new ArrayList<>();
+        for (int i = 105; i >= 1; i--) {
+            unsorted.add(catalogParameter(String.format("PAR-%03d", i)));
+        }
+        when(globalParameterRepository.findAll()).thenReturn(unsorted);
+
+        // WHEN
+        List<ParameterResponseDto> whole = globalParameterService.findAll();
+        PageDto<ParameterResponseDto> firstPage = globalParameterService.findAll(new PageQueryDto());
+
+        // THEN
+        assertEquals(105, whole.size());
+        assertEquals("PAR-001", whole.getFirst().getKey());
+        assertEquals("PAR-105", whole.getLast().getKey());
+        assertEquals(whole.subList(0, 100).stream().map(ParameterResponseDto::getKey).toList(),
+                firstPage.getContent().stream().map(ParameterResponseDto::getKey).toList());
+        assertEquals(105, firstPage.getTotalElements());
+        assertEquals(2, firstPage.getTotalPages());
     }
 
     @Test
@@ -1290,19 +1829,143 @@ class GlobalParameterServiceImplTest {
                 .build();
 
         when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
-        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key))
-                .thenReturn(List.of(h1, h2));
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionDesc(eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(h2, h1), PageRequest.of(0, 10), 2));
+        when(globalParameterHistoryRepository.findTopByParamKeyAndVersionLessThanOrderByVersionDesc(key, 1))
+                .thenReturn(Optional.empty());
 
         // WHEN
-        List<ParameterHistoryResponseDto> history = globalParameterService.findHistoryByKey(key);
+        List<ParameterHistoryResponseDto> history =
+                globalParameterService.findHistoryByKey(key, new PageQueryDto()).getContent();
 
         // THEN
         assertNotNull(history);
         assertEquals(2, history.size());
         assertEquals(2, history.get(0).getVersion());
+        assertEquals(10, history.get(0).getPreviousValue());
         assertEquals(1, history.get(1).getVersion());
-        verify(globalParameterHistoryRepository).findByParamKeyOrderByVersionAsc(key);
+        assertNull(history.get(1).getPreviousValue());
+        verify(globalParameterHistoryRepository).findByParamKeyOrderByVersionDesc(eq(key), any(Pageable.class));
         verifyNoInteractions(organizationParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for the platform takes the oldest row's previous value from the predecessor lookup")
+    void findHistoryByKey_platformPageBoundary_usesPredecessorLookup() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-01";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionDesc(eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(globalRow(key, 5, 50), globalRow(key, 4, 40)),
+                        PageRequest.of(0, 2), 5));
+        when(globalParameterHistoryRepository.findTopByParamKeyAndVersionLessThanOrderByVersionDesc(key, 4))
+                .thenReturn(Optional.of(globalRow(key, 3, 30)));
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(
+                key, PageQueryDto.builder().page(0).size(2).build());
+
+        // THEN
+        assertEquals(40, page.getContent().get(0).getPreviousValue());
+        assertEquals(30, page.getContent().get(1).getPreviousValue());
+        assertEquals(5, page.getTotalElements());
+        assertEquals(3, page.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for the platform returns previous_value null on the very first version")
+    void findHistoryByKey_platformLastPage_firstVersionHasNullPrevious() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-01";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionDesc(eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(globalRow(key, 1, 10)), PageRequest.of(2, 2), 5));
+        when(globalParameterHistoryRepository.findTopByParamKeyAndVersionLessThanOrderByVersionDesc(key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(
+                key, PageQueryDto.builder().page(2).size(2).build());
+
+        // THEN
+        assertEquals(1, page.getContent().size());
+        assertNull(page.getContent().getFirst().getPreviousValue());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for the platform with a page past the end skips the lookup and keeps totals")
+    void findHistoryByKey_platformPagePastEnd_returnsEmptyContentWithTotals() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-01";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionDesc(eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(9, 10), 2));
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(
+                key, PageQueryDto.builder().page(9).build());
+
+        // THEN
+        assertTrue(page.getContent().isEmpty());
+        assertEquals(2, page.getTotalElements());
+        assertEquals(1, page.getTotalPages());
+        verify(globalParameterHistoryRepository, never())
+                .findTopByParamKeyAndVersionLessThanOrderByVersionDesc(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for the platform throws not found for an unknown key")
+    void findHistoryByKey_platformUnknownKey_throwsParameterNotFoundException() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.existsByParamKey("PAR-99")).thenReturn(false);
+
+        // WHEN & THEN
+        assertThrows(ParameterNotFoundException.class,
+                () -> globalParameterService.findHistoryByKey("PAR-99", new PageQueryDto()));
+        verifyNoInteractions(globalParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for the platform skips the existence check for PAR-26 and never answers not found")
+    void findHistoryByKey_platformPar26WithoutDefinition_returnsHistoryWithoutNotFound() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-26";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(false);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionDesc(eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(globalRow(key, 2, "b"), globalRow(key, 1, "a")),
+                        PageRequest.of(0, 10), 2));
+        when(globalParameterHistoryRepository.findTopByParamKeyAndVersionLessThanOrderByVersionDesc(key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(key, new PageQueryDto());
+
+        // THEN
+        assertEquals(2, page.getContent().size());
+        assertEquals("a", page.getContent().getFirst().getPreviousValue());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey for an organization skips the existence check for PAR-26 and never answers not found")
+    void findHistoryByKey_organizationPar26WithoutDefinition_returnsHistoryWithoutNotFound() {
+        // GIVEN
+        String key = "PAR-26";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(false);
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
+
+        // WHEN
+        PageDto<ParameterHistoryResponseDto> page = globalParameterService.findHistoryByKey(key, new PageQueryDto());
+
+        // THEN
+        assertTrue(page.getContent().isEmpty());
+        assertEquals(0, page.getTotalElements());
     }
 
     @Test
@@ -1347,6 +2010,21 @@ class GlobalParameterServiceImplTest {
         assertEquals(AuditActions.PARAMETER_DELETED, auditCaptor.getValue().getAction());
         assertEquals("OrganizationParameter", auditCaptor.getValue().getTarget());
         assertEquals(Map.of("value", 8), auditCaptor.getValue().getOldValue());
+        ArgumentCaptor<AuditRecord> record = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(record.capture());
+        AuditRecord entry = record.getValue();
+        assertEquals(ORGANIZATION_ID, entry.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_DELETED, entry.getEventType());
+        assertEquals(AuditEntityTypes.GLOBAL_PARAMETER, entry.getEntityType());
+        assertEquals(key, entry.getEntityKey());
+        assertEquals("Test param", entry.getEntityLabel());
+        assertEquals(8, entry.getOldValue());
+        assertEquals(3, entry.getNewValue());
+        assertEquals("OVERRIDE_REMOVED", entry.getReason());
+        assertEquals("admin-1", entry.getActorId());
+        assertEquals("ADMIN", entry.getActorRole());
+        assertEquals(AuditActorKind.PERSON, entry.getActorKind());
+        assertNull(entry.getActorName());
     }
 
     @Test
@@ -1389,7 +2067,7 @@ class GlobalParameterServiceImplTest {
                 .thenReturn(List.of(saved.getValue()));
         when(globalParameterRepository.findAll()).thenReturn(List.of(param));
         assertEquals(5, globalParameterService.findByKey(key).getVersion());
-        assertEquals(5, globalParameterService.findAll().get(0).getVersion());
+        assertEquals(5, globalParameterService.findAll(new PageQueryDto()).getContent().get(0).getVersion());
         assertEquals(3, globalParameterService.findByKey(key).getValue());
     }
 
@@ -1489,5 +2167,50 @@ class GlobalParameterServiceImplTest {
         assertThrows(InvalidParameterValueException.class,
                 () -> globalParameterService.validateOrganizationDomains(domains));
         verifyNoInteractions(organizationParameterRepository, parameterValidationService);
+    }
+
+    @Test
+    @DisplayName("initializeOrganizationDomains records a SYSTEM audit entry on first seed and stays idempotent")
+    void initializeOrganizationDomains_newOrganization_recordsSystemAudit() {
+        // GIVEN
+        List<String> domains = List.of("frc.utn.edu.ar");
+        GlobalParameter platformParam = GlobalParameter.builder()
+                .paramKey("PAR-26").version(2).name("Institutional email domains").build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-26").name("Institutional email domains")
+                .valueType("ARRAY").parameterType("SYSTEM").build();
+        OrganizationParameter savedOverride = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey("PAR-26")
+                .value(domains).version(3).updatedBy("SYSTEM").build();
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-26"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(savedOverride));
+        when(globalParameterRepository.findByParamKey("PAR-26")).thenReturn(Optional.of(platformParam));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyOrderByVersionDesc(ORGANIZATION_ID, "PAR-26"))
+                .thenReturn(Optional.empty());
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
+                .thenReturn(savedOverride);
+        when(parameterDefinitionRepository.findById("PAR-26")).thenReturn(Optional.of(definition));
+
+        // WHEN
+        globalParameterService.initializeOrganizationDomains(ORGANIZATION_ID, domains);
+        globalParameterService.initializeOrganizationDomains(ORGANIZATION_ID, List.of("ignored.edu.ar"));
+
+        // THEN
+        ArgumentCaptor<AuditRecord> captor = ArgumentCaptor.forClass(AuditRecord.class);
+        verify(auditRecorder).record(captor.capture());
+        AuditRecord recorded = captor.getValue();
+        assertEquals(ORGANIZATION_ID, recorded.getOrganizationId());
+        assertEquals(AuditActions.PARAMETER_CHANGED, recorded.getEventType());
+        assertEquals(AuditEntityTypes.GLOBAL_PARAMETER, recorded.getEntityType());
+        assertEquals("PAR-26", recorded.getEntityKey());
+        assertEquals("Institutional email domains", recorded.getEntityLabel());
+        assertEquals("SYSTEM", recorded.getActorId());
+        assertNull(recorded.getActorRole());
+        assertEquals(AuditActorKind.SYSTEM, recorded.getActorKind());
+        assertNull(recorded.getOldValue());
+        assertEquals(domains, recorded.getNewValue());
+        assertEquals("Initial organization email domain rules", recorded.getReason());
     }
 }

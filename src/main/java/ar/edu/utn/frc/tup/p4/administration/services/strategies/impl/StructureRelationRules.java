@@ -29,6 +29,11 @@ final class StructureRelationRules {
     private static final double MAX_TOLERANCE_PERCENTAGE = 100.0;
 
     /**
+     * Maximum allowed lives for PAR-12.
+     */
+    private static final double MAX_ALLOWED_LIVES = 10.0;
+
+    /**
      * Static rules only: it must not be instantiated.
      */
     private StructureRelationRules() {
@@ -46,19 +51,13 @@ final class StructureRelationRules {
                          List<ValidationError> errors) {
         Object relationObj = rules.get("relation");
         String relation = relationObj instanceof String s ? s : "";
-        Object ruleObj = rules.get("rule");
-        String rule = ruleObj instanceof String s ? s : "";
 
         if (relation.contains("initial_lives <= max_lives")
-                || LIVES.equalsIgnoreCase(relation)
-                || LIVES.equalsIgnoreCase(rule)
-                || (map.containsKey("initial_lives") && map.containsKey("max_lives"))) {
+                || ("PAR-12".equals(paramKey) && map.containsKey("initial_lives") && map.containsKey("max_lives"))) {
             validateLivesRelation(paramKey, map, errors);
         }
         if (relation.contains("average <= dimension")
-                || TOLERANCE.equalsIgnoreCase(relation)
-                || TOLERANCE.equalsIgnoreCase(rule)
-                || (map.containsKey("average") && map.containsKey("dimension"))) {
+                || ("PAR-14".equals(paramKey) && map.containsKey("average") && map.containsKey("dimension"))) {
             validateToleranceRelation(paramKey, map, errors);
         }
     }
@@ -87,12 +86,12 @@ final class StructureRelationRules {
         double initial = initialNum.doubleValue();
         double max = maxNum.doubleValue();
 
-        if (initial < 0 || max < 0 || initial > max) {
+        if (initial < 0 || max < 0 || initial > max || max > MAX_ALLOWED_LIVES) {
             errors.add(new ValidationError(
                     LIVES,
                     ValidationErrorCode.INVALID_STRUCTURE,
                     StrategyValidationHelper.VALUE_FOR + paramKey
-                            + " must satisfy 0 <= initial_lives <= max_lives"));
+                            + " must satisfy 0 <= initial_lives <= max_lives <= " + (int) MAX_ALLOWED_LIVES));
         }
     }
 

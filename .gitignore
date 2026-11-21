@@ -36,6 +36,7 @@ docs/api_doc/swagger.json
 
 ### SDD / Agent tooling ###
 .atl/
+/openspec/
 
 ### Vault Agent (team-secrets-in-vault) ###
 .vault/

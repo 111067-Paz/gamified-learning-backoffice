@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertHistoryPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
@@ -19,7 +20,6 @@ import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,9 +51,8 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
     @Override
     public AlertPageDto<AlertResponseDto> alerts(final AlertPageQueryDto query) {
         scope.resolve(null);
-        final Sort sort = Sort.by("status").ascending().and(Sort.by("triggeredAt", "id").descending());
         final Page<Alert> page = alertRepository.findAll(alertFilter(query),
-                PageRequest.of(query.getPage(), query.getSize(), sort));
+                PageRequest.of(query.getPage(), query.getSize(), AlertSortResolver.resolveAlerts(query.getSort())));
         final List<AlertResponseDto> rows = page.getContent().stream().map(this::alertDto).toList();
         return new AlertPageDto<>(rows, page.getNumber(), page.getSize(), page.getTotalElements());
     }
@@ -63,13 +62,16 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
     public AlertPageDto<ManualAlertResponseDto> manual(final AlertPageQueryDto query) {
         final UUID organizationId = scope.resolve(null).getOrganizationId();
         final Specification<ManualAlert> filter = (root, criteria, builder) -> {
-            final Predicate ownedByOrganization = builder.equal(root.get(ORGANIZATION_ID), organizationId);
+            // A removed alert leaves the history; its record and its notices stay.
+            final Predicate ownedByOrganization = builder.and(
+                    builder.equal(root.get(ORGANIZATION_ID), organizationId),
+                    builder.isNull(root.get("deletedAt")));
             return query.getCourseId() == null
                     ? ownedByOrganization
                     : builder.and(ownedByOrganization, builder.equal(root.get(COURSE_ID), query.getCourseId()));
         };
         final Page<ManualAlert> page = manualAlerts.findAll(filter,
-                PageRequest.of(query.getPage(), query.getSize(), Sort.by("createdAt", "id").descending()));
+                PageRequest.of(query.getPage(), query.getSize(), AlertSortResolver.resolveManual(query.getSort())));
         final List<ManualAlertResponseDto> rows = page.getContent().stream()
                 .map(alert -> mapper.map(alert, ManualAlertResponseDto.class)).toList();
         return new AlertPageDto<>(rows, page.getNumber(), page.getSize(), page.getTotalElements());
@@ -80,7 +82,7 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
     public AlertSummaryDto summary() {
         final UUID organizationId = scope.resolve(null).getOrganizationId();
         final Specification<Alert> active = (root, query, builder) -> builder.equal(root.get("status"), AlertStatus.ACTIVE);
-        return new AlertSummaryDto(alertRepository.count(active), manualAlerts.countByOrganizationId(organizationId));
+        return new AlertSummaryDto(alertRepository.count(active), manualAlerts.countByOrganizationIdAndDeletedAtIsNull(organizationId));
     }
 
     /**
@@ -106,6 +108,9 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
             final List<Predicate> filters = new ArrayList<>();
             if (query.getStatus() != null) {
                 filters.add(builder.equal(root.get("status"), query.getStatus()));
+            }
+            if (query instanceof AlertHistoryPageQueryDto history && history.getIndicator() != null) {
+                filters.add(builder.equal(root.get("indicator"), history.getIndicator()));
             }
             if (query.isPlatform()) {
                 filters.add(builder.isNull(root.get(COURSE_ID)));

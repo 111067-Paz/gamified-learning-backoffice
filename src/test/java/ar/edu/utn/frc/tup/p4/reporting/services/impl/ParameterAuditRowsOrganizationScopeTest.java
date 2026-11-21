@@ -1,85 +1,104 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditExportReadService;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+/** Verifies exports forward the job tenant rather than a thread context. */
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
-@DisplayName("PARAMETERS_AUDIT export rows are scoped to the organization of the job")
+@DisplayName("Audit export organization scope")
 class ParameterAuditRowsOrganizationScopeTest {
-
-    private static final UUID ORG_B = UUID.fromString("20000000-0000-4000-8000-000000000002");
-
+    /** Organization captured by the job. */
+    private static final UUID ORGANIZATION = new UUID(0, 2);
+    /** Administration read boundary. */
     @Mock
-    private OrganizationParameterHistoryRepository organizationHistory;
-
+    private AuditExportReadService reader;
+    /** Directory dependency. */
     @Mock
     private ExportNameResolver nameResolver;
-
+    /** Time zone dependency. */
+    @Mock
+    private ReportEngineProperties properties;
+    /** JSON dependency. */
+    @Mock
+    private ObjectMapper mapper;
+    /** Subject under test. */
+    @InjectMocks
     private ParameterAuditRows rows;
 
-    @BeforeEach
-    void setUp() {
-        rows = new ParameterAuditRows(organizationHistory, nameResolver,
-                new ReportEngineProperties(), new ObjectMapper());
-        lenient().when(organizationHistory.findAll(any(Specification.class), any(Sort.class)))
-                .thenReturn(List.of(own("PAR-01", "b own change")));
-    }
-
+    /** Even creations must reach the organization-scoped query. */
     @Test
-    @DisplayName("an organization gets only the rows of its own history")
-    void organization_getsOnlyItsOwnRows() {
-        List<List<String>> result = rows.build(AuditHistoryFilter.NONE, ORG_B);
-
-        assertEquals(1, result.size());
-        assertEquals("PAR-01", result.get(0).get(0));
-    }
-
-    @Test
-    @DisplayName("an export job without organization is rejected instead of reading any history")
-    void withoutOrganization_isRejected() {
-        assertThrows(NullPointerException.class, () -> rows.build(AuditHistoryFilter.NONE, null));
-        verifyNoInteractions(organizationHistory);
-    }
-
-    @Test
-    @DisplayName("a filter that asks only for creations reads no organizational change")
-    void creationsOnly_readsNoOrganizationalRows() {
-        AuditHistoryFilter creations = AuditHistoryFilter.of(null, null,
+    @DisplayName("Creation-only exports query the job's organization")
+    void build_creationsOnly_passesOrganization() {
+        // GIVEN
+        AuditHistoryFilter filter = AuditHistoryFilter.of(null, null,
                 List.of("PARAMETER_DEFINITION_CREATED"), null, null);
-
-        List<List<String>> result = rows.build(creations, ORG_B);
-
-        assertEquals(0, result.size());
-        verify(organizationHistory, never()).findAll(any(Specification.class), any(Sort.class));
+        // WHEN
+        rows.build(filter, ORGANIZATION);
+        // THEN
+        verify(reader).findEntries(ParameterAuditRows.exportable(filter), null, ORGANIZATION,
+                ParameterAuditRows.MAX_AUDIT_ROWS);
+        verifyNoInteractions(nameResolver);
     }
 
-    private static OrganizationParameterHistory own(String key, String value) {
-        return OrganizationParameterHistory.builder().id(UUID.randomUUID()).organizationId(ORG_B).paramKey(key)
-                .value(value).version(2).reason("own").updatedBy("SYSTEM_ALIGN")
-                .updatedAt(LocalDateTime.of(2026, 2, 1, 0, 0)).build();
+    /** Missing tenants must fail closed before any read. */
+    @Test
+    @DisplayName("Missing organization is rejected for rows and existence")
+    void build_missingOrganization_rejectsRead() {
+        // GIVEN
+        // WHEN
+        assertThrows(NullPointerException.class, () -> rows.build(null, null));
+        assertThrows(NullPointerException.class, () -> rows.hasRows(null, null));
+        // THEN
+        verifyNoInteractions(reader);
+    }
+
+    /** Existence uses the same normalized predicates and owning tenant. */
+    @Test
+    @DisplayName("Existence passes the organization and does not load audit rows")
+    void hasRows_creationsOnly_usesExistenceRead() {
+        // GIVEN
+        AuditHistoryFilter filter = AuditHistoryFilter.of(null, null,
+                List.of("PARAMETER_DEFINITION_CREATED"), null, null);
+        when(reader.hasEntries(ParameterAuditRows.exportable(filter), ORGANIZATION)).thenReturn(true);
+        // WHEN
+        boolean result = rows.hasRows(filter, ORGANIZATION);
+        // THEN
+        assertTrue(result);
+        verify(reader).hasEntries(ParameterAuditRows.exportable(filter), ORGANIZATION);
+        verifyNoInteractions(nameResolver, mapper);
+    }
+
+    /** Null filters preserve the same no-narrowing default as the endpoint. */
+    @Test
+    @DisplayName("No matching entries produce a false existence result")
+    void hasRows_noMatches_returnsFalse() {
+        // GIVEN
+        when(reader.hasEntries(ParameterAuditRows.exportable(AuditHistoryFilter.NONE), ORGANIZATION)).thenReturn(false);
+        // WHEN
+        boolean result = rows.hasRows(null, ORGANIZATION);
+        // THEN
+        assertFalse(result);
+        verify(reader).hasEntries(ParameterAuditRows.exportable(AuditHistoryFilter.NONE), ORGANIZATION);
     }
 }

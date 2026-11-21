@@ -1,210 +1,122 @@
 package ar.edu.utn.frc.tup.p4.administration.mappers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActorKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
-import java.time.LocalDateTime;
-import java.util.List;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Field-by-field tests of the history row to audit entry mapping (FX-03, S3-13).
- */
+/** Checks every field of the stored audit response. */
 @Tag("unit")
+@DisplayName("Audit entry mapper")
 class AuditEntryMapperTest {
 
-    private static final UUID ROW_ID = UUID.fromString("7f6b4a52-2b8e-4c0f-9a51-6d0c0b2f1a10");
-
-    private static final String NAME = "Tiempo maximo por desafio";
-
+    /** Mapper has no collaborators. */
     private final AuditEntryMapper mapper = new AuditEntryMapper();
 
-    private static GlobalParameterHistory row() {
-        return GlobalParameterHistory.builder()
-                .id(ROW_ID)
-                .paramKey("PAR-13")
-                .value(Map.of("max", 5))
-                .version(3)
-                .reason("Meeting adjustment")
-                .updatedBy("usr-admin-1")
-                .updatedAt(LocalDateTime.of(2026, 10, 6, 15, 30, 0))
-                .build();
-    }
-
-    private static GlobalParameterHistory previous() {
-        return GlobalParameterHistory.builder()
-                .paramKey("PAR-13")
-                .value(Map.of("max", 3))
-                .version(2)
-                .build();
-    }
-
+    /** Checks the complete response without reconstructing snapshots. */
     @Test
-    @DisplayName("toEntry maps every field of a history row to a PARAMETER_CHANGED entry")
-    void toEntry_completeRow_mapsEveryField() {
+    @DisplayName("Every stored field maps directly and payload has no version")
+    void toDto_completeRow_mapsEveryField() {
         // GIVEN
-        GlobalParameterHistory row = row();
-
+        AuditEntry row = new AuditEntry();
+        row.setId(UUID.randomUUID());
+        row.setOccurredAt(Instant.parse("2026-10-01T12:00:00Z"));
+        row.setEventType("CUSTOM_EVENT");
+        row.setEntityType("COURSE");
+        row.setEntityKey("key");
+        row.setEntityLabel("Historical name");
+        row.setActorId("actor");
+        row.setActorKind(AuditActorKind.PERSON.name());
+        row.setActorName("Actor name");
+        row.setActorRole("ADMIN");
+        row.setCorrelationId("trace");
+        row.setSource("courses");
+        row.setCourseId(UUID.randomUUID());
+        row.setReason("reason");
+        row.setOldValue(Map.of("before", true));
+        row.setNewValue(Map.of("after", true));
         // WHEN
-        AuditEntryDto entry = mapper.toEntry(row, previous(), NAME);
-
+        AuditEntryDto dto = mapper.toDto(row);
         // THEN
-        assertThat(entry.getEventId()).isEqualTo(ROW_ID.toString());
-        assertThat(entry.getEventType()).isEqualTo("PARAMETER_CHANGED");
-        assertThat(entry.getOccurredAt()).isEqualTo("2026-10-06T15:30:00Z");
-        assertThat(entry.getActorId()).isEqualTo("usr-admin-1");
-        assertThat(entry.getRole()).isNull();
-        assertThat(entry.getCorrelationId()).isNull();
-        assertThat(entry.getSource()).isEqualTo(AuditEntryMapper.SOURCE).isEqualTo("backoffice-service");
-        assertThat(entry.getPayload()).isEqualTo(Map.of(
-                "resource", "PAR-13",
-                "version", 3,
-                "reason", "Meeting adjustment",
-                "value", Map.of("max", 5)));
-        assertThat(List.copyOf(entry.getPayload().keySet()))
-                .containsExactly("resource", "version", "reason", "value");
-        assertThat(entry.getEntityType()).isEqualTo("GLOBAL_PARAMETER");
-        assertThat(entry.getEntityKey()).isEqualTo("PAR-13");
-        assertThat(entry.getSummaryLabel()).isEqualTo(NAME);
-        assertThat(entry.getOldValue()).isEqualTo(Map.of("max", 3));
-        assertThat(entry.getNewValue()).isEqualTo(Map.of("max", 5));
+        assertEquals(row.getId().toString(), dto.getEventId());
+        assertEquals(row.getOccurredAt().toString(), dto.getOccurredAt());
+        assertEquals(row.getEventType(), dto.getEventType());
+        assertEquals(row.getEntityType(), dto.getEntityType());
+        assertEquals(row.getEntityKey(), dto.getEntityKey());
+        assertEquals(row.getEntityLabel(), dto.getSummaryLabel());
+        assertEquals(row.getActorId(), dto.getActorId());
+        assertEquals(row.getActorKind(), dto.getActorKind());
+        assertEquals(row.getActorName(), dto.getActorName());
+        assertEquals(row.getActorRole(), dto.getRole());
+        assertEquals(row.getCorrelationId(), dto.getCorrelationId());
+        assertEquals(row.getSource(), dto.getSource());
+        assertEquals(row.getCourseId(), dto.getCourseId());
+        assertEquals(row.getReason(), dto.getReason());
+        assertSame(row.getOldValue(), dto.getOldValue());
+        assertSame(row.getNewValue(), dto.getNewValue());
+        assertEquals(Map.of("resource", "key", "reason", "reason",
+                "value", row.getNewValue()), dto.getPayload());
     }
 
+    /** Checks optional data and null input. */
     @Test
-    @DisplayName("toEntry leaves old_value null for the first version of a parameter")
-    void toEntry_withoutPreviousVersion_leavesOldValueNull() {
+    @DisplayName("Null snapshots remain null, including the payload value")
+    void toDto_nullOptionalValues_preservesNulls() {
         // GIVEN
-        GlobalParameterHistory row = row();
-
+        AuditEntry row = new AuditEntry();
         // WHEN
-        AuditEntryDto entry = mapper.toEntry(row, null, NAME);
-
+        AuditEntryDto dto = mapper.toDto(row);
         // THEN
-        assertThat(entry.getOldValue()).isNull();
-        assertThat(entry.getNewValue()).isEqualTo(Map.of("max", 5));
+        assertNull(dto.getEventId());
+        assertNull(dto.getOccurredAt());
+        assertNull(dto.getReason());
+        assertNull(dto.getActorName());
+        assertNull(dto.getActorKind());
+        assertNull(dto.getCourseId());
+        assertNull(dto.getOldValue());
+        assertNull(dto.getNewValue());
+        assertEquals(3, dto.getPayload().size());
+        assertTrue(dto.getPayload().containsKey("value"));
+        assertNull(dto.getPayload().get("value"));
     }
-
-    @ParameterizedTest(name = "name \"{0}\" falls back to the key")
-    @NullAndEmptySource
-    @ValueSource(strings = {"   "})
-    @DisplayName("toEntry labels the entry with the parameter key when its name is unknown")
-    void toEntry_withoutName_labelsWithTheKey(String name) {
+    /** Checks every stored actor discriminator.
+     * @param kind stored actor kind
+     */
+    @ParameterizedTest
+    @EnumSource(AuditActorKind.class)
+    @DisplayName("Every actor kind maps to its enum name")
+    void toDto_eachActorKind_mapsEnumName(AuditActorKind kind) {
         // GIVEN
-        GlobalParameterHistory row = row();
-
+        AuditEntry row = new AuditEntry();
+        row.setActorKind(kind.name());
         // WHEN
-        AuditEntryDto entry = mapper.toEntry(row, previous(), name);
-
+        AuditEntryDto dto = mapper.toDto(row);
         // THEN
-        assertThat(entry.getSummaryLabel()).isEqualTo("PAR-13");
+        assertEquals(kind.name(), dto.getActorKind());
     }
 
+    /** Keeps the mapper's null input contract explicit. */
     @Test
-    @DisplayName("toEntry keeps nulls of a row without id or date instead of failing")
-    void toEntry_rowWithoutIdOrDate_keepsNulls() {
+    @DisplayName("A null row maps to null")
+    void toDto_nullRow_returnsNull() {
         // GIVEN
-        GlobalParameterHistory incomplete = row();
-        incomplete.setId(null);
-        incomplete.setUpdatedAt(null);
-
+        AuditEntry row = null;
         // WHEN
-        AuditEntryDto entry = mapper.toEntry(incomplete, null, null);
-
+        AuditEntryDto dto = mapper.toDto(row);
         // THEN
-        assertThat(entry.getEventId()).isNull();
-        assertThat(entry.getOccurredAt()).isNull();
-        assertThat(entry.getActorId()).isEqualTo("usr-admin-1");
-    }
-
-    @Test
-    @DisplayName("toEntry returns null for a null row")
-    void toEntry_nullRow_returnsNull() {
-        // GIVEN / WHEN
-        AuditEntryDto entry = mapper.toEntry(null, previous(), NAME);
-
-        // THEN
-        assertThat(entry).isNull();
-    }
-
-    private static ParameterDefinition definition() {
-        return ParameterDefinition.builder()
-                .paramKey("PAR-30")
-                .name("Characters per unit")
-                .description("Most characters of a unit statement")
-                .ownerMicroservice("T10_ROADMAP")
-                .parameterType("COURSE")
-                .valueType("INTEGER")
-                .validationRules(Map.of("min", 1, "max", 500))
-                .defaultValue(250)
-                .status("ACTIVE")
-                .createdBy("usr-admin-1")
-                .build();
-    }
-
-    @Test
-    @DisplayName("toDefinitionCreatedEntry maps the creation with no before and the definition as after")
-    void toDefinitionCreatedEntry_createdDefinition_mapsEveryField() {
-        // GIVEN
-        GlobalParameterHistory firstVersion = row();
-        firstVersion.setParamKey("PAR-30");
-        firstVersion.setVersion(1);
-        firstVersion.setValue(250);
-
-        // WHEN
-        AuditEntryDto entry = mapper.toDefinitionCreatedEntry(firstVersion, definition());
-
-        // THEN
-        assertThat(entry.getEventId()).isEqualTo(ROW_ID.toString());
-        assertThat(entry.getEventType()).isEqualTo("PARAMETER_DEFINITION_CREATED");
-        assertThat(entry.getOccurredAt()).isEqualTo("2026-10-06T15:30:00Z");
-        assertThat(entry.getActorId()).isEqualTo("usr-admin-1");
-        assertThat(entry.getSource()).isEqualTo("backoffice-service");
-        assertThat(entry.getEntityType()).isEqualTo("PARAMETER_DEFINITION");
-        assertThat(entry.getEntityKey()).isEqualTo("PAR-30");
-        assertThat(entry.getSummaryLabel()).isEqualTo("Characters per unit");
-        assertThat(entry.getOldValue()).isNull();
-        assertThat(entry.getNewValue()).isEqualTo(Map.of(
-                "param_key", "PAR-30",
-                "name", "Characters per unit",
-                "description", "Most characters of a unit statement",
-                "owner_microservice", "T10_ROADMAP",
-                "parameter_type", "COURSE",
-                "value_type", "INTEGER",
-                "validation_rules", Map.of("min", 1, "max", 500),
-                "default_value", 250,
-                "status", "ACTIVE"));
-        assertThat(entry.getPayload()).containsEntry("resource", "PAR-30").containsEntry("version", 1);
-    }
-
-    @Test
-    @DisplayName("toDefinitionCreatedEntry labels with the key a definition without name")
-    void toDefinitionCreatedEntry_definitionWithoutName_labelsWithTheKey() {
-        // GIVEN
-        ParameterDefinition unnamed = definition();
-        unnamed.setName(" ");
-
-        // WHEN
-        AuditEntryDto entry = mapper.toDefinitionCreatedEntry(row(), unnamed);
-
-        // THEN
-        assertThat(entry.getSummaryLabel()).isEqualTo("PAR-13");
-    }
-
-    @Test
-    @DisplayName("toDefinitionCreatedEntry returns null without a row or a definition")
-    void toDefinitionCreatedEntry_missingRowOrDefinition_returnsNull() {
-        // GIVEN / WHEN / THEN
-        assertThat(mapper.toDefinitionCreatedEntry(null, definition())).isNull();
-        assertThat(mapper.toDefinitionCreatedEntry(row(), null)).isNull();
+        assertNull(dto);
     }
 }

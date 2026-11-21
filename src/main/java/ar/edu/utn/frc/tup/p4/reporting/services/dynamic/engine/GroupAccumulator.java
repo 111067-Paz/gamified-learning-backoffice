@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -66,7 +67,7 @@ final class GroupAccumulator {
     void addAttempt(StudentSnapshot student, AttemptFact fact, String week) {
         attempts++;
         activeStudents.add(student);
-        activeStudentWeeks.add(List.of(student.courseId(), student.studentId(), week));
+        activeStudentWeeks.add(keyOf(student, week));
         countChallenge(student, fact);
         countPace(student, fact);
         if (fact.resolutionSeconds() != null) {
@@ -88,7 +89,7 @@ final class GroupAccumulator {
         if (fact.challengeId() == null || ChallengeTypes.isUnlimited(fact.challengeType())) {
             return;
         }
-        List<String> challenge = List.of(student.courseId(), student.studentId(), fact.challengeId());
+        List<String> challenge = keyOf(student, fact.challengeId());
         if (fact.verdict() == AttemptFact.Verdict.APPROVED) {
             approvedChallenges.add(challenge);
         } else if (fact.verdict() == AttemptFact.Verdict.DISAPPROVED && fact.lastAttempt()) {
@@ -101,8 +102,13 @@ final class GroupAccumulator {
     private void countPace(StudentSnapshot student, AttemptFact fact) {
         if (fact.challengeId() != null && fact.verdict() == AttemptFact.Verdict.APPROVED
                 && !ChallengeTypes.isLifeRecovery(fact.challengeType())) {
-            passedForPace.add(List.of(student.courseId(), student.studentId(), fact.challengeId()));
+            passedForPace.add(keyOf(student, fact.challengeId()));
         }
+    }
+
+    // List.of rejects nulls, and a snapshot can arrive without a course.
+    private static List<String> keyOf(StudentSnapshot student, String third) {
+        return Arrays.asList(student.courseId(), student.studentId(), third);
     }
 
     // Attempts come in any order, so a challenge failed and then approved

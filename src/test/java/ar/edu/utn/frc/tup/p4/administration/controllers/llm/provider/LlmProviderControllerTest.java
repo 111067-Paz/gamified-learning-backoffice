@@ -7,6 +7,9 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
+import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -14,6 +17,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -21,14 +27,17 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -51,32 +60,70 @@ public class LlmProviderControllerTest {
 
     @BeforeEach
     public void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
     }
 
     @Test
-    @DisplayName("GET /providers returns 200 and list of providers")
-    public void listProviders_shouldReturn200AndList() throws Exception {
+    @DisplayName("GET /providers returns 200 and the page envelope")
+    public void listProviders_shouldReturn200AndEnvelope() throws Exception {
         // GIVEN
         List<ProviderSummaryDto> providers = List.of(
                 ProviderSummaryDto.builder().providerKey("anthropic").displayName("Anthropic").status("ACTIVE").build()
         );
-        when(providerService.getProviders()).thenReturn(providers);
+        when(providerService.getProviders(any(PageQueryDto.class))).thenReturn(PageDto.of(providers, 0, 10));
 
         // WHEN & THEN
         mockMvc.perform(get(BASE_URL + "/providers")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].provider_key").value("anthropic"))
-                .andExpect(jsonPath("$[0].display_name").value("Anthropic"))
-                .andExpect(jsonPath("$[0].status").value("ACTIVE"));
+                .andExpect(jsonPath("$.content[0].provider_key").value("anthropic"))
+                .andExpect(jsonPath("$.content[0].display_name").value("Anthropic"))
+                .andExpect(jsonPath("$.content[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1));
 
-        verify(providerService).getProviders();
+        verify(providerService).getProviders(any(PageQueryDto.class));
     }
 
     @Test
-    @DisplayName("GET /provider-credentials returns 200 and list of credentials")
-    public void listCredentials_shouldReturn200AndList() throws Exception {
+    @DisplayName("GET /providers binds page and size into the query passed to the service")
+    public void listProviders_pageAndSizeParams_shouldBindQuery() throws Exception {
+        // GIVEN
+        when(providerService.getProviders(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 2, 3));
+        ArgumentCaptor<PageQueryDto> captor = ArgumentCaptor.forClass(PageQueryDto.class);
+
+        // WHEN
+        mockMvc.perform(get(BASE_URL + "/providers").param("page", "2").param("size", "3"))
+                .andExpect(status().isOk());
+
+        // THEN
+        verify(providerService).getProviders(captor.capture());
+        assertEquals(2, captor.getValue().resolvedPage());
+        assertEquals(3, captor.getValue().resolvedSize(10));
+    }
+
+    @ParameterizedTest(name = "{0}={1} -> 400")
+    @CsvSource({"size,101", "size,0", "size,-1", "size,abc", "page,-1", "page,abc", "page,1000001"})
+    @DisplayName("GET /providers and /provider-credentials reject invalid paging with 400 problem+json")
+    public void listEndpoints_invalidPaging_shouldReturn400ProblemJson(String name, String value) throws Exception {
+        // GIVEN
+        // WHEN & THEN
+        mockMvc.perform(get(BASE_URL + "/providers").param(name, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        mockMvc.perform(get(BASE_URL + "/provider-credentials").param(name, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(providerService);
+    }
+
+    @Test
+    @DisplayName("GET /provider-credentials returns 200 and the page envelope")
+    public void listCredentials_shouldReturn200AndEnvelope() throws Exception {
         // GIVEN
         UUID credentialId = UUID.randomUUID();
         List<ProviderCredentialSummaryDto> credentials = List.of(
@@ -88,16 +135,19 @@ public class LlmProviderControllerTest {
                         .createdAt(Instant.now())
                         .build()
         );
-        when(providerService.getCredentials()).thenReturn(credentials);
+        when(providerService.getCredentials(any(PageQueryDto.class))).thenReturn(PageDto.of(credentials, 0, 10));
 
         // WHEN & THEN
         mockMvc.perform(get(BASE_URL + "/provider-credentials")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].credential_id").value(credentialId.toString()))
-                .andExpect(jsonPath("$[0].provider_key").value("anthropic"));
+                .andExpect(jsonPath("$.content[0].credential_id").value(credentialId.toString()))
+                .andExpect(jsonPath("$.content[0].provider_key").value("anthropic"))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1));
 
-        verify(providerService).getCredentials();
+        verify(providerService).getCredentials(any(PageQueryDto.class));
     }
 
     @Test

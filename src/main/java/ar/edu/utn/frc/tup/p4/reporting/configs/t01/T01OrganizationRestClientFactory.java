@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.configs.t01;
 
 import ar.edu.utn.frc.tup.p4.common.integration.IdempotentRetryInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.RequestIdPropagationInterceptor;
+import java.io.IOException;
+import java.net.HttpURLConnection;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -23,26 +25,34 @@ public final class T01OrganizationRestClientFactory {
      * Creates the client from a Spring-managed builder.
      * @param builder builder that already propagates traceparent
      * @param gatewayBaseUrl base URL of the platform Gateway
-     * @param properties settings of the T01 organization client
+     * @param users shared settings of the clients to users-service
      * @return the client; paths are relative to the base path
      */
     public static RestClient create(final RestClient.Builder builder,
                                     final String gatewayBaseUrl,
-                                    final T01OrganizationClientProperties properties) {
+                                    final T01UsersClientProperties users) {
         final SimpleClientHttpRequestFactory requestFactory =
-                new SimpleClientHttpRequestFactory();
+                new SimpleClientHttpRequestFactory() {
+                    @Override
+                    protected void prepareConnection(
+                            final HttpURLConnection connection,
+                            final String httpMethod) throws IOException {
+                        super.prepareConnection(connection, httpMethod);
+                        connection.setInstanceFollowRedirects(false);
+                    }
+                };
         requestFactory.setConnectTimeout(
-                Duration.ofMillis(properties.getConnectTimeoutMs()));
+                Duration.ofMillis(users.getConnectTimeoutMs()));
         requestFactory.setReadTimeout(
-                Duration.ofMillis(properties.getReadTimeoutMs()));
+                Duration.ofMillis(users.getReadTimeoutMs()));
         return builder
                 .baseUrl(stripTrailingSlash(gatewayBaseUrl)
-                        + stripTrailingSlash(properties.getBasePath()))
+                        + stripTrailingSlash(users.getBasePath()))
                 .requestFactory(requestFactory)
                 .requestInterceptor(new RequestIdPropagationInterceptor())
                 .requestInterceptor(new IdempotentRetryInterceptor(
-                        properties.getMaxReadAttempts(),
-                        Duration.ofMillis(properties.getRetryBackoffMs())))
+                        users.getMaxReadAttempts(),
+                        Duration.ofMillis(users.getRetryBackoffMs())))
                 .build();
     }
 

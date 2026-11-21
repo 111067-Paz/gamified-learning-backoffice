@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportTemplateService;
+import io.swagger.v3.oas.annotations.Operation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -23,10 +26,13 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.lang.reflect.Method;
 import java.security.Principal;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -221,6 +227,25 @@ class ReportTemplateControllerTest {
         // THEN
         result.andExpect(status().isBadRequest());
         verifyNoInteractions(reportTemplateService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "update", "delete", "updateFavorite"})
+    @DisplayName("Template management admits GESTOR while retaining ADMIN and PROFESSOR")
+    void management_permissionDeclaration_includesAllReportRoles(String methodName) {
+        // GIVEN
+        Method method = Arrays.stream(ReportTemplateController.class.getDeclaredMethods())
+                .filter(candidate -> candidate.getName().equals(methodName)).findFirst().orElseThrow();
+
+        // WHEN
+        RequirePermission permission = method.getAnnotation(RequirePermission.class);
+
+        // THEN
+        assertEquals(List.of("ADMIN", "PROFESSOR", "GESTOR"), List.of(permission.legacyRoles()));
+        assertEquals("updateFavorite".equals(methodName) ? BackofficePermissions.REPORTS_READ
+                : BackofficePermissions.REPORTS_WRITE, permission.value());
+        assertTrue(method.getAnnotation(Operation.class)
+                .description().contains("`GESTOR`"));
     }
 
     // -------------------------------------------------------------- delete

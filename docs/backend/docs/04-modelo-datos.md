@@ -68,7 +68,7 @@ compartido. `outbox_message` ganó `organization_id` (V150) para llevar el tenan
 | `alert_breach` | Primera observación de un umbral fuera de rango, para la duración sostenida (V168) | `id`, `organization_id`, `threshold_id` (FK con `ON DELETE CASCADE`), `course_id` (nulo = plataforma), `breach_since`, `threshold_updated_at`; único `(threshold_id, course_id)` |
 | `notice_dispatch` | Aviso individual enviado a un alumno | `id`, `organization_id` (V164), `idempotency_key` (único por organización), `course_id`, `student_id`, `reason`, `requested_by`, `created_at` |
 | `export_job` | Exportación asíncrona | `id`, `requester_id`, `requester_role`, `course_id`, `export_type`, `format`, `status`, `filters` JSONB, `report_definition` JSONB, `file_content` BYTEA, `file_name`, `download_url`, `expires_at`, `error_message` |
-| `course_organization` | Qué organización es dueña de cada curso (V150) | `course_id` (PK), `organization_id`, `registered_at` |
+| `course_organization` | Qué organización es dueña de cada curso (V150, V181) | `course_id` (PK), `organization_id`, `registered_at`, `invalidated_at` e `invalidation_reason` (V181: ambos nulos o ambos con valor; índice parcial por organización sobre las filas no invalidadas) |
 | `organization_status` | Estado de la organización según Identity (V150) | `organization_id` (PK), `status` (`ACTIVE`/`SUSPENDED`), `event_timestamp` |
 | `ingestion_failure` | Un registro por fallo de ingesta, sin payload (V155) | `source_team`, `topic`, `kafka_partition`, `kafka_offset`, `event_id`, `organization_id` (nullable), `stage` (`ENVELOPE`/`PAYLOAD`/`PROCESSING`), `reason_code`, `dead_lettered`, `attempts`, `status` (`FAILED`/`RECOVERED`), `failed_at`, `recovered_at` |
 
@@ -191,6 +191,16 @@ override de cohorte en su propio mecanismo. Las capacidades declaradas por micro
 | V169 | `administration.shedlock`: lock de ShedLock de las tareas programadas (outbox, proyección, alertas, exportaciones). Tabla de servicio, sin organización ni RLS |
 | V170 | Contrato de Cursos (T02) acordado en `reporting.source_contract` (AGREED, `v1`): habilita las métricas de encuesta del constructor dinámico |
 | V171 | Contrato de Teóricos (T04) acordado en `reporting.source_contract` (REST, AGREED, `v1`): resumen por cohorte que lee el front; sin eventos ni métricas del constructor |
+| V172 | Estado académico final de las cohortes archivadas (`COURSE_COHORT_ARCHIVED`, tpi-course#289): una fila por cohorte, solo conteos; alimenta las tasas de promoción y abandono |
+| V173 | `export_job.language` (`es` por defecto, `en` o `pt`): idioma de los textos del PDF y del Excel |
+| V174 | Resumen de intentos por curso de Prácticos (T05): solo conteos; alimenta la métrica de entregas tardías |
+| V175 | `manual_alert.deleted_at`: baja lógica de alertas manuales |
+| V176 | Tipo de exportación `ORGANIZATION_SUMMARY` en `export_job`: resumen de una organización para el administrador de plataforma |
+| V177 | Siembra SYS-09 (tipo de gráfico predeterminado) en `administration.system_setting` |
+| V178 | `administration.audit_entry`: auditoría administrativa por organización |
+| V179 | Backfill de `audit_entry` desde el historial existente, con enmascarado de datos secretos |
+| V180 | Backfill de `audit_entry` con los hechos de gobernanza de cursos (T02) que se conservaron; no infiere historia ni nombres |
+| V181 | `course_organization.invalidated_at` e `invalidation_reason` con su restricción, e índice parcial de las asociaciones vigentes. Solo esquema |
 
 `reporting.alert_breach` (V168, H-10 / Taiga #13202) conserva la primera observación
 fuera del rango por `threshold_id` y `course_id`. `breach_since` y

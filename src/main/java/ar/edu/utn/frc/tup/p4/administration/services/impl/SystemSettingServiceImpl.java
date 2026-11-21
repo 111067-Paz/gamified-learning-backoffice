@@ -14,6 +14,9 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
@@ -79,6 +82,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
     /** Reads the JSON values stored as text. */
     private final ObjectMapper objectMapper;
+
+    /** Append-only audit entries sharing the caller transaction. */
+    private final AuditRecorder auditRecorder;
 
     /**
      * Lists every system setting in key order.
@@ -146,6 +152,15 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         }
 
         publishAuditEvent(key, previousValue, readValue(setting, savedOverride.getValue()), actor, organizationId);
+        auditRecorder.record(AuditRecord.builder()
+                .organizationId(organizationId)
+                .eventType(AuditActions.SYSTEM_SETTING_CHANGED)
+                .entityType(AuditEntityTypes.SYSTEM_SETTING)
+                .entityKey(key).entityLabel(setting.getName())
+                .actorId(actor).actorRole(ACTOR_ROLE)
+                .actorKind(AdministrativeAuditActorKind.resolve(actor))
+                .oldValue(previousValue).newValue(readValue(setting, savedOverride.getValue()))
+                .build());
         return toDto(setting, savedOverride);
     }
 
@@ -256,18 +271,17 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     @Override
     @Transactional(readOnly = true)
     public Optional<String> findOrganizationLogo(UUID organizationId) {
-        if (organizationId == null) {
-            return Optional.empty();
-        }
-        Optional<SystemSetting> catalog = systemSettingRepository.findById(SystemSettingRules.ORGANIZATION_LOGO);
-        if (catalog.isEmpty()) {
-            return Optional.empty();
-        }
-        Optional<OrganizationSystemSetting> override = organizationSystemSettingRepository
-                .findByOrganizationIdAndSettingKey(organizationId, SystemSettingRules.ORGANIZATION_LOGO);
-        Object value = readValue(catalog.get(),
-                override.map(OrganizationSystemSetting::getValue).orElse(catalog.get().getValue()));
-        return value instanceof String logo && !logo.isBlank() ? Optional.of(logo) : Optional.empty();
+        return findSettingValueForOrganization(SystemSettingRules.ORGANIZATION_LOGO, organizationId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findSettingValueForOrganization(String settingKey, UUID organizationId) {
+        return new SystemSettingOrganizationLookup(
+                systemSettingRepository,
+                organizationSystemSettingRepository,
+                objectMapper).findTextValue(settingKey, organizationId);
     }
 
     private SystemSettingResponseDto toDto(SystemSetting setting) {
@@ -317,14 +331,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     private Object readValue(SystemSetting setting, String rawValue) {
-        if (!SystemSetting.TYPE_JSON.equals(setting.getValueType())) {
-            return rawValue;
-        }
-        try {
-            return objectMapper.readValue(rawValue, Object.class);
-        } catch (JsonProcessingException ex) {
-            return rawValue;
-        }
+        return SystemSettingOrganizationLookup.decodeValue(setting, rawValue, objectMapper);
     }
 
     private void publishAuditEvent(String key, Object previousValue, Object newValue, String actorId,

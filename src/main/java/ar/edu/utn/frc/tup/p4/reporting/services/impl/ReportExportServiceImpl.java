@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -42,7 +43,10 @@ import java.util.UUID;
 
 /**
  * Service implementation orchestrating asynchronous exports and downloads.
+ * The platform summary reads share the lookup, expiry and file of the
+ * tenant ones, so they stay here instead of copying them.
  */
+@SuppressWarnings("PMD.GodClass")
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -84,6 +88,9 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Refuses a report with no rows before its job is created. */
     private final ExportDataPrecheck dataPrecheck;
 
+    /** Records acceptance within the job creation transaction. */
+    private final ExportAuditor exportAuditor;
+
     /**
      * {@inheritDoc}
      */
@@ -94,6 +101,11 @@ public class ReportExportServiceImpl implements ReportExportService {
             throw new IllegalArgumentException("Export request and export_type must not be null");
         }
         final ExportType type = request.getExportType();
+        if (type == ExportType.ORGANIZATION_SUMMARY) {
+            // Its own flow: OrganizationSummaryExportService.
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "ORGANIZATION_SUMMARY is requested through the organization summary flow");
+        }
         if (type == ExportType.AI_CONSUMPTION_METRICS) {
             throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, ReportDatasetFormatter.AI_NOT_AVAILABLE);
         }
@@ -118,6 +130,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         tenantContext.apply(ReportScope.forOrganization(organizationId));
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId, organizationId, definition);
         final ExportJob savedJob = exportJobRepository.save(job);
+        exportAuditor.requested(savedJob, request);
         dispatchAfterCommit(savedJob.getId());
 
         return modelMapper.map(savedJob, ExportJobResponseDto.class);
@@ -130,11 +143,7 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Transactional
     public ExportJobResponseDto getExportJob(final UUID jobId) {
         final UUID organizationId = OrganizationContext.requireOrganizationId();
-        tenantContext.apply(ReportScope.forOrganization(organizationId));
-        final ExportJobSummaryProjection summary = exportJobRepository.findSummaryByIdAndOrganizationId(
-                        jobId, organizationId)
-                .orElseThrow(() -> new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND,
-                        Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export job not found: " + jobId));
+        final ExportJobSummaryProjection summary = findSummary(organizationId, jobId);
         accessGuard.checkJobAccess(summary.getRequesterId(), accessGuard.currentCaller());
         checkAndApplyProjectionExpiration(summary);
 
@@ -148,12 +157,65 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Transactional
     public ExportDownloadDto downloadExport(final UUID jobId) {
         final UUID organizationId = OrganizationContext.requireOrganizationId();
-        tenantContext.apply(ReportScope.forOrganization(organizationId));
-        final ExportJob job = exportJobRepository.findByIdAndOrganizationId(jobId, organizationId)
-                .orElseThrow(() -> new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND,
-                        Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export job not found: " + jobId));
+        final ExportJob job = findJob(organizationId, jobId);
         accessGuard.checkJobAccess(job.getRequesterId(), accessGuard.currentCaller());
+        return fileOf(job, organizationId);
+    }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public ExportJobResponseDto getPlatformSummaryJob(final UUID organizationId, final UUID jobId) {
+        final ExportJobSummaryProjection summary = findSummary(organizationId, jobId);
+        requirePlatformSummaryOf(summary.getExportType(), summary.getRequesterRole(), summary.getRequesterId(), jobId);
+        checkAndApplyProjectionExpiration(summary);
+        return mapProjectionToDto(summary);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public ExportDownloadDto downloadPlatformSummary(final UUID organizationId, final UUID jobId) {
+        final ExportJob job = findJob(organizationId, jobId);
+        requirePlatformSummaryOf(job.getExportType(), job.getRequesterRole(), job.getRequesterId(), jobId);
+        return fileOf(job, organizationId);
+    }
+
+    private ExportJobSummaryProjection findSummary(final UUID organizationId, final UUID jobId) {
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
+        return exportJobRepository.findSummaryByIdAndOrganizationId(jobId, organizationId)
+                .orElseThrow(() -> notFound(jobId));
+    }
+
+    private ExportJob findJob(final UUID organizationId, final UUID jobId) {
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
+        return exportJobRepository.findByIdAndOrganizationId(jobId, organizationId)
+                .orElseThrow(() -> notFound(jobId));
+    }
+
+    // The platform route serves only the summaries the caller asked for from
+    // the platform: no ADMIN bypass, and any other job reads as missing.
+    private void requirePlatformSummaryOf(final ExportType type, final String requesterRole,
+                                          final String requesterId, final UUID jobId) {
+        final boolean own = type == ExportType.ORGANIZATION_SUMMARY
+                && OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE.equals(requesterRole)
+                && accessGuard.currentCaller().getName().equals(requesterId);
+        if (!own) {
+            throw notFound(jobId);
+        }
+    }
+
+    private static ResourceNotFoundException notFound(final UUID jobId) {
+        return new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND,
+                Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export job not found: " + jobId);
+    }
+
+    private ExportDownloadDto fileOf(final ExportJob job, final UUID organizationId) {
+        final UUID jobId = job.getId();
         if (job.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
             expiredExportContentPurger.purge(job.getId(), organizationId);
             throw new BackofficeException(HttpStatus.GONE, BackofficeErrorCode.BACKOFFICE_EXPORT_EXPIRED,
@@ -238,6 +300,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         job.setDownloadUrl(downloadUrl);
         job.setExpiresAt(expiresAt);
         job.setCreatedAt(now);
+        job.setLanguage(ReportTexts.normalize(request.getLanguage()));
         job.setFilters(filterCodec.toColumn(request.getFilters()));
         job.setReportDefinition(definitionCodec.toColumn(definition));
         return job;

@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GitIntegrationIdempoten
 import ar.edu.utn.frc.tup.p4.administration.repositories.GitIntegrationRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.GitInstallationVerifier;
 import ar.edu.utn.frc.tup.p4.administration.services.GitIntegrationService;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.GitIntegrationAuditor;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
@@ -40,6 +41,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -99,6 +102,9 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
 
     /** Source of time. */
     private final Clock clock;
+
+    /** Successful changes recorded inside their existing transaction. */
+    private final GitIntegrationAuditor auditor;
 
     /**
      * Starts a pending flow and builds the GitHub authorization URL.
@@ -199,10 +205,12 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
             throw new BusinessConflictException("The integration is not ACTIVE, so it cannot be enabled");
         }
         if (integration.isEnabled() != enabled) {
+            boolean enabledBefore = integration.isEnabled();
             integration.setEnabled(enabled);
             integration.setUpdatedBy(actorId);
             integration.setUpdatedAt(now);
             integration = integrationRepository.saveAndFlush(integration);
+            auditor.enabledChanged(integration, enabledBefore);
         }
         GitIntegrationResponseDto response = mapper.toResponse(integration);
         idempotencyRepository.save(GitIntegrationIdempotency.builder()
@@ -259,8 +267,9 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
                     throw new GitInstallationAlreadyLinkedException();
                 });
         Instant now = now();
-        GitIntegration integration = integrationRepository.findByOrganizationId(organizationId)
-                .orElseGet(() -> newIntegration(organizationId, actorId, now));
+        Optional<GitIntegration> existing = integrationRepository.findByOrganizationId(organizationId);
+        Map<String, Object> before = existing.map(GitIntegrationAuditor::installationSnapshot).orElse(null);
+        GitIntegration integration = existing.orElseGet(() -> newIntegration(organizationId, actorId, now));
         mapper.applyVerifiedInstallation(integration, verified);
         integration.setOrganization(verified.getOrganization().trim());
         integration.setProvider(GitProvider.GITHUB);
@@ -269,6 +278,7 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         integration.setUpdatedBy(actorId);
         integration.setUpdatedAt(now);
         integrationRepository.saveAndFlush(integration);
+        auditor.installationCompleted(integration, before, actorId);
     }
 
     private GitIntegration loadIntegration(UUID organizationId) {

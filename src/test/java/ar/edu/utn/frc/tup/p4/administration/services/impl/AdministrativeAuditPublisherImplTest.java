@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditProperties;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditSnapshotSanitizer;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
@@ -20,20 +21,19 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.time.Instant;
-import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
@@ -48,11 +48,17 @@ class AdministrativeAuditPublisherImplTest {
     @Mock
     private DomainEventOutbox domainEventOutbox;
 
+    /** Shared snapshot policy, isolated from publisher routing tests. */
+    @Mock
+    private AuditSnapshotSanitizer sanitizer;
+
     private AdministrativeAuditPublisherImpl publisher;
 
     @BeforeEach
     void setUp() {
-        publisher = new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic("identity.audit.events"));
+        lenient().when(sanitizer.sanitizeMap(anyMap(), anyString(), nullable(String.class)))
+                .thenAnswer(call -> call.getArgument(0));
+        publisher = new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic("identity.audit.events"), sanitizer);
     }
 
     private static AuditProperties auditTopic(String topic) {
@@ -124,7 +130,7 @@ class AdministrativeAuditPublisherImplTest {
     void publish_withConfiguredTopic_usesIt() {
         // GIVEN
         AdministrativeAuditPublisherImpl configured =
-                new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic("identity.audit.events.v2"));
+                new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic("identity.audit.events.v2"), sanitizer);
 
         // WHEN
         configured.publish(validEvent());
@@ -140,7 +146,7 @@ class AdministrativeAuditPublisherImplTest {
     void publish_withBlankConfiguredTopic_usesDefaultTopic(String configuredTopic) {
         // GIVEN
         AdministrativeAuditPublisherImpl configured =
-                new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic(configuredTopic));
+                new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic(configuredTopic), sanitizer);
 
         // WHEN
         configured.publish(validEvent());
@@ -249,76 +255,6 @@ class AdministrativeAuditPublisherImplTest {
     }
 
     @Test
-    @DisplayName("publish masks sensitive keys at any depth and keeps the caller's map untouched")
-    @SuppressWarnings("unchecked")
-    void publish_withSensitiveKeys_masksThemInACopy() {
-        // GIVEN
-        Map<String, Object> credentials = new HashMap<>(Map.of("client_secret", "cs-123", "region", "us"));
-        Map<String, Object> newValue = new HashMap<>();
-        newValue.put("provider", "anthropic");
-        newValue.put("apiKey", "sk-ant-real-key");
-        newValue.put("accessToken", "tok-1");
-        newValue.put("Password", "p4ss");
-        newValue.put("authorization", "Bearer abc");
-        newValue.put("credentials", credentials);
-        newValue.put("history", List.of(Map.of("private-key", "pk-1", "version", 2)));
-        AdministrativeAuditEventDto event = validEvent();
-        event.setNewValue(newValue);
-
-        // WHEN
-        publisher.publish(event);
-
-        // THEN
-        Map<String, Object> masked = capturedPayload().getNewValue();
-        assertEquals("anthropic", masked.get("provider"));
-        assertEquals(AdministrativeAuditPublisherImpl.MASK, masked.get("apiKey"));
-        assertEquals(AdministrativeAuditPublisherImpl.MASK, masked.get("accessToken"));
-        assertEquals(AdministrativeAuditPublisherImpl.MASK, masked.get("Password"));
-        assertEquals(AdministrativeAuditPublisherImpl.MASK, masked.get("authorization"));
-        Map<String, Object> maskedCredentials = (Map<String, Object>) masked.get("credentials");
-        assertEquals(AdministrativeAuditPublisherImpl.MASK, maskedCredentials.get("client_secret"));
-        assertEquals("us", maskedCredentials.get("region"));
-        Map<String, Object> maskedHistory = ((List<Map<String, Object>>) masked.get("history")).get(0);
-        assertEquals(AdministrativeAuditPublisherImpl.MASK, maskedHistory.get("private-key"));
-        assertEquals(2, maskedHistory.get("version"));
-        assertEquals("sk-ant-real-key", newValue.get("apiKey"));
-        assertEquals("cs-123", credentials.get("client_secret"));
-    }
-
-    @Test
-    @DisplayName("publish keeps plain values such as UUIDs, dates, enums and lists of text")
-    void publish_withPlainValues_keepsThem() {
-        // GIVEN
-        UUID id = UUID.randomUUID();
-        Instant at = Instant.parse("2026-09-27T10:00:00Z");
-        AdministrativeAuditEventDto event = validEvent();
-        event.setOldValue(Map.of("id", id, "at", at, "unit", TimeUnit.SECONDS,
-                "enabled", true, "models", List.of("claude", "gpt")));
-
-        // WHEN
-        publisher.publish(event);
-
-        // THEN
-        Map<String, Object> oldValue = capturedPayload().getOldValue();
-        assertEquals(id, oldValue.get("id"));
-        assertEquals(at, oldValue.get("at"));
-        assertEquals(TimeUnit.SECONDS, oldValue.get("unit"));
-        assertEquals(true, oldValue.get("enabled"));
-        assertEquals(List.of("claude", "gpt"), oldValue.get("models"));
-    }
-
-    @Test
-    @DisplayName("publish rejects an entity or DTO inside a snapshot before touching the outbox")
-    void publish_withNonPlainValue_throwsIllegalArgumentException() {
-        // GIVEN
-        AdministrativeAuditEventDto event = validEvent();
-        event.setNewValue(Map.of("credential", new Object()));
-
-        // WHEN / THEN
-        assertRejected(event, "The audit event newValue.credential must hold plain values, maps or lists");
-    }
-
-    @Test
     @DisplayName("publish rejects a read-only transaction, where the outbox row would be lost")
     void publish_insideReadOnlyTransaction_throwsIllegalStateException() {
         // GIVEN
@@ -355,22 +291,24 @@ class AdministrativeAuditPublisherImplTest {
     }
 
     @Test
-    @DisplayName("publish keeps a null value inside a snapshot instead of rejecting it")
-    void publish_withNullValueInsideSnapshot_keepsTheNullEntry() {
-        // GIVEN a snapshot with an explicit null value under a non-sensitive key
+    @DisplayName("publish delegates both snapshots to the shared sanitizer")
+    void publish_sensitiveSnapshots_usesSharedPolicy() {
+        // GIVEN
+        Map<String, Object> snapshot = Map.of("api_key", "hidden");
+        Map<String, Object> masked = Map.of("api_key", AuditSnapshotSanitizer.MASK);
+        when(sanitizer.sanitizeMap(snapshot, "oldValue", "cred-42")).thenReturn(masked);
+        when(sanitizer.sanitizeMap(snapshot, "newValue", "cred-42")).thenReturn(masked);
         AdministrativeAuditEventDto event = validEvent();
-        Map<String, Object> newValue = new HashMap<>();
-        newValue.put("provider", "anthropic");
-        newValue.put("region", null);
-        event.setNewValue(newValue);
-
+        event.setOldValue(snapshot);
+        event.setNewValue(snapshot);
         // WHEN
         publisher.publish(event);
-
-        // THEN the null entry survives and the caller's map is untouched
-        Map<String, Object> masked = capturedPayload().getNewValue();
-        assertTrue(masked.containsKey("region"));
-        assertNull(masked.get("region"));
-        assertTrue(newValue.containsKey("region"));
+        // THEN
+        AdministrativeAuditEventDto payload = capturedPayload();
+        assertEquals(masked, payload.getOldValue());
+        assertEquals(masked, payload.getNewValue());
+        assertEquals(AuditSnapshotSanitizer.MASK, AdministrativeAuditPublisherImpl.MASK);
+        verify(sanitizer).sanitizeMap(snapshot, "oldValue", "cred-42");
+        verify(sanitizer).sanitizeMap(snapshot, "newValue", "cred-42");
     }
 }

@@ -21,6 +21,7 @@ import org.springframework.util.StringUtils;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Resolves the definition of a DYNAMIC_METRICS export, keeps it in the job and
@@ -78,7 +79,7 @@ public class DynamicExportDefinitionCodec {
         checkCourse(request.getCourseId(), definition.getCourseId());
         if (executableMetrics.of(definition.getMetrics()).isEmpty()) {
             throw new InvalidReportDefinitionException(BackofficeErrorCode.BACKOFFICE_REPORT_METRIC_REQUIRED,
-                    Map.of("field", "metrics"), "None of the requested metrics can be computed yet");
+                    noneComputableParams(definition), "None of the requested metrics can be computed yet");
         }
         return definition;
     }
@@ -149,6 +150,27 @@ public class DynamicExportDefinitionCodec {
                     Map.of(TEMPLATE_ID_PARAM, templateId),
                     "The saved template is no longer a valid report: " + invalid.getReason(), invalid);
         }
+    }
+
+    /**
+     * Params of the 400 when no requested metric can be computed: the field and
+     * the metrics asked for, so the screen names them. It does not rely on the
+     * validator's clean list: a client mistake must never become a 500.
+     * @param definition definition of the export
+     * @return the field and the names of the requested metrics, when there are any
+     */
+    static Map<String, Object> noneComputableParams(final ReportConfigDto definition) {
+        final Map<String, Object> params = new LinkedHashMap<>();
+        params.put("field", "metrics");
+        final List<String> names = definition.getMetrics() == null ? List.of() : definition.getMetrics().stream()
+                .filter(Objects::nonNull)
+                .map(Enum::name)
+                .distinct()
+                .toList();
+        if (!names.isEmpty()) {
+            params.put(ExportDataPrecheck.UNAVAILABLE_METRICS_PARAM, names);
+        }
+        return params;
     }
 
     // The course lives in the definition; the request may only repeat it.

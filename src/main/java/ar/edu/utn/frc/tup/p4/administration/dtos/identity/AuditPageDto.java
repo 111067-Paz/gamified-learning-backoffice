@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.dtos.identity;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -35,4 +36,11 @@ public class AuditPageDto {
     @JsonProperty("next_offset")
     @JsonAlias("nextOffset")
     private Integer nextOffset;
+
+    /** Whether database sorting was applied; always true. */
+    @JsonProperty("sort_applied")
+    @Schema(description = "Always true: sorting applies to the full database result "
+            + "before pagination, with no actor-name row cap")
+    @Builder.Default
+    private boolean sortApplied = true;
 }

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import com.lowagie.text.pdf.PdfDictionary;
 import com.lowagie.text.pdf.PdfName;
+import com.lowagie.text.pdf.PdfNumber;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.PdfStream;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
@@ -16,7 +17,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -344,5 +347,240 @@ class PdfStreamGeneratorImplTest {
 
         // THEN
         assertFalse(text.contains("Pág."), "unexpected footer in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes writes the brand word and the footer in the language of the report")
+    void generatePdfBytes_withEnglishMeta_writesTheBrandAndFooterInEnglish() throws IOException {
+        // GIVEN
+        ExportReportMeta english = meta("UTN FRC", null).withLanguage("en");
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(english, List.of("Alumno"), List.of(List.of("Ana"))));
+
+        // THEN
+        assertTrue(text.contains("UTN FRC   |   Report"), "brand missing in: " + text);
+        assertTrue(text.contains("Generated on 20/10/2026 16:41"), "generation date missing in: " + text);
+        assertTrue(text.contains("Page 1 of"), "page number missing in: " + text);
+        assertFalse(text.contains("Generado el"), "Spanish footer in: " + text);
+    }
+
+    @Test
+    @DisplayName("Draws uppercase diagonal organization-name watermark with low opacity across every PDF page")
+    void generatePdfBytes_withOrganizationName_drawsDiagonalWatermarkOnAllPagesWithoutLogoWatermark()
+            throws IOException {
+        // GIVEN
+        List<List<String>> rows = new ArrayList<>();
+        for (int index = 0; index < 45; index++) {
+            rows.add(List.of("Estudiante " + index));
+        }
+        ExportReportMeta orgMeta = meta("UTN Facultad Regional Córdoba", PNG_LOGO)
+                .withWatermark(true);
+
+        // WHEN
+        byte[] pdf = generator.generatePdfBytes(orgMeta, List.of("Alumno"), rows);
+
+        // THEN
+        PdfReader reader = new PdfReader(pdf);
+        try {
+            int pages = reader.getNumberOfPages();
+            assertTrue(pages >= 2, "Expected multi-page PDF to verify continuation watermark");
+            PdfTextExtractor extractor = new PdfTextExtractor(reader);
+            for (int page = 1; page <= pages; page++) {
+                String pageText = extractor.getTextFromPage(page);
+                assertTrue(pageText.contains("UTN FACULTAD REGIONAL CÓRDOBA"),
+                        "Expected uppercase watermark text on page " + page + " in: " + pageText);
+                assertTrue(hasOpacityExtGState(reader, page, 0.07f),
+                        "Expected 0.07 fill-opacity ExtGState for diagonal watermark on page " + page);
+                String rawContent = new String(reader.getPageContent(page), StandardCharsets.ISO_8859_1);
+                assertTrue(rawContent.contains("0.34"),
+                        "Expected rotated diagonal text matrix on page " + page);
+                if (page > 1) {
+                    assertFalse(hasImageOnPage(reader, page),
+                            "Continuation page " + page + " must not draw an image watermark");
+                }
+            }
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    @DisplayName("Omits diagonal watermark when watermark flag is disabled, blank or null organization")
+    void generatePdfBytes_watermarkDisabledOrBlankOrg_omitsWatermarkExtGState() throws IOException {
+        // GIVEN
+        ExportReportMeta disabledWatermark = meta("UTN FRC", PNG_LOGO);
+        ExportReportMeta blankOrgMeta = meta("   ", null).withWatermark(true);
+        ExportReportMeta nullOrgMeta = meta(null, null).withWatermark(true);
+
+        // WHEN / THEN
+        for (ExportReportMeta candidate : List.of(disabledWatermark, blankOrgMeta, nullOrgMeta)) {
+            byte[] pdf = generator.generatePdfBytes(candidate, List.of("Alumno"), List.of(List.of("Ana")));
+            PdfReader reader = new PdfReader(pdf);
+            try {
+                assertEquals(1, reader.getNumberOfPages());
+                assertFalse(hasOpacityExtGState(reader, 1, 0.07f));
+            } finally {
+                reader.close();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Scales down long organization names and truncates extreme lengths cleanly")
+    void generatePdfBytes_veryLongOrganizationName_rendersScaledAndTruncatedWatermark() throws IOException {
+        // GIVEN
+        String longName = "Instituto Superior Tecnológico Metropolitano de Ciencias Aplicadas y Formación Profesional";
+        ExportReportMeta orgMeta = meta(longName, null).withWatermark(true);
+        ExportReportMeta extremeMeta = meta(longName + " " + longName + " " + longName, null).withWatermark(true);
+
+        // WHEN
+        byte[] pdf = generator.generatePdfBytes(orgMeta, List.of("Alumno"), List.of(List.of("Ana")));
+        byte[] extremePdf = generator.generatePdfBytes(extremeMeta, List.of("Alumno"), List.of(List.of("Ana")));
+
+        // THEN
+        PdfReader reader = new PdfReader(pdf);
+        try {
+            String pageText = new PdfTextExtractor(reader).getTextFromPage(1);
+            assertTrue(pageText.contains(longName.toUpperCase(Locale.ROOT)),
+                    "Expected full uppercase organization name watermark in: " + pageText);
+            assertTrue(hasOpacityExtGState(reader, 1, 0.07f));
+        } finally {
+            reader.close();
+        }
+        PdfReader extremeReader = new PdfReader(extremePdf);
+        try {
+            String pageText = new PdfTextExtractor(extremeReader).getTextFromPage(1);
+            assertTrue(pageText.contains("..."),
+                    "Expected ellipsis truncation on extreme watermark name in: " + pageText);
+            assertTrue(hasOpacityExtGState(extremeReader, 1, 0.07f));
+        } finally {
+            extremeReader.close();
+        }
+    }
+
+    @Test
+    @DisplayName("Renders subtitle, secondary 2x4 KPI row, weighted columns and wraps long tokens on page 1")
+    void generatePdfBytes_organizationSummaryLayout_rendersSubtitleSecondaryCardsAndWrappedTokens()
+            throws IOException {
+        // GIVEN
+        List<String> headers = List.of(
+                "Materia", "Cohorte", "Estado", "Cursado", "Modalidad",
+                "Visibilidad", "Inscripción", "Inscriptos / Cupo", "IA / Calib.", "Org. Git");
+        String longGitOrg = "utn-frc-tecnicatura-universitaria-en-programacion-2026";
+        String unbrokenSubject = "programacionconcurrenteydistribuida2026";
+        List<List<String>> rows = List.of(
+                List.of("Programación IV", "2W2", "Activo", "01/08/2026 - 05/12/2026", "Híbrida",
+                        "Pública", "Abierta (hasta 20/11)", "24 / 40 (60%)", "Activa · Calibrada", longGitOrg),
+                List.of(unbrokenSubject, "2W3", "Borrador", "20/11/2026 - 10/04/2027", "Virtual",
+                        "Por invitación", "Abre 20/11/2026", "0 / 60 (0%)", "Activa · Pendiente", "utn-so"));
+        ExportReportMeta summaryMeta = meta("UTN FRC", PNG_LOGO)
+                .withSubtitle("Organización: utn-frc (ACTIVE)   ·   Dominio: frc.utn.edu.ar")
+                .withSecondaryInfo(List.of(
+                        new ExportReportMeta.Item("Matrícula vs. cupo", "24 / 40 (60%)"),
+                        new ExportReportMeta.Item("Ventana de inscripción", "1 abierta"),
+                        new ExportReportMeta.Item("IA y calibración", "1/1 IA · 1 cal."),
+                        new ExportReportMeta.Item("Integración Git (T05)", "GITHUB: utn-frc (Activa)")))
+                .withTableFormatting(
+                        List.of(19f, 9.5f, 6.5f, 10.5f, 7.5f, 7.5f, 10f, 10.5f, 9.5f, 9.5f),
+                        23,
+                        true)
+                .withWatermark(true);
+
+        // WHEN
+        byte[] pdf = generator.generatePdfBytes(summaryMeta, headers, rows);
+
+        // THEN
+        PdfReader reader = new PdfReader(pdf);
+        try {
+            String pageText = new PdfTextExtractor(reader).getTextFromPage(1);
+            assertTrue(pageText.contains("Dominio: frc.utn.edu.ar"), pageText);
+            assertTrue(pageText.contains("Matrícula vs. cupo"), pageText);
+            assertTrue(pageText.contains("Integración Git (T05)"), pageText);
+            assertTrue(pageText.contains("GITHUB: utn-frc (Activa)"), pageText);
+            assertTrue(pageText.contains("programacion"), pageText);
+            assertTrue(pageText.contains("programacionconcurrente"), pageText);
+            assertFalse(pageText.contains(unbrokenSubject), pageText);
+            assertTrue(hasOpacityExtGState(reader, 1, 0.07f), pageText);
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    @DisplayName("Applies localized semantic accents in English and wraps tokens without splitting surrogate pairs")
+    void pdfTableCellStyler_englishSemanticAccentsAndSurrogateWrapping_handledCleanly() throws IOException {
+        // GIVEN
+        ExportReportMeta englishMeta = meta("UTN", null)
+                .withLanguage("en")
+                .withTableFormatting(List.of(50f, 50f), 20, true)
+                .withWatermark(true);
+        PdfTableCellStyler styler = PdfTableCellStyler.from(englishMeta, 8f);
+        String tokenWithSurrogate = "ABCDEFGHIJKLMNOPQRST\uD83D\uDE80XYZ";
+
+        // WHEN
+        String wrapped = styler.formatText(tokenWithSurrogate);
+        byte[] pdf = generator.generatePdfBytes(
+                englishMeta,
+                List.of("Status", "Window"),
+                List.of(
+                        List.of("Active", "Open (until 11/20)"),
+                        List.of("Draft", "Opens 12/01/2026"),
+                        List.of("Archived", "Closed (10/15)")));
+
+        // THEN
+        assertEquals("ABCDEFGHIJKLMNOPQRST\n\uD83D\uDE80XYZ", wrapped);
+        assertFalse(styler.fontFor("Active").getColor().equals(styler.fontFor("Draft").getColor()));
+        assertFalse(styler.fontFor("Open (until 11/20)").getColor()
+                .equals(styler.fontFor("Closed (10/15)").getColor()));
+        PdfReader reader = new PdfReader(pdf);
+        try {
+            String rawContent = new String(reader.getPageContent(1), StandardCharsets.ISO_8859_1);
+            assertTrue(rawContent.contains("0.015") || rawContent.contains("0.47"),
+                    "Expected semantic green tint in PDF stream");
+            assertTrue(rawContent.contains("0.70") || rawContent.contains("0.32"),
+                    "Expected semantic amber tint in PDF stream");
+        } finally {
+            reader.close();
+        }
+    }
+
+    private static boolean hasImageOnPage(final PdfReader reader, final int page) {
+        PdfDictionary resources = reader.getPageN(page).getAsDict(PdfName.RESOURCES);
+        if (resources == null) {
+            return false;
+        }
+        PdfDictionary xObjects = resources.getAsDict(PdfName.XOBJECT);
+        if (xObjects == null) {
+            return false;
+        }
+        for (PdfName key : xObjects.getKeys()) {
+            PdfStream stream = xObjects.getAsStream(key);
+            if (stream != null && PdfName.IMAGE.equals(stream.getAsName(PdfName.SUBTYPE))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasOpacityExtGState(final PdfReader reader, final int page, final float expectedOpacity) {
+        PdfDictionary resources = reader.getPageN(page).getAsDict(PdfName.RESOURCES);
+        if (resources == null) {
+            return false;
+        }
+        PdfDictionary extGState = resources.getAsDict(PdfName.EXTGSTATE);
+        if (extGState == null) {
+            return false;
+        }
+        for (PdfName key : extGState.getKeys()) {
+            PdfDictionary state = extGState.getAsDict(key);
+            if (state != null) {
+                PdfNumber ca = state.getAsNumber(new PdfName("ca"));
+                if (ca != null && Math.abs(ca.floatValue() - expectedOpacity) < 0.01f) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

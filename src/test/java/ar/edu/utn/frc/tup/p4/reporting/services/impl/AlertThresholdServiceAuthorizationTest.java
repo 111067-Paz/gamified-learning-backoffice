@@ -1,13 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.TestOrganizations;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
-import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
-import java.util.Arrays;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
@@ -16,29 +14,32 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.CourseOrganizationRegistrar;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.impl.ReportScopeResolverImpl;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
-import ar.edu.utn.frc.tup.p4.reporting.services.access.impl.ReportScopeResolverImpl;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.AlertThresholdAuditor;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
-import org.mockito.Mock;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.Mock;
 import org.modelmapper.ModelMapper;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -97,6 +98,10 @@ class AlertThresholdServiceAuthorizationTest {
 
     private final AuthzProperties authzProperties = new AuthzProperties();
 
+    /** Audit boundary; authorization failures never reach it. */
+    @Mock
+    private AlertThresholdAuditor auditor;
+
     private AlertThresholdServiceImpl service;
 
     @BeforeEach
@@ -112,7 +117,7 @@ class AlertThresholdServiceAuthorizationTest {
                         courseOrganizationRegistrar, permissionEvaluator, authzProperties),
                 new ModelMapper(),
                 new AlertThresholdValidator(),
-                breachTracker);
+                breachTracker, auditor);
         // The evaluator decides like the starter does while it is off: the legacy roles of the code.
         lenient().doAnswer(invocation -> {
             AuthzIdentity identity = invocation.getArgument(0);
@@ -147,7 +152,7 @@ class AlertThresholdServiceAuthorizationTest {
         // THEN
         AccessDeniedException denied = assertThrows(AccessDeniedException.class, create);
         assertEquals(DENIED_MESSAGE, denied.getMessage());
-        verifyNoInteractions(alertThresholdRepository, alertRepository, tenantContext);
+        verifyNoInteractions(alertThresholdRepository, alertRepository, tenantContext, auditor);
     }
 
     @Test
@@ -243,7 +248,7 @@ class AlertThresholdServiceAuthorizationTest {
     private void assertDeniedBeforeAnyQuery(Executable operation) {
         AccessDeniedException denied = assertThrows(AccessDeniedException.class, operation);
         assertEquals(DENIED_MESSAGE, denied.getMessage());
-        verifyNoInteractions(alertThresholdRepository, alertRepository, tenantContext);
+        verifyNoInteractions(alertThresholdRepository, alertRepository, tenantContext, auditor);
     }
 
     private static void authenticateAs(String userId, String authority) {

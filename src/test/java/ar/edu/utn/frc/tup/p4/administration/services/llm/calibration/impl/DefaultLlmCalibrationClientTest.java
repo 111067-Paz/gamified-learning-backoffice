@@ -52,6 +52,20 @@ class DefaultLlmCalibrationClientTest {
     }
 
     @Test
+    @DisplayName("Listing a page of runs fails with 503: an empty page would claim there are none")
+    void findRunsPage_noClientConfigured_throws503() {
+        // GIVEN the fallback client
+
+        // WHEN
+        LlmCalibrationException exception = assertThrows(LlmCalibrationException.class,
+                () -> client.findRunsPage(10, 0));
+
+        // THEN
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        assertEquals(DefaultLlmCalibrationClient.RUNS_NOT_CONFIGURED_MESSAGE, exception.getReason());
+    }
+
+    @Test
     @DisplayName("Starting a run fails with 503: nothing was started in T07")
     void startRun_noClientConfigured_throws503() {
         // GIVEN the fallback client

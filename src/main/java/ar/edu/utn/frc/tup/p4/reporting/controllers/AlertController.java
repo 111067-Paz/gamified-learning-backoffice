@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
@@ -64,16 +65,19 @@ public class AlertController {
     /** Service evaluating indicator metrics and managing alerts. */
     private final AlertEvaluatorService alertEvaluatorService;
 
-    /**
-     * Lists internal alerts filtered optionally by status and course identifier.
-     *
+    /** Lists internal alerts, optionally filtered by status and course.
      * @param status optional status filter (ACTIVE, RESOLVED)
      * @param courseId optional course filter
      * @return list of alerts
+     * @deprecated unpaginated; use {@link #getAlertsPage(AlertQueryDto)}
      */
-    @Operation(summary = "List alerts",
-            description = "Retrieves alerts for the active organization. ADMIN may list all its alerts; "
-                    + "PROFESSOR must request alerts for a course they teach.")
+    @Operation(summary = "List alerts", deprecated = true,
+            description = "Deprecated, unpaginated. GET /reports/alerts/paged is the replacement: same "
+                    + "permission (backoffice.alerts.read) and same ADMIN or PROFESSOR access, so it is "
+                    + "the one for teachers. GET /reports/alerts/page is the administrative history and "
+                    + "needs backoffice.alert-history.read (ADMIN). Retrieves alerts for the active "
+                    + "organization. ADMIN may list all its alerts; PROFESSOR must request alerts for a "
+                    + "course they teach.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "List of internal alerts",
                     content = @Content(array = @ArraySchema(
@@ -163,6 +167,7 @@ public class AlertController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/{id}/resolve")
     @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @ResolveAuditActor
     public AlertResponseDto resolveAlert(@PathVariable final UUID id) {
         return alertEvaluatorService.resolveAlert(id);
     }

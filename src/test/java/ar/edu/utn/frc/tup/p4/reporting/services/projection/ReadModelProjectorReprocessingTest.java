@@ -39,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -118,6 +117,15 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME);
     }
 
+    @SuppressWarnings("unchecked")
+    private StudentActivitySummary captureSavedSummary() {
+        final ArgumentCaptor<List<StudentActivitySummary>> captor =
+                ArgumentCaptor.forClass(List.class);
+        verify(studentActivitySummaryRepository).saveAll(captor.capture());
+        assertEquals(1, captor.getValue().size());
+        return captor.getValue().get(0);
+    }
+
     private static IngestedEvent buildEvent(
             UUID id, String eventType, OffsetDateTime receivedAt) {
         IngestedEvent event = new IngestedEvent();
@@ -178,11 +186,7 @@ class ReadModelProjectorReprocessingTest {
 
         // THEN: Exactly one summary is saved with 3 attempts (2 passed, 1 failed)
         assertEquals(3, result.projectedEvents());
-        final ArgumentCaptor<StudentActivitySummary> captor =
-                ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(captor.capture());
-
-        final StudentActivitySummary saved = captor.getValue();
+        final StudentActivitySummary saved = captureSavedSummary();
         assertEquals(3, saved.getAttempts());
         assertEquals(2, saved.getPassed());
         assertEquals(1, saved.getFailed());
@@ -228,10 +232,7 @@ class ReadModelProjectorReprocessingTest {
         projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
         // THEN: Attempts increment, but lastActivityAt remains T-1m (does not regress)
-        final ArgumentCaptor<StudentActivitySummary> captor =
-                ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(captor.capture());
-        final StudentActivitySummary saved = captor.getValue();
+        final StudentActivitySummary saved = captureSavedSummary();
         assertEquals(6, saved.getAttempts());
         assertEquals(5, saved.getPassed());
         assertEquals(newerActivity, saved.getLastActivityAt());
@@ -277,10 +278,7 @@ class ReadModelProjectorReprocessingTest {
         projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
         // THEN: Attempts increment, but lastActivityAt remains intact
-        final ArgumentCaptor<StudentActivitySummary> captor =
-                ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(captor.capture());
-        final StudentActivitySummary saved = captor.getValue();
+        final StudentActivitySummary saved = captureSavedSummary();
         assertEquals(3, saved.getAttempts());
         assertEquals(3, saved.getPassed());
         assertEquals(previousActivity, saved.getLastActivityAt());
@@ -339,7 +337,12 @@ class ReadModelProjectorReprocessingTest {
                 projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
         // THEN: Each unique student-course gets saved, and changedStudents accurately marks new vs existing
-        verify(studentActivitySummaryRepository, times(3)).save(any(StudentActivitySummary.class));
+        final ArgumentCaptor<List<StudentActivitySummary>> savedCaptor = ArgumentCaptor.forClass(List.class);
+        verify(studentActivitySummaryRepository).saveAll(savedCaptor.capture());
+        assertEquals(List.of(student1CourseA, student2CourseA, student1CourseB),
+                savedCaptor.getValue().stream()
+                        .map(row -> new CohortStudentId(row.getCourseId(), row.getStudentId()))
+                        .toList());
         final Map<CohortStudentId, Boolean> changed = result.changedStudents();
         assertEquals(3, changed.size());
         assertTrue(changed.get(student1CourseA)); // New in batch
@@ -387,10 +390,7 @@ class ReadModelProjectorReprocessingTest {
 
         // THEN: The incremental projector accumulates on top, duplicating the count to 2
         // Documenting the operational requirement: read models must be cleared before rewinding
-        final ArgumentCaptor<StudentActivitySummary> captor =
-                ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(captor.capture());
-        final StudentActivitySummary saved = captor.getValue();
+        final StudentActivitySummary saved = captureSavedSummary();
         assertEquals(2, saved.getAttempts());
         assertEquals(2, saved.getPassed());
     }
@@ -459,7 +459,7 @@ class ReadModelProjectorReprocessingTest {
         when(studentActivitySummaryRepository.findById(STUDENT_A))
                 .thenReturn(Optional.empty());
         when(cohortRosterRepository.existsById(STUDENT_A)).thenReturn(false);
-        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+        when(studentActivitySummaryRepository.saveAll(any()))
                 .thenThrow(new RuntimeException("Simulated DB connection timeout"));
 
         // WHEN: Batch execution encounters database failure on summary save

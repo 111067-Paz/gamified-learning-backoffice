@@ -178,17 +178,36 @@ class JsonStructureValidationStrategyTest {
         ValidationResult invalidRes = strategy.validate(key, invalidMap, null);
         assertFalse(invalidRes.isValid());
         assertEquals(ValidationErrorCode.INVALID_STRUCTURE, invalidRes.getErrors().get(0).getCode());
-        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives", invalidRes.getErrors().get(0).getMessage());
+        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10", invalidRes.getErrors().get(0).getMessage());
 
         ValidationResult negativeRes = strategy.validate(key, negativeMap, null);
         assertFalse(negativeRes.isValid());
         assertEquals(ValidationErrorCode.INVALID_STRUCTURE, negativeRes.getErrors().get(0).getCode());
-        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives", negativeRes.getErrors().get(0).getMessage());
+        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10", negativeRes.getErrors().get(0).getMessage());
+
+        Map<String, Object> above10Map = Map.of("initial_lives", 3, "max_lives", 11);
+        ValidationResult above10Res = strategy.validate(key, above10Map, null);
+        assertFalse(above10Res.isValid());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, above10Res.getErrors().get(0).getCode());
+        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10", above10Res.getErrors().get(0).getMessage());
 
         Map<String, Object> decimalMap = Map.of("initial_lives", 2.5, "max_lives", 5);
         ValidationResult decimalRes = strategy.validate(key, decimalMap, null);
         assertFalse(decimalRes.isValid());
         assertEquals(ValidationErrorCode.NOT_WHOLE_NUMBER, decimalRes.getErrors().get(0).getCode());
+
+        // With canonical rule definition ("rule": "lives") as configured in V35:
+        Map<String, Object> livesRuleDef = Map.of("type", "object", "rule", "lives");
+        ValidationResult withDefValid = strategy.validate(key, Map.of("initial_lives", 10, "max_lives", 10), livesRuleDef);
+        assertTrue(withDefValid.isValid());
+
+        ValidationResult withDefAbove10 = strategy.validate(key, Map.of("initial_lives", 3, "max_lives", 11), livesRuleDef);
+        assertFalse(withDefAbove10.isValid());
+        assertEquals(1, withDefAbove10.getErrors().size(), "Must emit exactly ONE canonical error, without duplicates");
+        assertEquals("value", withDefAbove10.getErrors().get(0).getField());
+        assertEquals(ValidationErrorCode.RULE_VIOLATION, withDefAbove10.getErrors().get(0).getCode());
+        assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10 (integers)",
+                withDefAbove10.getErrors().get(0).getMessage());
     }
 
     @Test

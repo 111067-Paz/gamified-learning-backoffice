@@ -10,11 +10,14 @@ import ar.edu.utn.frc.tup.p4.authz.UsersUnavailableException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
@@ -47,6 +50,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -115,6 +119,9 @@ class AsyncReportExportProcessorImplTest {
     @Mock
     private ExportReportMetaFactory reportMetaFactory;
 
+    @Mock
+    private OrganizationSummaryReportAssembler organizationSummaryAssembler;
+
     private AsyncReportExportProcessorImpl asyncProcessor;
 
     @BeforeEach
@@ -153,7 +160,8 @@ class AsyncReportExportProcessorImplTest {
                 permissionEvaluator,
                 definitionCodec,
                 minimumSampleProvider,
-                reportMetaFactory
+                reportMetaFactory,
+                organizationSummaryAssembler
         );
         // The worker has no request: PAR-18 is the one of the organization of the job.
         lenient().when(minimumSampleProvider.getMinimumSample(TestOrganizations.ORGANIZATION_ID))
@@ -186,9 +194,9 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h1", "h2"));
+        when(datasetFormatter.getHeaders(eq(ExportType.COHORT_SUMMARY), any())).thenReturn(List.of("h1", "h2"));
         when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), any(OffsetDateTime.class),
-                any(AuditHistoryFilter.class), any()))
+                any(AuditHistoryFilter.class), isNull(), any(), any()))
                 .thenReturn(List.of(List.of("v1", "v2")));
 
         byte[] fakeCsv = "h1,h2\r\nv1,v2\r\n".getBytes(StandardCharsets.UTF_8);
@@ -231,8 +239,8 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(any())).thenReturn(List.of("metric"));
-        when(datasetFormatter.getRows(any(), any(), any(), any(), any())).thenReturn(List.of(List.of("row")));
+        when(datasetFormatter.getHeaders(any(), any())).thenReturn(List.of("metric"));
+        when(datasetFormatter.getRows(any(), any(), any(), any(), any(), any(), any())).thenReturn(List.of(List.of("row")));
         when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenThrow(new RuntimeException("CSV error"));
 
         // WHEN
@@ -517,9 +525,10 @@ class AsyncReportExportProcessorImplTest {
         byte[] fakePdf = "%PDF-1.4 test".getBytes(StandardCharsets.UTF_8);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
+        when(datasetFormatter.getHeaders(eq(ExportType.PARAMETERS_AUDIT), any())).thenReturn(List.of("Col1"));
+        job.setFilters(Map.of("sort", "entity_name,asc", "resource", "PAR-12"));
         when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
-                eq(AuditHistoryFilter.NONE), any()))
+                eq(AuditHistoryFilter.of("PAR-12", null, null, null, null)), eq("entity_name,asc"), any(), any()))
                 .thenReturn(List.of(List.of("Val1")));
         when(pdfStreamGenerator.generatePdfBytes(isNull(), anyList(), anyList())).thenReturn(fakePdf);
 
@@ -554,12 +563,12 @@ class AsyncReportExportProcessorImplTest {
                 List.of(new ExportReportMeta.Item("Registros", "1")));
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
+        when(datasetFormatter.getHeaders(eq(ExportType.PARAMETERS_AUDIT), any())).thenReturn(List.of("Col1"));
         when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
-                eq(AuditHistoryFilter.NONE), any())).thenReturn(List.of(List.of("Val1")));
+                eq(AuditHistoryFilter.NONE), isNull(), any(), any())).thenReturn(List.of(List.of("Val1")));
         when(reportMetaFactory.findOrganization(job)).thenReturn(organization);
-        when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), eq(1), eq(organization)))
-                .thenReturn(meta);
+        when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), any(ExportTable.class), eq(organization),
+                any())).thenReturn(meta);
         when(pdfStreamGenerator.generatePdfBytes(eq(meta), anyList(), anyList()))
                 .thenReturn("%PDF-1.4 test".getBytes(StandardCharsets.UTF_8));
 
@@ -589,9 +598,9 @@ class AsyncReportExportProcessorImplTest {
         byte[] fakeXlsx = "PK...fake-excel".getBytes(StandardCharsets.UTF_8);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(datasetFormatter.getHeaders(ExportType.STUDENTS_AT_RISK)).thenReturn(List.of("Col1"));
+        when(datasetFormatter.getHeaders(eq(ExportType.STUDENTS_AT_RISK), any())).thenReturn(List.of("Col1"));
         when(datasetFormatter.getRows(eq(ExportType.STUDENTS_AT_RISK), eq(COURSE_ID), any(OffsetDateTime.class),
-                any(AuditHistoryFilter.class), any()))
+                any(AuditHistoryFilter.class), isNull(), any(), any()))
                 .thenReturn(List.of(List.of("Val1")));
         when(excelStreamGenerator.generateExcelBytes(anyList(), anyList())).thenReturn(fakeXlsx);
 
@@ -645,6 +654,57 @@ class AsyncReportExportProcessorImplTest {
     }
 
     @Test
+    @DisplayName("processExportAsync rechecks an organization summary with the org-reports permission it was requested with")
+    void processExportAsync_organizationSummary_revalidatesOrganizationReports() {
+        // GIVEN: a GESTOR with the org-reports grant, who has no reports.write legacy role
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = pendingJobOfRequester(jobId);
+        job.setRequesterRole("GESTOR");
+        job.setCourseId(null);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setFormat(ExportFormat.PDF);
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(AuthzIdentity.class), any(String.class), any(String[].class), eq(true));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        verify(permissionEvaluator).require(any(AuthzIdentity.class),
+                eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), eq(new String[] {"ADMIN"}), eq(true));
+        verify(permissionEvaluator, never()).require(any(AuthzIdentity.class),
+                eq(BackofficePermissions.REPORTS_WRITE), any(String[].class), eq(true));
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+    }
+
+    @Test
+    @DisplayName("processExportAsync rechecks a platform summary with the platform permission and no organization")
+    void processExportAsync_platformSummary_revalidatesPlatformPermissionWithoutOrganization() {
+        // GIVEN: the platform administrator lost the platform permission after asking
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = pendingJobOfRequester(jobId);
+        job.setRequesterRole(OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE);
+        job.setCourseId(null);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setFormat(ExportFormat.PDF);
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(AuthzIdentity.class), any(String.class), any(String[].class), eq(true));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        ArgumentCaptor<AuthzIdentity> identity = ArgumentCaptor.forClass(AuthzIdentity.class);
+        verify(permissionEvaluator).require(identity.capture(),
+                eq(BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ), eq(new String[] {"ADMIN"}), eq(true));
+        assertEquals(UUID.fromString(job.getRequesterId()), identity.getValue().userId());
+        assertEquals(null, identity.getValue().organizationId());
+        verify(permissionEvaluator, never()).require(any(AuthzIdentity.class),
+                eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), any(String[].class), eq(true));
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+    }
+
+    @Test
     @DisplayName("processExportAsync fails closed when Users cannot confirm the permission of the requester")
     void processExportAsync_usersUnavailable_failsWithoutFileNorEvent() {
         // GIVEN
@@ -667,8 +727,8 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         pendingJobOfRequester(jobId);
-        when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h"));
-        when(datasetFormatter.getRows(any(), any(), any(), any(), any())).thenReturn(List.of(List.of("v")));
+        when(datasetFormatter.getHeaders(eq(ExportType.COHORT_SUMMARY), any())).thenReturn(List.of("h"));
+        when(datasetFormatter.getRows(any(), any(), any(), any(), any(), any(), any())).thenReturn(List.of(List.of("v")));
         when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenReturn(new byte[] {1});
 
         // WHEN
@@ -727,7 +787,7 @@ class AsyncReportExportProcessorImplTest {
         // THEN
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
         verify(tenantContext).apply(dynamicScope());
-        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any(), any(), any());
         assertTrue(job.getFileName().startsWith("export_dynamic_metrics_programacion-iv_"), job.getFileName());
     }
 
@@ -862,5 +922,112 @@ class AsyncReportExportProcessorImplTest {
         assertEquals(ExportStatus.FAILED, job.getStatus());
         assertEquals("Export failed: memory limit exceeded while generating file", job.getErrorMessage());
         verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync for ORGANIZATION_SUMMARY enriches Day-0 courses with roster and meta")
+    void processExportAsync_organizationSummary_readsRosterAndEnrichesMeta() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        LocalDate from = LocalDate.now(ZoneOffset.UTC).minusDays(10);
+        LocalDate to = LocalDate.now(ZoneOffset.UTC);
+        CourseSummaryItemDto course = CourseSummaryItemDto.builder()
+                .id("c-1")
+                .name("P4-A")
+                .subjectName("Programación IV")
+                .cohortLabel("2W2")
+                .status("ACTIVE")
+                .startDate(from)
+                .endDate(to.plusDays(10))
+                .maxStudents(40)
+                .build();
+        OrganizationSummaryFiltersDto summary = OrganizationSummaryFiltersDto.builder()
+                .from(from).to(to).courses(List.of(course)).build();
+
+        ExportJob job = pendingJobOfRequester(jobId);
+        job.setRequesterRole("ADMIN");
+        job.setCourseId(null);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setFormat(ExportFormat.PDF);
+        job.setFilters(OrganizationSummaryColumn.toColumn(summary));
+
+        OrganizationSummaryReportAssembler.ExternalContext context =
+                new OrganizationSummaryReportAssembler.ExternalContext(null, List.of(), "America/Argentina/Cordoba", null);
+        CourseSummaryItemDto enrichedCourse = course.toBuilder().enrolledStudents(18).build();
+        ExportReportMeta baseMeta = new ExportReportMeta(
+                "Informe", "Desc", new ExportReportMeta.Organization("UTN FRC", null), "13/11/2026 09:00", List.of());
+        ExportReportMeta enrichedMeta = baseMeta.withSubtitle("Organización: utn-frc");
+        byte[] pdfBytes = "%PDF-org-summary".getBytes(StandardCharsets.UTF_8);
+
+        when(organizationSummaryAssembler.loadExternalContext(TestOrganizations.ORGANIZATION_ID)).thenReturn(context);
+        when(organizationSummaryAssembler.resolveZone(context)).thenReturn(ZoneId.of("America/Argentina/Cordoba"));
+        when(organizationSummaryAssembler.countEnrolledByCourse(eq(TestOrganizations.ORGANIZATION_ID), anyList()))
+                .thenReturn(Map.of("c-1", 18));
+        when(organizationSummaryAssembler.mergeEnrollment(anyList(), eq(Map.of("c-1", 18)), eq(true)))
+                .thenReturn(List.of(enrichedCourse));
+        when(reportMetaFactory.findOrganization(job)).thenReturn(new ExportReportMeta.Organization("UTN FRC", null));
+        when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), eq(1), any()))
+                .thenReturn(baseMeta);
+        when(organizationSummaryAssembler.enrichMeta(
+                eq(baseMeta), any(OrganizationSummaryFiltersDto.class), eq(context),
+                any(OffsetDateTime.class))).thenReturn(enrichedMeta);
+        when(pdfStreamGenerator.generatePdfBytes(eq(enrichedMeta), eq(OrganizationSummaryRows.HEADERS), anyList()))
+                .thenReturn(pdfBytes);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+        assertArrayEquals(pdfBytes, job.getFileContent());
+        verify(pdfStreamGenerator).generatePdfBytes(eq(enrichedMeta), eq(OrganizationSummaryRows.HEADERS), anyList());
+        verify(tenantContext, atLeastOnce()).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("processExportAsync for ORGANIZATION_SUMMARY keeps running when cohort_roster fails")
+    void processExportAsync_organizationSummaryRosterFails_degradesGracefully() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        LocalDate from = LocalDate.now(ZoneOffset.UTC).minusDays(5);
+        LocalDate to = LocalDate.now(ZoneOffset.UTC);
+        CourseSummaryItemDto course = CourseSummaryItemDto.builder()
+                .id("c-1").name("P4-A").status("DRAFT").startDate(from).endDate(to.plusDays(5)).maxStudents(30).build();
+        OrganizationSummaryFiltersDto summary = OrganizationSummaryFiltersDto.builder()
+                .from(from).to(to).courses(List.of(course)).build();
+
+        ExportJob job = pendingJobOfRequester(jobId);
+        job.setRequesterRole("ADMIN");
+        job.setCourseId(null);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setFormat(ExportFormat.PDF);
+        job.setFilters(OrganizationSummaryColumn.toColumn(summary));
+
+        OrganizationSummaryReportAssembler.ExternalContext context =
+                new OrganizationSummaryReportAssembler.ExternalContext(null, List.of(), null, null);
+        ExportReportMeta baseMeta = new ExportReportMeta("Informe", "Desc", ExportReportMeta.Organization.NONE, "", List.of());
+        byte[] pdfBytes = "%PDF-degraded".getBytes(StandardCharsets.UTF_8);
+
+        when(organizationSummaryAssembler.loadExternalContext(TestOrganizations.ORGANIZATION_ID)).thenReturn(context);
+        when(organizationSummaryAssembler.resolveZone(context)).thenReturn(OrganizationSummaryRows.ZONE);
+        when(organizationSummaryAssembler.countEnrolledByCourse(eq(TestOrganizations.ORGANIZATION_ID), anyList()))
+                .thenThrow(new IllegalStateException("cohort_roster unavailable"));
+        when(organizationSummaryAssembler.mergeEnrollment(anyList(), eq(Map.of()), eq(false)))
+                .thenReturn(List.of(course));
+        when(reportMetaFactory.findOrganization(job)).thenReturn(ExportReportMeta.Organization.NONE);
+        when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), eq(1), any())).thenReturn(baseMeta);
+        when(organizationSummaryAssembler.enrichMeta(
+                eq(baseMeta), any(OrganizationSummaryFiltersDto.class), eq(context),
+                any(OffsetDateTime.class))).thenReturn(baseMeta);
+        when(pdfStreamGenerator.generatePdfBytes(eq(baseMeta), eq(OrganizationSummaryRows.HEADERS), anyList()))
+                .thenReturn(pdfBytes);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+        assertArrayEquals(pdfBytes, job.getFileContent());
+        verify(organizationSummaryAssembler).mergeEnrollment(anyList(), eq(Map.of()), eq(false));
     }
 }

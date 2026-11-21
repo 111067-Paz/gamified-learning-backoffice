@@ -14,12 +14,20 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Implementation of {@link ReportTemplateService}: private templates, bound
@@ -42,20 +50,62 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     /** Resolves and validates explicit template periods against SYS-05 limits. */
     private final ObjectProvider<ReportPeriodResolver> periodResolverProvider;
 
+    /** Opens short read-only transactions without holding a connection. */
+    private final PlatformTransactionManager transactionManager;
+
     /**
      * {@inheritDoc}
      */
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<ReportTemplateDto> list(String ownerId) {
         requireOwner(ownerId);
         UUID organizationId = OrganizationContext.requireOrganizationId();
+        List<ReportTemplate> candidates = readOnly(() -> findTemplates(organizationId, ownerId));
+        Map<String, Boolean> authorizedCourses = new HashMap<>();
+        Map<Long, Boolean> authorizedPlatformTemplates = new HashMap<>();
+        for (ReportTemplate template : candidates) {
+            String courseId = template.getCourseId();
+            if (courseId == null) {
+                authorizedPlatformTemplates.put(template.getId(), canReadCourse(null, template.getId()));
+            } else {
+                authorizedCourses.computeIfAbsent(courseId, key -> canReadCourse(key, template.getId()));
+            }
+        }
+        return readOnly(() -> findTemplates(organizationId, ownerId).stream()
+                .filter(template -> Boolean.TRUE.equals(template.getCourseId() == null
+                        ? authorizedPlatformTemplates.get(template.getId())
+                        : authorizedCourses.get(template.getCourseId())))
+                .map(this::readableForCaller)
+                .flatMap(Optional::stream)
+                .toList());
+    }
+
+    /**
+     * Reads private templates with transaction-local organization scope applied.
+     *
+     * @param organizationId organization identifier
+     * @param ownerId caller identifier
+     * @return templates in their stable display order
+     */
+    private List<ReportTemplate> findTemplates(UUID organizationId, String ownerId) {
         courseGuard.applyOrganizationScope();
         return reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(
-                        organizationId, ownerId).stream()
-                .map(template -> readableForCaller(template))
-                .flatMap(Optional::stream)
-                .toList();
+                organizationId, ownerId);
+    }
+
+    /**
+     * Runs a database-only read in its own short transaction.
+     *
+     * @param read database work, without remote authorization calls
+     * @param <T> result type
+     * @return non-null read result
+     */
+    private <T> T readOnly(Supplier<T> read) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setReadOnly(true);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return Objects.requireNonNull(transaction.execute(status -> read.get()));
     }
 
     /**
@@ -128,13 +178,32 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
      */
     private Optional<ReportTemplateDto> readableForCaller(ReportTemplate template) {
         try {
-            courseGuard.authorize(template.getCourseId());
             return Optional.of(reportTemplateMapper.toDto(template));
         } catch (IllegalStateException e) {
             log.warn("Template {} is left out of the list: {}", template.getId(), e.getMessage());
             return Optional.empty();
         } catch (AccessDeniedException | ResponseStatusException e) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Authorizes a distinct course without caching template-mapping failures.
+     *
+     * @param courseId stored course identifier, or null for the organization
+     * @param templateId template identifier for failure diagnostics
+     * @return whether the course is readable
+     */
+    private boolean canReadCourse(String courseId, Long templateId) {
+        try {
+            courseGuard.authorizeUnapplied(courseId);
+            return true;
+        } catch (IllegalStateException failure) {
+            log.warn("Template {} for course {} is left out of the list: {}",
+                    templateId, courseId, failure.getMessage());
+            return false;
+        } catch (AccessDeniedException | ResponseStatusException denied) {
+            return false;
         }
     }
 

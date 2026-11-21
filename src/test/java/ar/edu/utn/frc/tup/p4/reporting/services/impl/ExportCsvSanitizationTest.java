@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -28,6 +27,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 
@@ -64,7 +64,7 @@ class ExportCsvSanitizationTest {
     private ExportNameResolver nameResolver;
 
     @Mock
-    private ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository organizationHistoryRepository;
+    private ParameterAuditRows parameterAuditRows;
 
     @Mock
     private DynamicReportRows dynamicReportRows;
@@ -77,7 +77,7 @@ class ExportCsvSanitizationTest {
     void setUp() {
         ReportEngineProperties engineProperties = new ReportEngineProperties();
         formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
-                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()),
+                parameterAuditRows,
                 dynamicReportRows);
     }
 
@@ -93,7 +93,7 @@ class ExportCsvSanitizationTest {
             names.put(id, HOSTILE_NAMES.get(i));
         }
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(students);
-        when(nameResolver.studentNames(anyCollection())).thenReturn(names);
+        when(nameResolver.studentNames(anyCollection(), any())).thenReturn(names);
         when(nameResolver.courseName("C-1")).thenReturn(Optional.of("=1+1"));
 
         // WHEN

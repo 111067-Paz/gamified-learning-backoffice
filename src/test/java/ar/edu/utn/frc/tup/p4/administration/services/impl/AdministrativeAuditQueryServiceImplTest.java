@@ -4,13 +4,11 @@ import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.AuditEntry;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
-import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
-import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.AuditEntryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,13 +18,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -34,388 +30,219 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
-import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-/**
- * Unit tests of the administrative audit read from the parameter history (FX-03).
- */
+/** Verifies repository paging and mapping with every collaborator mocked. */
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
+@DisplayName("Administrative audit query service")
 class AdministrativeAuditQueryServiceImplTest {
 
-    private static final UUID ROW_ID = UUID.fromString("7f6b4a52-2b8e-4c0f-9a51-6d0c0b2f1a10");
+    /** Default service page size. */
+    private static final int DEFAULT_LIMIT = 50;
 
+    /** Audit persistence boundary. */
     @Mock
-    private OrganizationParameterHistoryRepository organizationHistoryRepository;
+    private AuditEntryRepository repository;
 
+    /** Response mapper, isolated from query orchestration. */
     @Mock
-    private GlobalParameterRepository parameterRepository;
+    private AuditEntryMapper auditEntryMapper;
 
-    @Mock
-    private OrganizationParameterDefinitionRepository organizationDefinitionRepository;
-
-    @Spy
-    private AuditEntryMapper auditEntryMapper = new AuditEntryMapper();
-
+    /** Service under test. */
     @InjectMocks
     private AdministrativeAuditQueryServiceImpl service;
 
+    /** Installs the trusted organization header for each service call. */
     @BeforeEach
-    @SuppressWarnings("unchecked")
-    void actAsTheFirstOrganization() {
-        actAsOrganization(TestOrganizations.ORGANIZATION_ID);
-        lenient().when(organizationHistoryRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of()));
-    }
-
-    private static void actAsOrganization(UUID organizationId) {
+    void setOrganization() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
+    /** Removes request-local organization state after each test. */
     @AfterEach
     void clearRequest() {
         RequestContextHolder.resetRequestAttributes();
     }
 
-    private static OrganizationParameterHistory organizationRow(UUID organizationId, String key, int version,
-                                                                Object value, LocalDateTime at) {
-        return OrganizationParameterHistory.builder()
-                .id(UUID.randomUUID())
-                .organizationId(organizationId)
-                .paramKey(key)
-                .value(value)
-                .version(version)
-                .reason("org change")
-                .updatedBy("usr-org-admin")
-                .updatedAt(at)
-                .build();
-    }
-
+    /** Verifies unknown event types still execute the database query. */
     @Test
-    @DisplayName("An organization reads only its own history")
-    @SuppressWarnings("unchecked")
-    void findAuditEvents_otherOrganization_readsOnlyItsOwnHistory() {
+    @DisplayName("Unknown event types query the audit store and return its empty page")
+    void findAuditEvents_unknownEventType_delegatesToRepository() {
         // GIVEN
-        UUID organizationB = UUID.randomUUID();
-        actAsOrganization(organizationB);
-        OrganizationParameterHistory change = organizationRow(organizationB, "PAR-13", 4, 9,
-                LocalDateTime.of(2026, 10, 7, 10, 0, 0));
-        OrganizationParameterHistory before = organizationRow(organizationB, "PAR-13", 3, 6,
-                LocalDateTime.of(2026, 10, 6, 10, 0, 0));
-        when(organizationHistoryRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(change)));
-        when(organizationHistoryRepository.findPreviousVersionsOf(eq(organizationB), any()))
-                .thenReturn(List.of(before));
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(null);
-
-        // THEN
-        assertThat(page.getItems()).extracting(AuditEntryDto::getEntityKey, AuditEntryDto::getOldValue,
-                AuditEntryDto::getNewValue).containsExactly(tuple("PAR-13", 6, 9));
-    }
-
-    private static GlobalParameterHistory row() {
-        return GlobalParameterHistory.builder()
-                .id(ROW_ID)
-                .paramKey("PAR-13")
-                .value(Map.of("max", 5))
-                .version(3)
-                .reason("Meeting adjustment")
-                .updatedBy("usr-admin-1")
-                .updatedAt(LocalDateTime.of(2026, 10, 6, 15, 30, 0))
-                .build();
-    }
-
-    private static GlobalParameterHistory version(String key, int version, Object value, LocalDateTime updatedAt) {
-        return GlobalParameterHistory.builder()
-                .id(UUID.randomUUID())
-                .paramKey(key)
-                .value(value)
-                .version(version)
-                .reason("change " + version)
-                .updatedBy("usr-admin-1")
-                .updatedAt(updatedAt)
-                .build();
-    }
-
-    private static GlobalParameterHistory version(String key, int version, Object value) {
-        return GlobalParameterHistory.builder()
-                .id(UUID.randomUUID())
-                .paramKey(key)
-                .value(value)
-                .version(version)
-                .reason("change " + version)
-                .updatedBy("usr-admin-1")
-                .updatedAt(LocalDateTime.of(2026, 10, 6, 15, 30, 0))
-                .build();
-    }
-
-    private static GlobalParameter parameter(String key, String name) {
-        return GlobalParameter.builder().paramKey(key).name(name).build();
-    }
-
-    @SuppressWarnings("unchecked")
-    private Pageable capturedPageable() {
-        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(organizationHistoryRepository).findAll(any(Specification.class), captor.capture());
-        return captor.getValue();
-    }
-
-    @SuppressWarnings("unchecked")
-    private void givenHistory(List<GlobalParameterHistory> rows, long total) {
-        List<OrganizationParameterHistory> organizational = rows.stream()
-                .map(AdministrativeAuditQueryServiceImplTest::asOrganizational).toList();
-        when(organizationHistoryRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenAnswer(invocation -> {
-                    Pageable pageable = invocation.getArgument(1);
-                    Page<OrganizationParameterHistory> page = new PageImpl<>(organizational, pageable, total);
-                    return page;
-                });
-    }
-
-    private void givenPreviousVersions(List<GlobalParameterHistory> rows) {
-        when(organizationHistoryRepository.findPreviousVersionsOf(eq(TestOrganizations.ORGANIZATION_ID), any()))
-                .thenReturn(rows.stream().map(AdministrativeAuditQueryServiceImplTest::asOrganizational).toList());
-    }
-
-    private static OrganizationParameterHistory asOrganizational(GlobalParameterHistory row) {
-        return OrganizationParameterHistory.builder()
-                .id(row.getId())
-                .organizationId(TestOrganizations.ORGANIZATION_ID)
-                .paramKey(row.getParamKey())
-                .value(row.getValue())
-                .version(row.getVersion())
-                .reason(row.getReason())
-                .updatedBy(row.getUpdatedBy())
-                .updatedAt(row.getUpdatedAt())
-                .build();
-    }
-
-    @Test
-    @DisplayName("findAuditEvents maps each history row through the audit entry mapper")
-    void findAuditEvents_withOneRow_mapsTheRowThroughTheMapper() {
-        // GIVEN
-        GlobalParameterHistory row = row();
-        givenHistory(List.of(row), 1);
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(AuditQueryDto.builder().build());
-
-        // THEN
-        verify(auditEntryMapper).toEntry(any(GlobalParameterHistory.class), isNull(), isNull());
-        assertThat(page.getItems()).hasSize(1);
-        AuditEntryDto entry = page.getItems().get(0);
-        assertThat(entry.getEventId()).isEqualTo(ROW_ID.toString());
-        assertThat(entry.getEventType()).isEqualTo("PARAMETER_CHANGED");
-        assertThat(page.getTotal()).isEqualTo(1L);
-        assertThat(page.getNextOffset()).isNull();
-    }
-
-    @Test
-    @DisplayName("findAuditEvents pairs each row with the highest earlier version of its parameter")
-    void findAuditEvents_severalVersions_pairsEachRowWithThePreviousOne() {
-        // GIVEN: PAR-13 skips versions 2 and 4; the query answers the version
-        // before each page row, so v3 is the one before v5 and v1 before v3
-        GlobalParameterHistory par13v5 = version("PAR-13", 5, 25);
-        GlobalParameterHistory par13v3 = version("PAR-13", 3, 15);
-        GlobalParameterHistory par13v1 = version("PAR-13", 1, 5);
-        GlobalParameterHistory par01v1 = version("PAR-01", 1, Map.of("easy", 10));
-        givenHistory(List.of(par13v5, par13v3, par01v1), 3);
-        givenPreviousVersions(List.of(par13v3, par13v1));
-        when(parameterRepository.findByParamKeyIn(any())).thenReturn(List.of(
-                parameter("PAR-13", "Tiempo maximo por desafio")));
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(AuditQueryDto.builder().build());
-
-        // THEN
-        assertThat(page.getItems()).extracting(AuditEntryDto::getEntityKey, AuditEntryDto::getOldValue,
-                        AuditEntryDto::getNewValue, AuditEntryDto::getSummaryLabel)
-                .containsExactly(
-                        tuple("PAR-13", 15, 25, "Tiempo maximo por desafio"),
-                        tuple("PAR-13", 5, 15, "Tiempo maximo por desafio"),
-                        tuple("PAR-01", null, Map.of("easy", 10), "PAR-01"));
-    }
-
-    @Test
-    @DisplayName("findAuditEvents asks once for the previous versions of the page rows and their names")
-    @SuppressWarnings("unchecked")
-    void findAuditEvents_pageRows_queriesPreviousVersionsAndNamesOnce() {
-        // GIVEN
-        List<GlobalParameterHistory> rows = List.of(
-                version("PAR-13", 2, 7), version("PAR-13", 1, 5), version("PAR-01", 1, 3));
-        givenHistory(rows, 3);
-
-        // WHEN
-        service.findAuditEvents(AuditQueryDto.builder().build());
-
-        // THEN: the previous versions are asked for the rows of the page only
-        ArgumentCaptor<Collection<UUID>> rowIds = ArgumentCaptor.forClass(Collection.class);
-        ArgumentCaptor<Collection<String>> parameterKeys = ArgumentCaptor.forClass(Collection.class);
-        verify(organizationHistoryRepository).findPreviousVersionsOf(eq(TestOrganizations.ORGANIZATION_ID), rowIds.capture());
-        verify(parameterRepository).findByParamKeyIn(parameterKeys.capture());
-        assertThat(rowIds.getValue()).containsExactlyInAnyOrderElementsOf(
-                rows.stream().map(GlobalParameterHistory::getId).toList());
-        assertThat(parameterKeys.getValue()).containsExactlyInAnyOrder("PAR-13", "PAR-01");
-    }
-
-    @Test
-    @DisplayName("findAuditEvents with an empty page does not look up versions or names")
-    void findAuditEvents_emptyPage_skipsTheLookups() {
-        // GIVEN
-        givenHistory(List.of(), 0);
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(AuditQueryDto.builder().build());
-
-        // THEN
-        assertThat(page.getItems()).isEmpty();
-        verify(organizationHistoryRepository, never()).findPreviousVersionsOf(any(), any());
-        verifyNoInteractions(parameterRepository);
-    }
-
-    @Test
-    @DisplayName("findAuditEvents points next_offset to the following page while rows remain")
-    void findAuditEvents_moreRowsThanThePage_returnsNextOffset() {
-        // GIVEN
-        // The database already pages: it hands over the two rows of the window, not the rows before it
-        givenHistory(List.of(row(), row()), 5);
-        AuditQueryDto query = AuditQueryDto.builder().limit(2).offset(1).build();
-
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("UNKNOWN_EVENT")).build();
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
         // WHEN
         AuditPageDto page = service.findAuditEvents(query);
-
-        // THEN
-        assertThat(page.getNextOffset()).isEqualTo(3);
-        assertThat(page.getTotal()).isEqualTo(5L);
-    }
-
-    @Test
-    @DisplayName("findAuditEvents asks for the newest changes first with a stable order")
-    void findAuditEvents_anyQuery_sortsNewestFirst() {
-        // GIVEN
-        givenHistory(List.of(), 0);
-
-        // WHEN
-        service.findAuditEvents(AuditQueryDto.builder().build());
-
-        // THEN
-        Sort sort = capturedPageable().getSort();
-        assertThat(sort.getOrderFor("updatedAt")).isEqualTo(Sort.Order.desc("updatedAt"));
-        assertThat(sort.getOrderFor("version")).isEqualTo(Sort.Order.desc("version"));
-        assertThat(sort.getOrderFor("id")).isEqualTo(Sort.Order.desc("id"));
-    }
-
-    @Test
-    @DisplayName("findAuditEvents orders by the requested field, with the newest change as tie-break")
-    void findAuditEvents_sortGiven_ordersByItBeforeTheTieBreak() {
-        // GIVEN
-        givenHistory(List.of(), 0);
-
-        // WHEN
-        service.findAuditEvents(AuditQueryDto.builder().sort("entity_key,asc").build());
-
-        // THEN
-        Sort sort = capturedPageable().getSort();
-        assertThat(sort.stream().map(Sort.Order::getProperty).toList())
-                .containsExactly("paramKey", "updatedAt", "version", "id");
-        assertThat(sort.getOrderFor("paramKey")).isEqualTo(Sort.Order.asc("paramKey"));
-    }
-
-    @ParameterizedTest(name = "limit={0}, offset={1} reads {2} rows from {3}")
-    @CsvSource(nullValues = "null", value = {
-            "null, null, 50, 0",
-            "0, -5, 50, 0",
-            "1, 7, 1, 7",
-            "100, 40, 100, 40",
-            "250, 0, 100, 0"})
-    @DisplayName("findAuditEvents asks the database for the requested page, with limit and offset normalized")
-    void findAuditEvents_limitAndOffset_areNormalized(Integer limit, Integer offset, int pageSize, long start) {
-        // GIVEN
-        givenHistory(List.of(), 0);
-        AuditQueryDto query = AuditQueryDto.builder().limit(limit).offset(offset).build();
-
-        // WHEN
-        service.findAuditEvents(query);
-
-        // THEN
-        Pageable pageable = capturedPageable();
-        assertThat(pageable.getPageSize()).isEqualTo(pageSize);
-        assertThat(pageable.getOffset()).isEqualTo(start);
-    }
-
-    @Test
-    @DisplayName("findAuditEvents with only other event types returns an empty page without reading the history")
-    void findAuditEvents_otherEventTypes_returnsEmptyPage() {
-        // GIVEN
-        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("MODEL_CHANGED", "ADMIN_ASSIGNED")).build();
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(query);
-
         // THEN
         assertThat(page.getItems()).isEmpty();
         assertThat(page.getTotal()).isZero();
         assertThat(page.getNextOffset()).isNull();
-        verifyNoInteractions(organizationHistoryRepository);
+        assertThat(page.isSortApplied()).isTrue();
+        verify(repository).findAll(any(Specification.class), eq(new OffsetLimitRequest(0, DEFAULT_LIMIT, Sort.unsorted())));
+        verifyNoInteractions(auditEntryMapper);
     }
 
-    @Test
-    @DisplayName("findAuditEvents reads the history when PARAMETER_CHANGED is among several event types")
-    void findAuditEvents_parameterChangedAmongSeveralTypes_readsHistory() {
-        // GIVEN: the front sent two types; the second one has no rows yet
-        givenHistory(List.of(row()), 1);
-        AuditQueryDto query = AuditQueryDto.builder()
-                .eventType(List.of("ADMIN_ASSIGNED", " PARAMETER_CHANGED "))
-                .build();
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(query);
-
-        // THEN
-        assertThat(page.getItems()).hasSize(1);
-        assertThat(page.getTotal()).isEqualTo(1L);
-    }
-
-    @ParameterizedTest(name = "eventType {0} applies no filter")
-    @MethodSource("emptyEventTypeFilters")
-    @DisplayName("findAuditEvents without a usable event type reads the whole history")
-    void findAuditEvents_noUsableEventType_readsTheWholeHistory(List<String> eventTypes) {
+    /** Verifies bounds for service calls outside HTTP validation.
+     * @param limit requested limit
+     * @param offset requested offset
+     * @param size expected page size
+     * @param start expected row offset
+     */
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {"null,null,50,0", "0,-1,50,0", "-1,0,50,0", "1,1,1,1", "250,0,100,0"})
+    @DisplayName("Limits and offsets are normalized before database paging")
+    void findAuditEvents_invalidWindow_normalizesBounds(Integer limit, Integer offset, int size, int start) {
         // GIVEN
-        givenHistory(List.of(row()), 1);
-        AuditQueryDto query = AuditQueryDto.builder().eventType(eventTypes).build();
-
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
         // WHEN
-        AuditPageDto page = service.findAuditEvents(query);
-
+        AuditPageDto page = service.findAuditEvents(AuditQueryDto.builder().limit(limit).offset(offset).build());
         // THEN
-        assertThat(page.getItems()).hasSize(1);
+        assertThat(page.getItems()).isEmpty();
+        assertThat(page.getNextOffset()).isNull();
+        verify(repository).findAll(any(Specification.class), eq(new OffsetLimitRequest(start, size, Sort.unsorted())));
+        verifyNoInteractions(auditEntryMapper);
     }
 
-    static Stream<List<String>> emptyEventTypeFilters() {
-        return Stream.of(null, List.of(), Arrays.asList(" ", null, ""));
+    /** Verifies missing queries preserve the existing default page size. */
+    @Test
+    @DisplayName("Null queries use offset zero and the default limit with database ordering")
+    void findAuditEvents_nullQuery_usesDefaults() {
+        // GIVEN
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(null);
+        // THEN
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository).findAll(any(Specification.class), pageable.capture());
+        assertThat(pageable.getValue()).isInstanceOf(OffsetLimitRequest.class);
+        assertThat(pageable.getValue().getOffset()).isZero();
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(DEFAULT_LIMIT);
+        assertThat(pageable.getValue().getSort().isUnsorted()).isTrue();
+        assertThat(page.getItems()).isEmpty();
+        assertThat(page.isSortApplied()).isTrue();
+        verifyNoInteractions(auditEntryMapper);
+    }
+
+    /** Verifies accepted limits reach the repository unchanged.
+     * @param limit accepted boundary
+     */
+    @ParameterizedTest
+    @CsvSource({"1", "100"})
+    @DisplayName("The minimum and maximum limits are retained")
+    void findAuditEvents_limitBoundary_preservesPageSize(int limit) {
+        // GIVEN
+        when(repository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+        // WHEN
+        service.findAuditEvents(AuditQueryDto.builder().limit(limit).build());
+        // THEN
+        verify(repository).findAll(any(Specification.class), eq(new OffsetLimitRequest(0, limit, Sort.unsorted())));
+    }
+
+    /** Verifies continuation uses the requested offset and mapped row count.
+     * @param total full result cardinality
+     * @param offset first requested row
+     * @param next expected continuation, or null at the end
+     */
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {"3,0,1", "1,0,null", "3,2,null", "10,2,3"})
+    @DisplayName("Total and continuation come from the repository page")
+    void findAuditEvents_nonEmptyPage_preservesMetadata(long total, int offset, Integer next) {
+        // GIVEN
+        AuditEntry row = new AuditEntry();
+        AuditEntryDto dto = AuditEntryDto.builder().eventId("stored-event").build();
+        OffsetLimitRequest request = new OffsetLimitRequest(offset, 1, Sort.unsorted());
+        when(repository.findAll(any(Specification.class), eq(request)))
+                .thenReturn(new PageImpl<>(List.of(row), request, total));
+        when(auditEntryMapper.toDto(row)).thenReturn(dto);
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(AuditQueryDto.builder().sort("actor_name,desc")
+                .q("needle").offset(offset).limit(1).build());
+        // THEN
+        assertThat(page.getItems()).containsExactly(dto);
+        assertThat(page.getTotal()).isEqualTo(total);
+        assertThat(page.getNextOffset()).isEqualTo(next);
+        assertThat(page.isSortApplied()).isTrue();
+        verify(repository).findAll(any(Specification.class), eq(request));
+        verify(auditEntryMapper).toDto(row);
+        verifyNoMoreInteractions(repository, auditEntryMapper);
+    }
+
+    /** Verifies mapping does not reorder the selected database page. */
+    @Test
+    @DisplayName("Only selected audit entries are mapped in database order")
+    void findAuditEvents_multipleRows_mapsOnlySelectedRowsInOrder() {
+        // GIVEN
+        AuditEntry first = new AuditEntry();
+        AuditEntry second = new AuditEntry();
+        AuditEntryDto firstDto = AuditEntryDto.builder().eventId("first").build();
+        AuditEntryDto secondDto = AuditEntryDto.builder().eventId("second").build();
+        when(repository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(first, second)));
+        when(auditEntryMapper.toDto(first)).thenReturn(firstDto);
+        when(auditEntryMapper.toDto(second)).thenReturn(secondDto);
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(AuditQueryDto.builder().build());
+        // THEN
+        assertThat(page.getItems()).containsExactly(firstDto, secondDto);
+        assertThat(page.getTotal()).isEqualTo(2);
+        assertThat(page.getNextOffset()).isNull();
+        verify(auditEntryMapper).toDto(first);
+        verify(auditEntryMapper).toDto(second);
+        verifyNoMoreInteractions(auditEntryMapper);
+    }
+
+    /** Verifies audit cannot be queried without tenant identity. */
+    @Test
+    @DisplayName("Missing organization fails before reading or mapping audit entries")
+    void findAuditEvents_missingOrganization_throwsForbidden() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        // WHEN
+        BackofficeException exception = assertThrows(BackofficeException.class, () -> service.findAuditEvents(null));
+        // THEN
+        assertThat(exception.getMessage()).isEqualTo("Organization context is required");
+        verifyNoInteractions(repository, auditEntryMapper);
+    }
+
+    /** Verifies invalid ordering is rejected before repository access. */
+    @Test
+    @DisplayName("Unknown sort fails before reading or mapping audit entries")
+    void findAuditEvents_unknownSort_throwsIllegalArgument() {
+        // GIVEN
+        AuditQueryDto query = AuditQueryDto.builder().sort("unknown").build();
+        // WHEN
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.findAuditEvents(query));
+        // THEN
+        assertThat(exception.getMessage()).isEqualTo("Invalid audit sort: unknown");
+        verifyNoInteractions(repository, auditEntryMapper);
+    }
+
+    /** Verifies persistence failures are not converted to empty successes. */
+    @Test
+    @DisplayName("Repository failures propagate without mapping")
+    void findAuditEvents_repositoryFailure_propagatesException() {
+        // GIVEN
+        when(repository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenThrow(new DataAccessResourceFailureException("Audit store unavailable"));
+        // WHEN
+        DataAccessResourceFailureException exception = assertThrows(DataAccessResourceFailureException.class,
+                () -> service.findAuditEvents(null));
+        // THEN
+        assertThat(exception.getMessage()).isEqualTo("Audit store unavailable");
+        verifyNoInteractions(auditEntryMapper);
     }
 }

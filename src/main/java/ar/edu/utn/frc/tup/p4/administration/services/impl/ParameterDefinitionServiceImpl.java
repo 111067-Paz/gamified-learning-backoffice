@@ -27,6 +27,9 @@ import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecord;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditRecorder;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import jakarta.persistence.EntityManager;
@@ -40,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -148,6 +152,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     /** Transactional administrative audit publisher. */
     private final AdministrativeAuditPublisher administrativeAuditPublisher;
 
+    /** Append-only audit entries sharing the caller transaction. */
+    private final AuditRecorder auditRecorder;
+
     /**
      * {@inheritDoc}
      */
@@ -244,7 +251,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .build();
         globalParameterHistoryRepository.save(initialHistory);
 
-        appendDefinitionCreatedEvent(saved);
+        appendDefinitionCreatedEvent(saved, null);
 
         return enrich(saved);
     }
@@ -308,13 +315,14 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .updatedBy(creator)
                 .updatedAt(nowUtc)
                 .build());
+        String creationReason = existing.isPresent() ? "Organization parameter definition reactivated"
+                : "Initial organization parameter definition creation";
         organizationParameterHistoryRepository.save(OrganizationParameterHistory.builder()
                 .organizationId(organizationId)
                 .paramKey(key)
                 .value(request.getDefaultValue())
                 .version(version)
-                .reason(existing.isPresent() ? "Organization parameter definition reactivated"
-                        : "Initial organization parameter definition creation")
+                .reason(creationReason)
                 .updatedBy(creator)
                 .updatedAt(nowUtc)
                 .build());
@@ -333,6 +341,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .updatedAt(nowUtc)
                 .build();
         parameterChangeRecorder.record(changeEvent, null, organizationId);
+        // Consumers such as Courses learn of the new key only from this event
+        // (its cache is per organization).
+        appendDefinitionCreatedEvent(validationDefinition, organizationId);
         administrativeAuditPublisher.publish(AdministrativeAuditEventDto.builder()
                 .action(AuditActions.PARAMETER_DEFINITION_CREATED)
                 .target("OrganizationParameterDefinition")
@@ -342,7 +353,34 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .actorId(creator)
                 .actorRole(ACTOR_ROLE_ADMIN)
                 .build(), organizationId);
+        auditRecorder.record(AuditRecord.builder()
+                .organizationId(organizationId)
+                .eventType(AuditActions.PARAMETER_DEFINITION_CREATED)
+                .entityType(AuditEntityTypes.PARAMETER_DEFINITION)
+                .entityKey(key).entityLabel(saved.getName())
+                .actorId(creator).actorRole(ACTOR_ROLE_ADMIN)
+                .actorKind(AdministrativeAuditActorKind.resolve(creator))
+                .newValue(definitionSnapshot(saved)).reason(creationReason)
+                .build());
         return enrich(saved, capability);
+    }
+
+    /** Captures the definition fields at creation, including nullable metadata.
+     * @param definition newly saved organization definition
+     * @return plain snapshot matching the legacy creation entry
+     */
+    private Map<String, Object> definitionSnapshot(OrganizationParameterDefinition definition) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put(PARAM_KEY_FIELD, definition.getParamKey());
+        fields.put("name", definition.getName());
+        fields.put("description", definition.getDescription());
+        fields.put("owner_microservice", definition.getOwnerMicroservice());
+        fields.put("parameter_type", definition.getParameterType());
+        fields.put("value_type", definition.getValueType());
+        fields.put("validation_rules", definition.getValidationRules());
+        fields.put("default_value", definition.getDefaultValue());
+        fields.put("status", definition.getStatus());
+        return fields;
     }
 
     /**
@@ -490,8 +528,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
      * creation transaction, keyed by the parameter key.
      *
      * @param saved definition just persisted
+     * @param organizationId owning organization, or null for a platform one
      */
-    private void appendDefinitionCreatedEvent(ParameterDefinition saved) {
+    private void appendDefinitionCreatedEvent(ParameterDefinition saved, UUID organizationId) {
         ParameterDefinitionCreatedPayloadDto payload = ParameterDefinitionCreatedPayloadDto.builder()
                 .paramKey(saved.getParamKey())
                 .name(saved.getName())
@@ -512,6 +551,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .aggregateId(saved.getParamKey())
                 .partitionKey(saved.getParamKey())
                 .eventType(DEFINITION_CREATED_EVENT_TYPE)
+                .organizationId(organizationId)
                 .payload(payload)
                 .build());
     }

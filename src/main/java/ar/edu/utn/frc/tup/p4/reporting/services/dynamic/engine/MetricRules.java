@@ -29,7 +29,8 @@ public final class MetricRules {
 
     /** Families the engine has a strategy for; the rest never runs. */
     private static final Set<Family> FAMILIES_WITH_STRATEGY =
-            Collections.unmodifiableSet(EnumSet.of(Family.ACTIVITY, Family.SURVEY, Family.ACADEMIC_OUTCOME));
+            Collections.unmodifiableSet(EnumSet.of(Family.ACTIVITY, Family.SURVEY, Family.ACADEMIC_OUTCOME,
+                    Family.ASSIGNMENTS));
 
     /** Rule of every metric of the allow-list. */
     private static final Map<ReportMetric, Rule> RULES = buildRules();
@@ -92,7 +93,6 @@ public final class MetricRules {
         Set<ReportDimension> onlyCourse = dimensions(ReportDimension.COURSE);
         Set<ReportDimension> onlyRiskLevel = dimensions(ReportDimension.RISK_LEVEL);
         Set<ReportDimension> riskLevelAndCourse = dimensions(ReportDimension.RISK_LEVEL, ReportDimension.COURSE);
-        Set<ReportDimension> weekAndCourse = dimensions(ReportDimension.WEEK, ReportDimension.COURSE);
         // A pace per challenge would divide by the students of one challenge only.
         Set<ReportDimension> allButChallenge =
                 dimensions(ReportDimension.WEEK, ReportDimension.RISK_LEVEL, ReportDimension.COURSE);
@@ -104,6 +104,8 @@ public final class MetricRules {
         Rule survey = new Rule(Family.SURVEY, COURSES_TEAM, onlyCourse, none, true);
         // T02 sends the final status counts of a cohort when it is archived.
         Rule outcome = new Rule(Family.ACADEMIC_OUTCOME, COURSES_TEAM, onlyCourse, none, true);
+        // T05 answers the attempt counts of each course (tpi-practical-challenge#293).
+        Rule assignments = new Rule(Family.ASSIGNMENTS, ASSIGNMENTS_TEAM, onlyCourse, none, true);
 
         Map<ReportMetric, Rule> rules = new EnumMap<>(ReportMetric.class);
         rules.put(ReportMetric.ACTIVE_STUDENTS, challengeActivity);
@@ -123,8 +125,8 @@ public final class MetricRules {
         rules.put(ReportMetric.SURVEY_ABSTENTIONS, survey);
         rules.put(ReportMetric.PROMOTION_RATE, outcome);
         rules.put(ReportMetric.DROPOUT_RATE, outcome);
-        rules.put(ReportMetric.LATE_SUBMISSIONS,
-                new Rule(Family.ASSIGNMENTS, ASSIGNMENTS_TEAM, weekAndCourse, none, false));
+        // T05 answers the late attempts of each course: only per course.
+        rules.put(ReportMetric.LATE_SUBMISSIONS, assignments);
         return Collections.unmodifiableMap(rules);
     }
 

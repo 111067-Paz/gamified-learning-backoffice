@@ -11,6 +11,9 @@ import java.util.UUID;
  */
 public interface SystemSettingService {
 
+    /** Catalog key for the configured organization/platform time zone. */
+    String TIME_ZONE_SETTING = "SYS-02";
+
     /**
      * Lists every system setting in key order.
      *
@@ -46,4 +49,17 @@ public interface SystemSettingService {
      * @return the logo as a base64 data URL, or empty
      */
     Optional<String> findOrganizationLogo(UUID organizationId);
+
+    /**
+     * Reads a string system setting for an explicit organization (override
+     * first, then catalog default), safe for background worker threads.
+     *
+     * @param settingKey     setting key such as {@code SYS-02}
+     * @param organizationId target organization identifier
+     * @return non-blank resolved setting value, or empty if absent
+     */
+    default Optional<String> findSettingValueForOrganization(
+            final String settingKey, final UUID organizationId) {
+        return Optional.empty();
+    }
 }

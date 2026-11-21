@@ -51,6 +51,24 @@ public class CourseOrganizationGuard {
     }
 
     /**
+     * Checks in read-only mode whether the course already belongs elsewhere.
+     *
+     * @param courseId course identifier
+     * @param organizationId trusted event organization
+     * @return true only when stored ownership points to another organization
+     */
+    @Transactional(readOnly = true)
+    public boolean isForeignCourse(String courseId, UUID organizationId) {
+        if (courseId == null || courseId.isBlank() || organizationId == null) {
+            return false;
+        }
+        return courseOrganizationRepository.findById(courseId.trim())
+                .map(CourseOrganization::getOrganizationId)
+                .filter(owner -> !organizationId.equals(owner))
+                .isPresent();
+    }
+
+    /**
      * Validates a course reference when Courses has reported its owner.
      *
      * @param payload event payload

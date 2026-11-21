@@ -10,4 +10,13 @@ public interface ReportScopeResolver {
      * @return the scope the report may read
      */
     ReportScope resolve(String requestedCourseId);
+
+    /**
+     * Authorizes the caller without applying transaction-local database scope.
+     * The consumer must apply the returned scope inside its read transaction.
+     *
+     * @param requestedCourseId requested course, or null for the organization
+     * @return the authorized scope, not yet applied to a transaction
+     */
+    ReportScope resolveUnapplied(String requestedCourseId);
 }

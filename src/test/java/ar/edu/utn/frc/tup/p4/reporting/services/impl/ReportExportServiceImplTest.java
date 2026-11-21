@@ -17,7 +17,9 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.audit.ExportAuditor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.InvalidReportDefinitionException;
@@ -66,10 +68,13 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
+@DisplayName("Report export service")
 @ExtendWith(MockitoExtension.class)
 class ReportExportServiceImplTest {
 
@@ -102,6 +107,10 @@ class ReportExportServiceImplTest {
     @Mock
     private ExportDataPrecheck dataPrecheck;
 
+    /** Records accepted exports before dispatch. */
+    @Mock
+    private ExportAuditor exportAuditor;
+
     private ModelMapper modelMapper;
     private ReportExportServiceImpl reportExportService;
 
@@ -120,7 +129,8 @@ class ReportExportServiceImplTest {
                 fileWriters(),
                 filterCodec(),
                 definitionCodec,
-                dataPrecheck
+                dataPrecheck,
+                exportAuditor
         );
     }
 
@@ -174,7 +184,49 @@ class ReportExportServiceImplTest {
         assertNotNull(response);
         assertEquals(ExportStatus.PENDING, response.getStatus());
         assertEquals(ExportType.DYNAMIC_METRICS, response.getExportType());
+        verify(exportAuditor).requested(any(ExportJob.class), eq(request));
         verify(asyncProcessor).processExportAsync(any(UUID.class));
+    }
+
+    /** Audit persistence failures prevent job acceptance. */
+    @Test
+    @DisplayName("Audit failure prevents asynchronous dispatch and acceptance")
+    void requestExport_auditFailure_propagatesBeforeDispatch() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.COHORT_SUMMARY).courseId(COURSE_ID).build();
+        when(exportJobRepository.save(any(ExportJob.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        IllegalStateException failure = new IllegalStateException("Audit storage unavailable");
+        doThrow(failure).when(exportAuditor).requested(any(ExportJob.class), eq(request));
+        // WHEN
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> reportExportService.requestExport(request));
+        // THEN
+        assertEquals(failure, thrown);
+        verifyNoInteractions(asyncProcessor);
+    }
+
+    @Test
+    @DisplayName("requestExport keeps the language of the request in the job, and Spanish when it names none")
+    void requestExport_language_isKeptInTheJob() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        stubDefinition(USER_ADMIN, definition(null));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS)
+                .format(ExportFormat.CSV).language("en").build());
+        reportExportService.requestExport(ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS)
+                .format(ExportFormat.CSV).build());
+
+        // THEN
+        ArgumentCaptor<ExportJob> saved = ArgumentCaptor.forClass(ExportJob.class);
+        verify(exportJobRepository, times(2)).save(saved.capture());
+        assertEquals("en", saved.getAllValues().get(0).getLanguage());
+        assertEquals("es", saved.getAllValues().get(1).getLanguage());
     }
 
     @Test
@@ -192,10 +244,12 @@ class ReportExportServiceImplTest {
         reportExportService.requestExport(request);
 
         // THEN
-        InOrder order = inOrder(dataPrecheck, exportJobRepository);
+        InOrder order = inOrder(dataPrecheck, exportJobRepository, exportAuditor, asyncProcessor);
         order.verify(dataPrecheck).requireData(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), eq(ORGANIZATION_A),
                 any(), isNull());
         order.verify(exportJobRepository).save(any(ExportJob.class));
+        order.verify(exportAuditor).requested(any(ExportJob.class), eq(request));
+        order.verify(asyncProcessor).processExportAsync(any(UUID.class));
     }
 
     @Test
@@ -219,6 +273,7 @@ class ReportExportServiceImplTest {
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NO_DATA, thrown.getErrorCode());
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
         verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
     }
 
@@ -260,6 +315,7 @@ class ReportExportServiceImplTest {
         // THEN
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -277,6 +333,7 @@ class ReportExportServiceImplTest {
         // THEN
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -295,6 +352,7 @@ class ReportExportServiceImplTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertEquals("Course ID is mandatory for cohort, panel, and students at risk reports", ex.getReason());
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -312,6 +370,7 @@ class ReportExportServiceImplTest {
         // THEN
         assertThrows(AccessDeniedException.class, action);
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
         verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
     }
 
@@ -399,6 +458,7 @@ class ReportExportServiceImplTest {
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertEquals("filters is accepted only for PARAMETERS_AUDIT exports", ex.getReason());
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -422,6 +482,7 @@ class ReportExportServiceImplTest {
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertEquals("filters.from must not be after filters.to", ex.getReason());
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -461,6 +522,7 @@ class ReportExportServiceImplTest {
         assertEquals(HttpStatus.NOT_IMPLEMENTED, ex.getStatusCode());
         assertEquals(AI_NOT_AVAILABLE, ex.getReason());
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
         verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
     }
 
@@ -483,6 +545,7 @@ class ReportExportServiceImplTest {
         assertEquals(AI_NOT_AVAILABLE, ex.getReason());
         verify(reportScopeResolver, never()).resolve(any());
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -499,6 +562,7 @@ class ReportExportServiceImplTest {
         assertThrows(IllegalArgumentException.class, nullRequestAction);
         IllegalArgumentException emptyRequest = assertThrows(IllegalArgumentException.class, emptyRequestAction);
         assertEquals("Export request and export_type must not be null", emptyRequest.getMessage());
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -518,6 +582,7 @@ class ReportExportServiceImplTest {
         assertNotNull(response);
         assertEquals(jobId, response.getJobId());
         assertEquals(ExportStatus.COMPLETED, response.getStatus());
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -734,7 +799,7 @@ class ReportExportServiceImplTest {
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
                 tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec,
-                dataPrecheck);
+                dataPrecheck, exportAuditor);
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         stubDefinition(USER_PROF, definition(null));
 
@@ -743,6 +808,7 @@ class ReportExportServiceImplTest {
 
         // THEN
         assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -753,7 +819,7 @@ class ReportExportServiceImplTest {
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
                 tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec,
-                dataPrecheck);
+                dataPrecheck, exportAuditor);
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         stubDefinition(USER_ADMIN, definition(null));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -775,7 +841,7 @@ class ReportExportServiceImplTest {
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
                 tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec,
-                dataPrecheck);
+                dataPrecheck, exportAuditor);
         ExportRequestDto request = ExportRequestDto.builder()
                 .exportType(ExportType.DYNAMIC_METRICS).courseId(COURSE_ID).build();
         stubDefinition(USER_PROF, definition(COURSE_ID));
@@ -906,6 +972,7 @@ class ReportExportServiceImplTest {
         // THEN
         assertThrows(InvalidReportDefinitionException.class, action);
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
         verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
     }
 
@@ -924,6 +991,7 @@ class ReportExportServiceImplTest {
         // THEN
         assertThrows(AccessDeniedException.class, action);
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
         verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
     }
 
@@ -942,6 +1010,7 @@ class ReportExportServiceImplTest {
         // THEN
         assertThrows(AccessDeniedException.class, action);
         verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verifyNoInteractions(exportAuditor);
     }
 
     @Test
@@ -979,6 +1048,121 @@ class ReportExportServiceImplTest {
         // THEN
         assertEquals(COURSE_ID, response.getCourseId());
         verify(reportScopeResolver).resolve(COURSE_ID);
+    }
+
+    // ---- Platform summaries: only the caller's own, asked from the platform -------------------
+
+    @Test
+    @DisplayName("getPlatformSummaryJob returns the platform summary the caller requested, under the route organization")
+    void getPlatformSummaryJob_ownPlatformSummary_returnsIt() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_B))
+                .thenReturn(Optional.of(platformProjection(jobId, USER_ADMIN, ExportType.ORGANIZATION_SUMMARY,
+                        OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE)));
+
+        // WHEN
+        ExportJobResponseDto response = reportExportService.getPlatformSummaryJob(ORGANIZATION_B, jobId);
+
+        // THEN
+        assertEquals(jobId, response.getJobId());
+        verify(tenantContext).apply(ReportScope.forOrganization(ORGANIZATION_B));
+    }
+
+    @Test
+    @DisplayName("getPlatformSummaryJob hides any other job of the organization, even from an ADMIN")
+    void getPlatformSummaryJob_notAPlatformSummary_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_B))
+                .thenReturn(Optional.of(platformProjection(jobId, USER_ADMIN, ExportType.COHORT_SUMMARY,
+                        OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE)));
+
+        // WHEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> reportExportService.getPlatformSummaryJob(ORGANIZATION_B, jobId));
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND, exception.getCode());
+    }
+
+    @Test
+    @DisplayName("getPlatformSummaryJob hides the platform summary of another administrator")
+    void getPlatformSummaryJob_otherRequester_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_B))
+                .thenReturn(Optional.of(platformProjection(jobId, "other-admin", ExportType.ORGANIZATION_SUMMARY,
+                        OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE)));
+
+        // WHEN / THEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> reportExportService.getPlatformSummaryJob(ORGANIZATION_B, jobId));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("downloadPlatformSummary returns the PDF of the caller's platform summary")
+    void downloadPlatformSummary_ownCompletedSummary_returnsTheFile() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_ADMIN, ExportStatus.COMPLETED, 24);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setRequesterRole(OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE);
+        job.setFormat(ExportFormat.PDF);
+        job.setFileName("summary.pdf");
+        job.setFileContent(new byte[] {1, 2, 3});
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_B)).thenReturn(Optional.of(job));
+
+        // WHEN
+        ExportDownloadDto download = reportExportService.downloadPlatformSummary(ORGANIZATION_B, jobId);
+
+        // THEN
+        assertEquals("summary.pdf", download.getFileName());
+        assertEquals("application/pdf", download.getContentType());
+        assertArrayEquals(new byte[] {1, 2, 3}, download.getContent());
+    }
+
+    @Test
+    @DisplayName("downloadPlatformSummary hides a summary that an organization session requested")
+    void downloadPlatformSummary_organizationSessionSummary_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_ADMIN, ExportStatus.COMPLETED, 24);
+        job.setExportType(ExportType.ORGANIZATION_SUMMARY);
+        job.setRequesterRole("ADMIN");
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_B)).thenReturn(Optional.of(job));
+
+        // WHEN / THEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> reportExportService.downloadPlatformSummary(ORGANIZATION_B, jobId));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    private ExportJobSummaryProjection platformProjection(UUID jobId, String requesterId, ExportType type,
+                                                          String requesterRole) {
+        ExportJobSummaryProjection base = createMockProjection(jobId, requesterId, ExportStatus.COMPLETED, 24);
+        return new ExportJobSummaryProjection() {
+            @Override public UUID getId() { return base.getId(); }
+            @Override public String getRequesterId() { return base.getRequesterId(); }
+            @Override public String getRequesterRole() { return requesterRole; }
+            @Override public String getCourseId() { return null; }
+            @Override public ExportType getExportType() { return type; }
+            @Override public ExportFormat getFormat() { return ExportFormat.PDF; }
+            @Override public ExportStatus getStatus() { return base.getStatus(); }
+            @Override public String getFileName() { return "summary.pdf"; }
+            @Override public String getErrorMessage() { return null; }
+            @Override public String getDownloadUrl() { return base.getDownloadUrl(); }
+            @Override public OffsetDateTime getExpiresAt() { return base.getExpiresAt(); }
+            @Override public OffsetDateTime getCreatedAt() { return base.getCreatedAt(); }
+            @Override public OffsetDateTime getCompletedAt() { return base.getCompletedAt(); }
+        };
     }
 
     private void setAuth(String username, String role) {

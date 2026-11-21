@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReadModelFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportMetricAvailability;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportRunService;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
@@ -22,6 +23,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResol
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportScopeGuard;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ScopedReportRunner;
+import ar.edu.utn.frc.tup.p4.reporting.services.practice.PracticeSnapshotFreshness;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -47,10 +49,10 @@ public class ReportRunServiceImpl implements ReportRunService {
     /** Fills and limits the period of the report (400 and 422). */
     private final ReportPeriodResolver periodResolver;
 
-    /** Gives the id of the caller, the owner of the templates it runs. */
+    /** Authorizes the report before its read transaction; identifies owners. */
     private final ReportScopeGuard scopeGuard;
 
-    /** Resolves the scope (403) and reads inside one transaction. */
+    /** Applies the already authorized scope and reads inside one transaction. */
     private final ScopedReportRunner runner;
 
     /** Freshness of the read model the activity metrics read (HU10). */
@@ -67,6 +69,9 @@ public class ReportRunServiceImpl implements ReportRunService {
 
     /** Minimum people a survey needs to show its values (PAR-18). */
     private final MinimumSampleProvider minimumSampleProvider;
+
+    /** Dates the practice counts by their last refresh, not by the events of T05. */
+    private final PracticeSnapshotFreshness practiceFreshness;
 
     /**
      * Definition ready to run.
@@ -94,8 +99,10 @@ public class ReportRunServiceImpl implements ReportRunService {
         ReportPlan plan = new ReportPlan(executable, config.getGroupBy(), config.getRiskLevels(),
                 definition.period());
         // Always called, even with nothing to execute: the 403 comes first.
-        List<ReportRowDto> rows = runner.run(plan, config.getCourseId(), minimumSampleOf(executable));
-        DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics());
+        ReportScope scope = scopeGuard.resolve(config.getCourseId());
+        int minimumSample = minimumSampleOf(executable);
+        List<ReportRowDto> rows = runner.run(plan, scope, minimumSample);
+        DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics(), scope);
         return ReportRunResponseDto.builder()
                 .metrics(executable)
                 .groupBy(config.getGroupBy())
@@ -160,14 +167,33 @@ public class ReportRunServiceImpl implements ReportRunService {
     // An activity metric reads its population and risk from the read model,
     // so a projector that fell behind must show: the read model freshness
     // applies. A run that executed nothing did not read it and answers the
-    // ingestion freshness of the themes it asked for.
-    private DataFreshnessDto freshnessOf(List<ReportMetric> executable, List<ReportMetric> requested) {
+    // ingestion freshness of the themes it asked for. The assignments metrics
+    // are neither: they read the counts stored by the REST refresh of T05, so
+    // the events of T05 (which may keep arriving while the refresh fails, or
+    // be off while it works) say nothing about them. Their freshness is the
+    // instant of that refresh, in the scope of the course asked for, and it is
+    // put next to the freshness of whatever else the report read.
+    private DataFreshnessDto freshnessOf(List<ReportMetric> executable, List<ReportMetric> requested,
+                                         ReportScope scope) {
+        List<ReportMetric> others = executable.stream().filter(metric -> !readsPracticeSnapshot(metric)).toList();
+        if (others.size() == executable.size()) {
+            return eventsFreshnessOf(executable, requested);
+        }
+        DataFreshnessDto othersFreshness = others.isEmpty() ? null : eventsFreshnessOf(others, others);
+        return practiceFreshness.freshnessOf(othersFreshness, runner.practiceSnapshotSyncOf(scope).orElse(null));
+    }
+
+    private DataFreshnessDto eventsFreshnessOf(List<ReportMetric> executable, List<ReportMetric> requested) {
         boolean readsTheReadModel = executable.stream()
                 .anyMatch(metric -> MetricRules.ruleOf(metric).family() == MetricRules.Family.ACTIVITY);
         if (readsTheReadModel) {
             return readModelFreshnessProvider.freshness();
         }
         return ingestionFreshnessProvider.freshnessOf(sourceTeamsOf(executable.isEmpty() ? requested : executable));
+    }
+
+    private static boolean readsPracticeSnapshot(ReportMetric metric) {
+        return MetricRules.ruleOf(metric).family() == MetricRules.Family.ASSIGNMENTS;
     }
 
     private static List<String> sourceTeamsOf(List<ReportMetric> metrics) {

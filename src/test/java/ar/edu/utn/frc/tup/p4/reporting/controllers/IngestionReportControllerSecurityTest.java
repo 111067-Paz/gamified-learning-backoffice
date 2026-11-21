@@ -109,13 +109,13 @@ class IngestionReportControllerSecurityTest {
     void findLatestEvents_admin_isAllowed() {
         // GIVEN
         authenticateAs("ADMIN");
-        when(ingestedEventQuery.findLatestEvents(null, 50)).thenReturn(List.of());
+        when(ingestedEventQuery.findLatestEvents(null, 50, 0)).thenReturn(List.of());
 
         // WHEN
-        controller.findLatestEvents(null, 50);
+        controller.findLatestEvents(null, 50, 0);
 
         // THEN
-        verify(ingestedEventQuery).findLatestEvents(null, 50);
+        verify(ingestedEventQuery).findLatestEvents(null, 50, 0);
     }
 
     @Test
@@ -125,7 +125,7 @@ class IngestionReportControllerSecurityTest {
         authenticateAs("ALUMNO");
 
         // WHEN / THEN
-        assertThrows(PermissionDeniedException.class, () -> controller.findLatestEvents(null, 50));
+        assertThrows(PermissionDeniedException.class, () -> controller.findLatestEvents(null, 50, 0));
         verifyNoInteractions(ingestedEventQuery);
     }
 }

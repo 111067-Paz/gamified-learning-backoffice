@@ -6,11 +6,14 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import java.util.UUID;
 
 /**
  * Request payload to trigger an asynchronous report export.
@@ -34,6 +37,10 @@ public class ExportRequestDto {
     @JsonProperty("course_id")
     private String courseId;
 
+    /** Language of the texts around the table: es, en or pt (default es). */
+    @Pattern(regexp = "es|en|pt", message = "language must be es, en or pt")
+    private String language;
+
     /** Optional filters of a PARAMETERS_AUDIT export; refused for any other type. */
     private AuditExportFiltersDto filters;
 
@@ -44,4 +51,19 @@ public class ExportRequestDto {
     /** Inline definition (DYNAMIC_METRICS only); excludes template_id. */
     @Valid
     private ReportConfigDto config;
+
+    /**
+     * Organization of an ORGANIZATION_SUMMARY. A platform session names it;
+     * an organization session may omit or repeat its own (else 403).
+     */
+    @JsonProperty("organization_id")
+    private UUID organizationId;
+
+    /**
+     * Period and courses of an ORGANIZATION_SUMMARY export; refused for any
+     * other type.
+     */
+    @JsonProperty("organization_summary")
+    @Valid
+    private OrganizationSummaryFiltersDto organizationSummary;
 }

@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ParameterValueRulesBoundaryTest {
 
     private static final String PAR14_RANGE = "Value for PAR-14 must satisfy 0 < average <= dimension <= 100";
-    private static final String PAR12_RANGE = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives (integers)";
+    private static final String PAR12_RANGE = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives <= 10 (integers)";
 
     private static void assertRejected(String key, Object value, String expectedMessage) {
         InvalidParameterValueException ex = assertThrows(InvalidParameterValueException.class,
@@ -76,7 +76,7 @@ class ParameterValueRulesBoundaryTest {
                 Arguments.of("start full", lives(3, 3)),
                 Arguments.of("start empty", lives(0, 5)),
                 Arguments.of("integers written as decimals", lives(2.0, 3.0)),
-                Arguments.of("large capacity", lives(99, 100)));
+                Arguments.of("boundary at ten", lives(10, 10)));
     }
 
     static Stream<Arguments> outOfRangeLives() {
@@ -85,7 +85,10 @@ class ParameterValueRulesBoundaryTest {
                 Arguments.of("negative max", lives(0, -1)),
                 Arguments.of("negative initial", lives(-1, 0)),
                 Arguments.of("decimal max", lives(1, 3.5)),
-                Arguments.of("decimal initial", lives(0.5, 3)));
+                Arguments.of("decimal initial", lives(0.5, 3)),
+                Arguments.of("max lives above 10", lives(3, 11)),
+                Arguments.of("initial and max above 10", lives(11, 11)),
+                Arguments.of("large capacity above 10", lives(99, 100)));
     }
 
     @ParameterizedTest(name = "PAR-14 accepts {0}")

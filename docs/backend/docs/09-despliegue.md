@@ -123,8 +123,8 @@ tienen default en el código.
 | `APP_INSTANCE_ID` | `backoffice-service:<port>` | `eureka.instance.instance-id` |
 | `GATEWAY_URL` | `http://localhost:8080` | Base del Gateway para llamadas salientes |
 | `GATEWAY_SHARED_SECRET` | vacío | Activa el chequeo de origen del Gateway |
-| `DB_POOL_MAX_SIZE` | `32` | Pool de Hikari |
-| `SCHEDULING_POOL_SIZE` | `5` | Hilos de tareas programadas |
+| `DB_POOL_MAX_SIZE` | `34` | Pool de Hikari |
+| `SCHEDULING_POOL_SIZE` | `6` | Hilos de tareas programadas |
 | `ACCESS_LOG_ENABLED` | `true` (prod) | Access log de Tomcat |
 
 ### Flags de ingesta y proyección
@@ -137,6 +137,7 @@ tienen default en el código.
 | `INGESTION_T05_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Eventos de T05 por `challenges.events` (tpi-practical-challenge#337) |
 | `INGESTION_T05_EVENT_TYPES` | vacío (en el perfil `prod`: `ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED`) | Lista blanca de T05; `CHALLENGE_GRADE_RECTIFIED` queda afuera |
 | `INGESTION_T02_COHORT_ARCHIVED_ENABLED` | `false` (`true` en el perfil `prod`) | Conteos de estado académico final de `COURSE_COHORT_ARCHIVED` de T02 (tpi-course#289); sin ella, las tasas de promoción y de abandono del constructor salen vacías. Apagada, el evento se ignora sin registrarlo ni contarlo, así que prenderla **antes** de que Cursos despliegue el campo evita perder cohortes archivadas |
+| `REPORTING_PRACTICE_SYNC_ENABLED` | `false` en todos los perfiles | Refresco de los conteos de intentos de cada curso desde `GET /api/practical-challenge/courses/{courseId}/attempts/summary` de T05 (tpi-practical-challenge#293) cada 30 minutos (`REPORTING_PRACTICE_SYNC_CRON`); alimenta «Entregas tardías» del constructor, que sin él sale vacía; prenderla sola no muestra la métrica, porque el catálogo la ofrece recién cuando una migración marque el contrato de T05 como acordado (ver «05-endpoints»). Otras variables: `REPORTING_PRACTICE_SYNC_LOCK_AT_MOST_FOR` (`PT20M`, debe superar lo que dura la corrida más lenta, que el log informa) y `REPORTING_PRACTICE_FRESHNESS_THRESHOLD_MINUTES` (`90`, minutos tras los cuales los conteos figuran como `stale`). Arrancar con ella prendida exige el cliente de servicio aprovisionado (`app.integration.service-client.*`) y que T05 acepte el token (`T05_SUMMARY_SCOPE`, por defecto `practical-challenge.course-attempt-summary.read`, el alcance que ofrece T05: tpi-practical-challenge#529); si T05 contesta 401/403 o no responde, la corrida termina y reintenta a la siguiente, y queda en el log |
 | `INGESTION_T02_SURVEY_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02 en `courses.events`; sin ella, las cuatro métricas de encuesta del constructor de reportes salen vacías. Apagada, esos eventos se ignoran sin registrarlos ni contarlos (ver «Reingestar») |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
 | `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
@@ -173,13 +174,16 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 |---|---|---|
 | `REPORTING_RLS_ENABLED` | `true` | Aplica RLS por curso en cada transacción de reportes |
 | `REPORTING_RLS_ROLE` | `backoffice_rls` | Rol usado por la RLS |
-| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Pertenencia docente contra T02 (exige secreto de servicio) |
+| `REPORTING_T02_MEMBERSHIP_ENABLED` | `true` | Pertenencia docente contra T02 (exige el secreto del cliente de servicio: sin él el arranque falla). Con `false` no se confirma ninguna membresía docente y se deniegan las lecturas de reportes que la requieren (quien tenga el permiso `backoffice.org-reports.read` no la necesita): el arranque lo avisa con un WARN y `/actuator/info` muestra `teacher_membership` (`enabled`, `source`) |
 | `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra REST de vidas; independiente de `INGESTION_T08_ENABLED` |
 | `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Máximo de alumnos consultados a T08 por ejecución |
 | `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Reconsulta de siembras o alumnos rechazados |
 | `REPORTING_T08_LIVES_NO_ACCOUNT_RETRY_AFTER` | `10m` | Reconsulta de alumnos sin cuenta |
 | `REPORTING_T08_LIVES_FAILURE_BACKOFF` | `5m` | Pausa del curso ante falla de T08 |
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
+| `REPORTING_EXPORT_NAMES_ENABLED` | `false` | Nombres de alumnos, autores y cursos en los exports y en la proyección histórica de auditoría de cursos desde Usuarios y Cursos (#254); necesita `users.directory.by-ids` y `course.cohorts.read` |
+| `AUDIT_COURSE_EVENTS_ENABLED` | `true` | Proyecta en `administration.audit_entry` los cinco eventos de gobierno de cursos de `courses.events` |
+| `REPORTING_ORGANIZATION_SUMMARY_COURSE_VERIFICATION` | `enforce` | Verifica en Cursos que cada curso del PDF de resumen de organización sea de la organización (sesión de organización y de plataforma): 404 o id no UUID da 403 `ORGANIZATION_MISMATCH`; Cursos caído, 5xx o sin token da 503. No depende de `REPORTING_EXPORT_NAMES_ENABLED`. Necesita el scope `course.cohorts.read` en las necesidades de `backoffice-service` del registro de tpi-system-compose y el secreto de servicio. `off` solo aplica a sesiones de organización (no llama a Cursos, registra un WARN y el PDF indica que los cursos no están verificados); para sesiones de plataforma `UnverifiedCourseOrganizationVerifier` responde siempre 503, por lo que `off` **no** mitiga la ausencia de `tpi-course#359` |
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
 | `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |
@@ -193,6 +197,42 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 > **Cuidado con las variables vacías.** Para Spring, una variable **presente pero vacía** no es
 > "ausente": tapa el fallback `${APP_CLIENT_SECRET:}`. Por eso `SERVICE_CLIENT_SECRET` se declara
 > sin valor por defecto en el compose: si no está en el `.env`, no existe en el contenedor.
+
+### Clientes salientes, topics y otros parámetros con default
+
+Estas variables tienen default en `application.properties` (salvo `POSTGRES_DB`, del perfil `dev`) y
+casi nunca hace falta tocarlas; se listan para que el despliegue sepa qué puede sobrescribir.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `GATEWAY_CONNECT_TIMEOUT_MS` / `GATEWAY_READ_TIMEOUT_MS` | `3000` / `5000` | Timeouts (ms) del cliente que llama al Gateway |
+| `GATEWAY_AUTH_HEADER` | `X-Gateway-Auth` | Nombre del header con el secreto compartido; solo rige si `GATEWAY_SHARED_SECRET` está definido |
+| `EUREKA_PREFERRED_NETWORKS` | `100.` | Redes preferidas para registrar la instancia en Eureka (malla Tailscale) |
+| `POSTGRES_DB` | `backoffice_db` | Nombre de la base del perfil `dev` |
+| `SERVICE_TOKEN_PATH` | `/api/users/public/auth/token` | Ruta del Gateway donde se pide el token de servicio (client credentials) |
+| `SERVICE_TOKEN_EXPIRY_SKEW_SECONDS` | `30` | Margen (s) con el que se renueva un token antes de su vencimiento |
+| `INGESTION_GROUP_ID` | `tema-12-backoffice-group` | Group id de los consumidores de ingesta |
+| `INGESTION_COURSES_EVENTS_TOPIC` / `INGESTION_CHALLENGES_EVENTS_TOPIC` | `courses.events` / `challenges.events` | Topics de Cursos (T02) y Desafíos (T03) |
+| `INGESTION_ROADMAP_TOPIC` | `roadmap.events` | Topic de Roadmap (T10), contrato `roadmap-events-v1` |
+| `INGESTION_LISTENER_MAX_RETRIES` / `INGESTION_LISTENER_RETRY_INTERVAL_MS` | `3` / `2000` | Un registro que falla se entrega de nuevo `max-retries` veces (4 entregas en total), separadas por el intervalo en ms, y después va a `<topic>.DLT` |
+| `NOTIFICATIONS_TOPIC` | `notifications.events` | Topic de notificaciones de T11 al que el outbox envía, por ejemplo, `EXPORT_READY` |
+| `REPORTING_T01_ORGANIZATION_NAME_ENABLED` | `false` | Lee de T01 el nombre de la organización para el encabezado de los PDF (`GET /api/users/organizations/{id}`). Apagada, el encabezado no lleva nombre y T01 no se llama |
+| `T01_ORGANIZATION_SCOPE` / `T01_ORGANIZATION_PATH` | `users.organizations.read` / `/organizations/{organizationId}` | Scope y ruta con que se lee el nombre de la organización |
+| `T01_ORGANIZATION_CACHE_TTL` / `T01_ORGANIZATION_FAILURE_TTL` | `10m` / `1m` | Cuánto se conserva un nombre leído y cuánto no se vuelve a preguntar tras un fallo |
+| `T02_COHORT_SCOPE` / `T02_COHORT_PATH` | `course.cohorts.read` / `/course-cohorts/{courseCohortId}` | Scope y ruta con que se lee una cohorte en T02 |
+| `T02_ORGANIZATION_COHORTS_PATH` | `/course-cohorts/by-organization` | Catálogo paginado de cohortes de la organización que lee el informe de Plataforma (#432), con el mismo scope `T02_COHORT_SCOPE` |
+| `T05_BASE_PATH` / `T05_AUDIENCE` | `/api/practical-challenge` / `practical-challenge-service` | Cliente de Prácticos (T05): prefijo de rutas por el Gateway y audience del token |
+| `T05_SUMMARY_PATH` | `/courses/{courseId}/attempts/summary` | Ruta del resumen de intentos de un curso |
+| `T05_CONNECT_TIMEOUT_MS` / `T05_READ_TIMEOUT_MS` | `2000` / `5000` | Timeouts (ms) del cliente de T05 |
+| `T05_MAX_READ_ATTEMPTS` / `T05_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de lectura y espera (ms) entre reintentos |
+| `T07_BASE_PATH` / `T07_AUDIENCE` | `/api/llm` / `llm-service` | Cliente de T07 (LLM): todas sus rutas cuelgan de `/api/llm` por el Gateway |
+| `T07_CONNECT_TIMEOUT_MS` / `T07_READ_TIMEOUT_MS` | `3000` / `3000` | Timeouts (ms) del cliente de T07 |
+| `T07_MAX_READ_ATTEMPTS` / `T07_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de lectura y espera (ms) entre reintentos |
+| `T07_SCOPE_GOLDEN_SET` | `llm.golden-set.manage` | Un scope por grupo de rutas de T07; se pide y se guarda un token por scope. Este cubre credenciales de proveedores, modelos evaluadores, adaptadores y calibraciones de curso |
+| `T07_SCOPE_INSTITUTIONAL_CALIBRATION` | `llm.institutional-calibration.manage` | Scope de la calibración institucional |
+| `T07_SCOPE_MODEL_ASSIGNMENT` | `llm.model-assignment.manage` | Scope de la asignación de modelos |
+| `T07_SCOPE_RUBRIC_TEMPLATE` | `llm.rubric-template.manage` | Scope de las plantillas de rúbrica |
+| `T07_ON_BEHALF_OF_ENABLED` | `false` | Habilita la delegación hacia T07: el token de servicio lleva el claim del actor delegado y la llamada el header `X-Delegated-User`. Un job, un servicio u otro rol nunca se delega |
 
 ## Flyway
 
@@ -238,7 +278,7 @@ Es la forma "real" de correr el micro dentro de la red de la plataforma:
 | Red | `tpi-backoffice` (externa, la de la plataforma) + `internal` para su base |
 | Puertos | `expose`, **nunca** `ports`: solo el Gateway le habla |
 | Healthcheck | `wget --spider http://127.0.0.1:$MGMT_PORT/actuator/health/readiness` |
-| Scrape | labels `prometheus.scrape=true`, `prometheus.path=/actuator/prometheus` |
+| Scrape | labels `prometheus.scrape=true`, `prometheus.path=/actuator/prometheus`. El endpoint es anónimo (`SecurityConfig`): el scraper no manda headers del Gateway, así que sin esa regla la cadena de seguridad lo rechazaría con 401, que es la causa probable del target `down` (#386; falta confirmarla en el ambiente). Está pensado para alcanzarse por el puerto de management (`management.server.port`), que no sale por el Gateway; verificar en el despliegue que scrape y aplicación usan puertos distintos |
 | Eureka | `EUREKA_INSTANCE_PREFER_IP_ADDRESS=false` para registrarse por hostname |
 | Base | `<segmento>-db` en la red interna; `DB_PASSWORD` por entorno |
 | Secretos | `/run/secrets/app.env` (Vault Agent, `--vault` solo en modo `mesh`) |
@@ -265,7 +305,10 @@ backoffice-service:
   - llm.golden-set.manage
   - llm.institutional-calibration.manage
   - course.teaching-membership.read
+  - course.parameters.read
   - accounting.account.read
+  - users.directory.by-ids
+  - course.cohorts.read
 ```
 
 La siembra de vidas consulta por Gateway `/api/accounting/courses/{courseId}/accounts/{studentId}/lives-availability`,
@@ -316,7 +359,7 @@ Reglas de nombre de rama:
 - **Shutdown ordenado**: `spring.task.scheduling.shutdown.await-termination=true` con 30 s; el
   contenedor debe dar más margen (`stop_grace_period: 40s`).
 - **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + siembra
-  de vidas + listeners + 10` (5 + 8 + 2 + 7 + 10 = 32, con `DB_POOL_MAX_SIZE=32`). El pool
+  de vidas + listeners + 10` (6 + 8 + 2 + 8 + 10 = 34, con `DB_POOL_MAX_SIZE=34`). El pool
   de siembra tiene 2 hilos y cola de 20 trabajos; al agregar consumidores o workers hay que
   revisar el presupuesto.
 - **Vault**: `spring.config.import=optional:file:/run/secrets/app.env[.properties]` permite correr
@@ -421,3 +464,65 @@ Reglas de nombre de rama:
 - **Pendiente en `develop`.** Al 02/11 solo queda abierta la #323 (límites del período SYS-05), que
   no agrega migraciones. La próxima versión libre es `V171`; si otra PR la reserva, recalcular
   después de cada merge.
+
+## Despliegue de 3.1.0
+
+### Orden de despliegue y prerrequisitos
+
+1. **`course-service` con `platform-org/platform-service#359`:** debe estar desplegado **antes** o junto con
+   Backoffice 3.1.0. Expone `GET /api/course/course-cohorts/by-organization`, requerido por el resumen
+   de plataforma `ORGANIZATION_SUMMARY` (#432). Sin él, el endpoint responde `503` (y
+   `REPORTING_ORGANIZATION_SUMMARY_COURSE_VERIFICATION=off` no lo mitiga en sesiones de plataforma).
+2. **Permiso `course.cohorts.read`:** confirmar que `backoffice-service` tiene concedido
+   `course.cohorts.read` en `platform-org/platform-service` (`registry/services.yml`).
+3. **Valor por defecto de `REPORTING_T02_MEMBERSHIP_ENABLED` y secreto de servicio:** en 3.1.0 el
+   default de `reporting.access.t02-membership-enabled` pasa de `false` a `true`
+   (`application.properties`). Con el flag activo, `T02ClientConfig` detiene el arranque
+   (`IllegalStateException`) si faltan `APP_CLIENT_ID`/`SERVICE_CLIENT_ID` o
+   `APP_CLIENT_SECRET`/`SERVICE_CLIENT_SECRET`. Verificar antes de levantar la imagen que el secreto
+   esté inyectado (por Vault Agent en `/run/secrets/app.env` o variable de entorno); en despliegues
+   aislados sin cliente de servicio, definir explícitamente `REPORTING_T02_MEMBERSHIP_ENABLED=false`.
+4. **Snapshot previo de `backoffice-db`:** tomar respaldo completo antes de iniciar la imagen 3.1.0
+   (ver sección de reversión más abajo).
+5. **Despliegue de `backoffice-service:3.1.0` (migraciones `V173`..`V181`):** aplica 9 migraciones
+   nuevas sin modificar las previas de `main` (`V172`). No ejecutar automáticamente la reconciliación
+   manual de `#421`.
+6. **Coordinación con el frontend (cambios de contrato):** en 3.1.0 cambian de `List<...>` a
+   `PageDto<...>` las respuestas de `GET /api/backoffice/llm/models`, `/llm/providers`,
+   `/llm/provider-credentials` y `/llm/golden-set/runs`, y `PARAMETERS_AUDIT` pasa de 6 columnas
+   (historial de parámetros en `v3.0.0`) a 8 columnas desde `administration.audit_entry`. Desplegar
+   el frontend compatible con `PageDto` coordinadamente con Backoffice 3.1.0 (un frontend de 3.0.0
+   esperaría un arreglo en las pantallas administrativas de LLM). Se mantiene versión menor (`3.1.0`)
+   porque backend y frontend se despliegan de manera coordinada dentro de la plataforma del TPI y no
+   como API pública con consumidores externos versionados.
+7. **Verificación post-despliegue y cierre GitFlow:** ejecutar el smoke test del PDF
+   `ORGANIZATION_SUMMARY` en vivo con `enforce` activo, crear el tag `v3.1.0` sobre `main` y realizar
+   el back-merge de `main` hacia `develop`.
+
+### Migraciones `V173`..`V181` y volumen ensayado
+
+- En el TPI no existe una base productiva separada de mayor volumen; el entorno vivo compartido es
+  `backoffice-db`, donde `V173`..`V181` se ejecutaron con `success = true` en **892 ms totales**
+  (`V180`: **281 ms** sobre 1.432 eventos de `courses.events` y 501 filas en `audit_entry`).
+- **Advertencia sobre `V180` en volúmenes grandes:** `V180` recorre `reporting.ingested_event` dentro
+  de la transacción de Flyway usando un bloque `BEGIN ... EXCEPTION` por fila (una subtransacción por
+  fila). Si se aplicara sobre una base mucho más grande con réplicas concurrentes en despliegue
+  rodante, superar 64 subtransacciones activas puede desbordar la caché de `PGPROC` y degradar
+  snapshots concurrentes; en ese escenario se recomienda aplicar la migración en ventana controlada
+  sin réplicas viejas atendiendo en paralelo.
+
+### Plan de recuperación y límites de reversión (rollback)
+
+Una vez aplicadas `V173`..`V181`, **no es seguro volver únicamente la imagen a `3.0.0` manteniendo la
+base migrada**:
+- `3.0.0` no reconoce el nuevo valor de enum `ORGANIZATION_SUMMARY` en `reporting.export_job`
+  (`V176`) al leer filas persistidas.
+- `3.0.0` carece del `@SQLRestriction` sobre `invalidated_at` en `CourseOrganization` (`V181`), por lo
+  que trataría cohortes invalidadas como válidas.
+- `3.0.0` no escribe en `administration.audit_entry` (`V178`..`V180`) e ignora la baja lógica
+  `deleted_at` de alertas manuales (`V175`).
+
+Por lo tanto, el plan de recuperación ante un fallo crítico tras actualizar a `3.1.0` consiste en
+detener `backoffice-service`, **restaurar el snapshot previo de `backoffice-db`** tomado en el paso 4
+y volver a levantar la imagen `3.0.0`.
+

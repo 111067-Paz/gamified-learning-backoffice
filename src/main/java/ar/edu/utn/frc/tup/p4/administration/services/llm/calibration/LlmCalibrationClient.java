@@ -32,6 +32,14 @@ public interface LlmCalibrationClient {
     List<Map<String, Object>> findRuns();
 
     /**
+     * Returns one page of runs, asking T07 for just that page.
+     * @param limit  runs per page, 1 to 100.
+     * @param offset runs to skip, 0 or more.
+     * @return the page runs in T07 order and the total across pages.
+     */
+    RunsPage findRunsPage(int limit, long offset);
+
+    /**
      * Asks T07 to start an institutional calibration run. The request has no
      * body: T07 chooses the target model. It is never retried.
      *
@@ -58,4 +66,13 @@ public interface LlmCalibrationClient {
      * @return the active model, or empty when T07 has none.
      */
     Optional<Map<String, Object>> findActiveEvaluatorModel();
+
+    /**
+     * One page of runs as T07 sent them.
+     *
+     * @param items the runs of the page, never null.
+     * @param total the runs across every page.
+     */
+    record RunsPage(List<Map<String, Object>> items, long total) {
+    }
 }

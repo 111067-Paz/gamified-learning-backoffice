@@ -2,8 +2,9 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.model;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,11 +15,13 @@ import java.util.UUID;
 public interface LlmModelService {
 
     /**
-     * Lists the deployed evaluator models.
+     * Lists the deployed evaluator models, one page of the list T07 returns.
+     * The order T07 documents (by slot) is preserved.
      *
-     * @return the model list, never null.
+     * @param query page and size requested, the default size is 10.
+     * @return the page envelope, never null.
      */
-    List<LlmModelDto> getModels();
+    PageDto<LlmModelDto> getModels(PageQueryDto query);
 
     /**
      * Returns the evaluator model currently active, if any.

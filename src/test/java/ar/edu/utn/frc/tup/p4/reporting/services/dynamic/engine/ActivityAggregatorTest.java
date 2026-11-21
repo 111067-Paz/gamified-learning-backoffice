@@ -618,4 +618,24 @@ class ActivityAggregatorTest {
         // Null course sorts first due to nullsFirst
         assertEquals(null, rows.get(0).getDimensions().get(COURSE));
     }
+
+    @Test
+    @DisplayName("aggregate - a student without course among the population never breaks the attempts of others")
+    void aggregate_studentWithoutCourseInPopulation_countsTheOthersWithoutNpe() {
+        // GIVEN: an attempt always has a course, but a snapshot may not
+        List<ReportMetric> metrics = List.of(ACTIVE_STUDENTS, WEEKLY_ACTIVITY, APPROVAL_RATE, RESOLUTION_PACE);
+        List<StudentSnapshot> students = List.of(student(null, "s-1", GREEN), student("c-a", "s-2", RED));
+        Stream<AttemptFact> facts = Stream.of(
+                fact("c-a", "s-1", MID_SEPTEMBER),
+                fact("c-a", "s-2", MID_SEPTEMBER),
+                attempt("c-a", "s-2", MID_SEPTEMBER).challengeId("ch-2").build());
+
+        // WHEN: grouped by week, so groups come only from matched attempts
+        List<ReportRowDto> rows = aggregator.aggregate(plan(metrics, List.of(WEEK)), students, facts);
+
+        // THEN: s-1 of c-a is not the course-less snapshot, so only s-2 counts
+        assertEquals(1, rows.size());
+        assertColumn(rows, ACTIVE_STUDENTS, "1");
+        assertColumn(rows, APPROVAL_RATE, "100");
+    }
 }

@@ -49,6 +49,18 @@ public class T02ClientProperties {
     @NotBlank
     private String membershipScope = "course.teaching-membership.read";
 
+    /** Scope that course-service checks on the read of a cohort (course verification). */
+    @NotBlank
+    private String cohortScope = "course.cohorts.read";
+
+    /** Read of a cohort under the base path, by {courseCohortId}. */
+    @NotBlank
+    private String cohortPath = "/course-cohorts/{courseCohortId}";
+
+    /** Paginated read of an organization's cohorts under the base path. */
+    @NotBlank
+    private String organizationCohortsPath = "/course-cohorts/by-organization";
+
     /** Scope that course-service checks on the cohort configuration read. */
     @NotBlank
     private String courseConfigScope = "course.parameters.read";

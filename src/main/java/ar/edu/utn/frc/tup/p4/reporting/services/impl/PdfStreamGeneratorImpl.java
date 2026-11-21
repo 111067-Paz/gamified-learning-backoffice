@@ -15,7 +15,6 @@ import com.lowagie.text.pdf.PdfWriter;
 import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -28,7 +27,8 @@ import java.util.Objects;
  * Known limit: Helvetica is not embedded and uses WinAnsi (Latin-1), so
  * characters outside it (emoji, CJK, some symbols) are dropped from cells.
  * A report that carries its information gets a cover and a footer: see
- * {@link PdfReportCover} and {@link PdfReportFooter}.
+ * {@link PdfReportCover} and {@link PdfReportFooter}; one whose layout is
+ * readable draws its table with {@link PdfReadableTable}.
  */
 @Service
 @NoArgsConstructor
@@ -87,6 +87,11 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
             if (meta != null) {
                 PdfReportCover.add(document, meta);
             }
+            if (meta != null && meta.tableLayout().readable()) {
+                document.add(PdfReadableTable.build(textsOf(headers), rowsOf(rows),
+                        meta.tableLayout(), ReportTexts.of(meta.language())));
+                return;
+            }
             final int columnCount = resolveColumnCount(headers, rows);
             if (columnCount == 0 || rows == null
                     || rows.stream().noneMatch(Objects::nonNull)) {
@@ -94,7 +99,7 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
                 // document with no pages.
                 document.add(new Paragraph(NO_RECORDS));
             } else {
-                document.add(buildTable(headers, rows, columnCount));
+                document.add(buildTable(headers, rows, columnCount, meta));
             }
         } catch (DocumentException e) {
             throw new IOException("Failed to generate PDF document", e);
@@ -142,12 +147,14 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
 
     private static PdfPTable buildTable(final List<String> headers,
                                         final List<List<String>> rows,
-                                        final int columnCount) {
+                                        final int columnCount,
+                                        final ExportReportMeta meta) {
         final PdfPTable table = new PdfPTable(columnCount);
         table.setWidthPercentage(PdfStyle.FULL_WIDTH);
         table.setSpacingBefore(TABLE_SPACING);
+        PdfTableCellStyler.applyColumnWidths(table, meta, columnCount);
         addHeaderRow(table, headers);
-        addDataRows(table, rows, columnCount);
+        addDataRows(table, rows, columnCount, meta);
         return table;
     }
 
@@ -166,15 +173,16 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
 
     private static void addDataRows(final PdfPTable table,
                                     final List<List<String>> rows,
-                                    final int columnCount) {
+                                    final int columnCount,
+                                    final ExportReportMeta meta) {
         if (rows == null) {
             return;
         }
-        final Font dataFont = FontFactory.getFont(FontFactory.HELVETICA,
-                DATA_FONT_SIZE, Color.BLACK);
+        final PdfTableCellStyler styler =
+                PdfTableCellStyler.from(meta, DATA_FONT_SIZE);
         for (List<String> row : rows) {
             if (row != null) {
-                addDataRow(table, row, columnCount, dataFont);
+                addDataRow(table, row, columnCount, styler);
             }
         }
     }
@@ -182,9 +190,10 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
     private static void addDataRow(final PdfPTable table,
                                    final List<String> row,
                                    final int columnCount,
-                                   final Font dataFont) {
+                                   final PdfTableCellStyler styler) {
         for (int i = 0; i < columnCount; i++) {
-            table.addCell(dataCell(i < row.size() ? row.get(i) : "", dataFont));
+            final String raw = i < row.size() ? row.get(i) : "";
+            table.addCell(dataCell(raw, styler));
         }
     }
 
@@ -196,11 +205,22 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
         return cell;
     }
 
-    private static PdfPCell dataCell(final String text, final Font font) {
-        final PdfPCell cell = new PdfPCell(new Phrase(textOf(text), font));
+    private static PdfPCell dataCell(final String text,
+                                     final PdfTableCellStyler styler) {
+        final String display = styler.formatText(textOf(text));
+        final PdfPCell cell = new PdfPCell(
+                new Phrase(display, styler.fontFor(display)));
         cell.setBorderColor(PdfStyle.BORDER_COLOR);
         cell.setPadding(DATA_PADDING);
         return cell;
+    }
+
+    private static List<String> textsOf(final List<String> headers) {
+        return headers == null ? List.of() : headers;
+    }
+
+    private static List<List<String>> rowsOf(final List<List<String>> rows) {
+        return rows == null ? List.of() : rows;
     }
 
     private static String textOf(final String value) {

@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.calibration.LlmCalibrationException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -9,7 +11,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -22,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -64,33 +70,66 @@ class LlmCalibrationRunControllerTest {
     }
 
     @Test
-    @DisplayName("GET /golden-set/runs returns 200 with the runs exactly as T07 sent them, in its order")
+    @DisplayName("GET /golden-set/runs returns 200 with the page envelope and the runs exactly as T07 sent them")
     void listRuns_runsExist_returns200WithEveryField() throws Exception {
         // GIVEN
-        when(calibrationService.getRuns()).thenReturn(List.of(
+        when(calibrationService.getRuns(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(
                 Map.of("run_id", "r-2", "mae_final", 2.1, "extra", Map.of("kept", true)),
-                Map.of("run_id", "r-1")));
+                Map.of("run_id", "r-1")), 0, 10));
 
         // WHEN / THEN the keys keep the name T07 gave them
         mockMvc.perform(get(RUNS_URL))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].run_id").value("r-2"))
-                .andExpect(jsonPath("$[0].mae_final").value(2.1))
-                .andExpect(jsonPath("$[0].extra.kept").value(true))
-                .andExpect(jsonPath("$[1].run_id").value("r-1"));
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].run_id").value("r-2"))
+                .andExpect(jsonPath("$.content[0].mae_final").value(2.1))
+                .andExpect(jsonPath("$.content[0].extra.kept").value(true))
+                .andExpect(jsonPath("$.content[1].run_id").value("r-1"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.total_elements").value(2))
+                .andExpect(jsonPath("$.total_pages").value(1));
     }
 
     @Test
-    @DisplayName("GET /golden-set/runs returns 200 with an empty array when T07 has no runs")
-    void listRuns_noRuns_returns200WithEmptyArray() throws Exception {
+    @DisplayName("GET /golden-set/runs returns 200 with an empty page when T07 has no runs")
+    void listRuns_noRuns_returns200WithEmptyPage() throws Exception {
         // GIVEN
-        when(calibrationService.getRuns()).thenReturn(List.of());
+        when(calibrationService.getRuns(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 10));
 
         // WHEN / THEN
         mockMvc.perform(get(RUNS_URL))
                 .andExpect(status().isOk())
-                .andExpect(content().json("[]"));
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.total_elements").value(0))
+                .andExpect(jsonPath("$.total_pages").value(0));
+    }
+
+    @Test
+    @DisplayName("GET /golden-set/runs binds page and size into the query passed to the service")
+    void listRuns_pageAndSizeParams_bindsTheQuery() throws Exception {
+        // GIVEN
+        when(calibrationService.getRuns(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 2, 3));
+        ArgumentCaptor<PageQueryDto> captor = ArgumentCaptor.forClass(PageQueryDto.class);
+
+        // WHEN
+        mockMvc.perform(get(RUNS_URL).param("page", "2").param("size", "3")).andExpect(status().isOk());
+
+        // THEN
+        verify(calibrationService).getRuns(captor.capture());
+        assertEquals(2, captor.getValue().resolvedPage());
+        assertEquals(3, captor.getValue().resolvedSize(10));
+    }
+
+    @ParameterizedTest(name = "{0}={1} -> 400")
+    @CsvSource({"size,101", "size,0", "size,-1", "size,abc", "page,-1", "page,abc", "page,1000001"})
+    @DisplayName("GET /golden-set/runs rejects invalid paging with 400 problem+json before calling the service")
+    void listRuns_invalidPaging_returns400ProblemJson(String name, String value) throws Exception {
+        // GIVEN / WHEN / THEN
+        mockMvc.perform(get(RUNS_URL).param(name, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(calibrationService);
     }
 
     @Test
@@ -209,7 +248,7 @@ class LlmCalibrationRunControllerTest {
     @DisplayName("GET /golden-set/runs answers 503 ErrorApi while T07 is unavailable")
     void listRuns_t07Unavailable_returns503WithErrorApi() throws Exception {
         // GIVEN
-        when(calibrationService.getRuns())
+        when(calibrationService.getRuns(any(PageQueryDto.class)))
                 .thenThrow(new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, "T07 is unavailable"));
 
         // WHEN / THEN

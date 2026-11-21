@@ -6,6 +6,10 @@
 ## Corte de la documentación
 
 Los capítulos 01 a 12 están contrastados con `develop` al **02/11/2026**, commit `cc5c1dfb`. El
+17/11/2026 (commit `c0b96ed3`) se contrastaron de nuevo, con el código como fuente de la verdad, las
+rutas y roles de `05-endpoints.md`, los defaults de variables de `09-despliegue.md` y
+`DEVELOPMENT.md`, las migraciones de `04-modelo-datos.md` y las rutas anónimas; lo demás conserva el
+corte del 02/11. El
 merge no acredita que una funcionalidad esté desplegada ni que sus flags estén activos. El
 registro de avances, brechas y PR pendientes, con el corte histórico del 27/10 (`303c837a`), está
 en [`docs/14-avances-y-pendientes.md`](docs/14-avances-y-pendientes.md).
@@ -54,6 +58,15 @@ en [`docs/14-avances-y-pendientes.md`](docs/14-avances-y-pendientes.md).
 | Avances desde la última actualización y pendientes de implementación | `docs/14-avances-y-pendientes.md` |
 | Compilar, testear, ejecutar | `skills/SKILL-build-test.md` |
 | Reglas que NUNCA se deben violar | `rules/RULES-invariantes.md` (leer siempre) |
+
+## Proyección de auditoría de cursos
+
+`CourseEventConsumer` proyecta cinco eventos de `courses.events` hacia `audit_entry`, antes del
+switch de conteos de archivado y con `audit.course-events.enabled=true` por defecto. Tipos,
+deduplicación (`courses-audit-consumer` y clave única de origen), reintentos y DLT en
+[08 — Eventos con Kafka](docs/08-eventos-kafka.md#proyección-de-auditoría-de-cursos).
+Los límites del historial y la consulta previa al despliegue están en el
+[plan de auditoría, Fase 3](../Task/plan-auditoria-admin.md#fase-3--cursos-camino-b-lo-que-ya-llega-por-coursesevents-m).
 
 ## Planes vivos (fuera de `docs/backend/`)
 

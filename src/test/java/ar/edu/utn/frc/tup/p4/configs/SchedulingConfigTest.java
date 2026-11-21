@@ -59,8 +59,8 @@ class SchedulingConfigTest {
             .withUserConfiguration(SchedulingConfig.class);
 
     @Test
-    @DisplayName("Without SCHEDULING_POOL_SIZE the scheduled tasks share five threads, one per task")
-    void taskScheduler_variableMissing_runsFiveThreads() throws IOException {
+    @DisplayName("Without SCHEDULING_POOL_SIZE the scheduled tasks share six threads, one per task")
+    void taskScheduler_variableMissing_runsSixThreads() throws IOException {
         // GIVEN
         ApplicationContextRunner production = runner.withPropertyValues(schedulingProperties());
 
@@ -69,7 +69,7 @@ class SchedulingConfigTest {
             // THEN
             assertThat(context).hasNotFailed();
             ThreadPoolTaskScheduler scheduler = context.getBean(ThreadPoolTaskScheduler.class);
-            assertThat(scheduler.getScheduledThreadPoolExecutor().getCorePoolSize()).isEqualTo(5);
+            assertThat(scheduler.getScheduledThreadPoolExecutor().getCorePoolSize()).isEqualTo(6);
         });
     }
 

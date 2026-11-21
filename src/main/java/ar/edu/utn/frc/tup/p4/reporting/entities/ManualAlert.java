@@ -94,4 +94,11 @@ public class ManualAlert {
     /** Fingerprint of the request: tells a replay from a reused key. */
     @Column(name = "request_hash", nullable = false, updatable = false, length = REQUEST_HASH_LENGTH)
     private String requestHash;
+
+    /**
+     * When an ADMIN took the alert out of the lists; null while it is listed.
+     * The notices already sent are never retracted.
+     */
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
 }

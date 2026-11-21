@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
 import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import java.util.List;
@@ -19,6 +21,7 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -62,11 +65,11 @@ public class LlmProviderControllerSecurityTest {
     public void listProviders_whenRoleIsAdmin_shouldSucceed() {
         // GIVEN
         GatewayIdentityTestSupport.authenticateWith("ROLE_ADMIN");
-        when(providerService.getProviders()).thenReturn(List.of());
+        when(providerService.getProviders(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 10));
 
         // WHEN & THEN
-        assertDoesNotThrow(() -> controller.listProviders());
-        verify(providerService).getProviders();
+        assertDoesNotThrow(() -> controller.listProviders(new PageQueryDto()));
+        verify(providerService).getProviders(any(PageQueryDto.class));
     }
 
     @Test
@@ -76,7 +79,7 @@ public class LlmProviderControllerSecurityTest {
         GatewayIdentityTestSupport.authenticateWith("ROLE_PROFESSOR");
 
         // WHEN & THEN
-        assertThrows(PermissionDeniedException.class, () -> controller.listProviders());
+        assertThrows(PermissionDeniedException.class, () -> controller.listProviders(new PageQueryDto()));
         verifyNoInteractions(providerService);
     }
 
@@ -87,7 +90,7 @@ public class LlmProviderControllerSecurityTest {
         GatewayIdentityTestSupport.authenticateWith("ROLE_STUDENT");
 
         // WHEN & THEN
-        assertThrows(PermissionDeniedException.class, () -> controller.listProviders());
+        assertThrows(PermissionDeniedException.class, () -> controller.listProviders(new PageQueryDto()));
         verifyNoInteractions(providerService);
     }
 
@@ -97,7 +100,7 @@ public class LlmProviderControllerSecurityTest {
         // GIVEN: empty context
 
         // WHEN & THEN
-        assertThrows(PermissionDeniedException.class, () -> controller.listProviders());
+        assertThrows(PermissionDeniedException.class, () -> controller.listProviders(new PageQueryDto()));
         verifyNoInteractions(providerService);
     }
 }

@@ -32,4 +32,8 @@ public class T01OrganizationDto {
 
     /** ACTIVE or SUSPENDED: any of them is answered. */
     private String status;
+
+    /** Optional logo URL or data URL published by Tema 01. */
+    @JsonProperty("logo_url")
+    private String logoUrl;
 }

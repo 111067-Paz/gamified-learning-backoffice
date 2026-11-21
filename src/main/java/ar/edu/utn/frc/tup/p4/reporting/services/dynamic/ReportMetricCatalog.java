@@ -55,6 +55,10 @@ public final class ReportMetricCatalog {
         define(ReportMetric.APPROVAL_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.FAILURE_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.AVG_RESOLUTION_TIME, CHALLENGES_TEAM, Rule.CONTRACT, null);
+        // The attempt summary of Practicals (T05) also carries the tutor
+        // usage as an interaction count (the endpoint LATE_SUBMISSIONS
+        // reads). When the PO defines this percentage and its denominator,
+        // that is the source to read, not the T03 events below.
         define(ReportMetric.AI_TUTOR_USAGE, CHALLENGES_TEAM, Rule.NOT_PROVIDED,
                 "The T03 contract (challenge-engine-kafka-events v1) does not carry usoTutorIa "
                         + "or cantidadConsultasIa.");
@@ -67,7 +71,7 @@ public final class ReportMetricCatalog {
         define(ReportMetric.SURVEY_ABSTENTIONS, COURSES_TEAM, Rule.CONTRACT, surveyNote());
         define(ReportMetric.PROMOTION_RATE, COURSES_TEAM, Rule.CONTRACT, outcomeNote());
         define(ReportMetric.DROPOUT_RATE, COURSES_TEAM, Rule.CONTRACT, outcomeNote());
-        define(ReportMetric.LATE_SUBMISSIONS, PRACTICE_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.LATE_SUBMISSIONS, PRACTICE_TEAM, Rule.CONTRACT, practiceNote());
         for (ReportMetric metric : ReportMetric.values()) {
             if (!BASE.containsKey(metric)) {
                 throw new IllegalStateException("The catalog has no entry for " + metric);
@@ -105,6 +109,20 @@ public final class ReportMetricCatalog {
                 + "least PAR-18 enrollments were validated. Both are a percentage of the validated "
                 + "enrollments of the cohort. Without grouping, the total adds up only the cohorts that show "
                 + "their values. The period of the report does not apply.";
+    }
+
+    // Late submissions are the count Practicals keeps for each course.
+    /**
+     * Note of the late submissions.
+     *
+     * @return the warning about the refresh and the period
+     */
+    private static String practiceNote() {
+        return "Counts the attempts submitted after their deadline, as Practicals counts them for each "
+                + "course. The figure is refreshed every few minutes and covers the whole course, so the "
+                + "period of the report does not apply, and it can only be grouped by course. A course "
+                + "without attempts shows empty cells. Without grouping, the total adds up the courses "
+                + "that have figures.";
     }
 
     /**

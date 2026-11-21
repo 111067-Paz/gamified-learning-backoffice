@@ -91,8 +91,11 @@ class T01OrganizationClientConfigTest {
         runner.run(context -> {
             // THEN
             T01OrganizationClientProperties properties = context.getBean(T01OrganizationClientProperties.class);
-            assertThat(properties.getBasePath()).isEqualTo("/api/users");
-            assertThat(properties.getAudience()).isEqualTo("users-service");
+            T01UsersClientProperties users = context.getBean(T01UsersClientProperties.class);
+            assertThat(users.getBasePath()).isEqualTo("/api/users");
+            assertThat(users.getAudience()).isEqualTo("users-service");
+            assertThat(users.getReadTimeoutMs()).isEqualTo(3_000L);
+            assertThat(users.getMaxReadAttempts()).isEqualTo(2);
             assertThat(properties.getScope()).isEqualTo("users.organizations.read");
             assertThat(properties.getOrganizationPath()).isEqualTo("/organizations/{organizationId}");
             assertThat(properties.getCacheTtl()).isEqualTo(Duration.ofMinutes(10));

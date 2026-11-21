@@ -7,9 +7,11 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
@@ -21,6 +23,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryReportAssembler.ExternalContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -29,9 +32,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -52,6 +59,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Longest message a failed job can store: the size of its error_message column. */
     private static final int ERROR_MESSAGE_MAX_LENGTH = 500;
+
+    /** Legacy role the requester is rechecked with. */
+    private static final String ADMIN_ROLE = "ADMIN";
 
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
@@ -88,6 +98,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Builds the title, logo and facts a report file shows around its table. */
     private final ExportReportMetaFactory reportMetaFactory;
+
+    /** Enriches ORGANIZATION_SUMMARY exports with institutional KPIs and roster counts. */
+    private final OrganizationSummaryReportAssembler organizationSummaryAssembler;
 
     /**
      * {@inheritDoc}
@@ -176,13 +189,27 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     // The worker has no JWT of the person: it asks the evaluator with the actor
     // and the organization the job persisted, in sensitive mode, so a stale
-    // cache grace or a Users outage denies instead of allowing.
+    // cache grace or a Users outage denies instead of allowing. The organization
+    // summary is rechecked with the permission it was requested with: one from
+    // the platform has no organization, as the session that asked for it.
     private void revalidateRequester(final ExportJob job) {
         UUID requesterId = parseUuid(job.getRequesterId());
+        if (OrganizationSummaryExportService.PLATFORM_REQUESTER_ROLE.equals(job.getRequesterRole())) {
+            AuthzIdentity platform = new AuthzIdentity(requesterId, null, Set.of(ADMIN_ROLE), false,
+                    requesterId != null, null, null, null);
+            permissionEvaluator.require(platform, BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ,
+                    new String[] {ADMIN_ROLE}, true);
+            return;
+        }
         AuthzIdentity identity = new AuthzIdentity(requesterId, job.getOrganizationId(),
                 job.getRequesterRole() == null ? Set.of() : Set.of(job.getRequesterRole()), false, requesterId != null, null, null, null);
+        if (job.getExportType() == ExportType.ORGANIZATION_SUMMARY) {
+            permissionEvaluator.require(identity, BackofficePermissions.ORGANIZATION_REPORTS_READ,
+                    new String[] {ADMIN_ROLE}, true);
+            return;
+        }
         permissionEvaluator.require(identity, BackofficePermissions.REPORTS_WRITE,
-                new String[] {"ADMIN", "PROFESSOR"}, true);
+                new String[] {ADMIN_ROLE, "PROFESSOR"}, true);
     }
 
     private static UUID parseUuid(final String value) {
@@ -211,17 +238,87 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         // T01: ask for both outside of that transaction as well.
         final ExportReportMeta.Organization organization =
                 reportMetaFactory.findOrganization(job);
+        if (job.getExportType() == ExportType.ORGANIZATION_SUMMARY) {
+            return readOrganizationSummaryTable(job, generatedAt, organization,
+                    readTx, scope);
+        }
         return readTx.execute(status -> {
             tenantContext.apply(scope);
             final ExportTable table = job.getExportType() == ExportType.DYNAMIC_METRICS
                     ? datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()),
                             scope, minimumSample)
-                    : ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
-                            datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
-                                    filterCodec.toFilter(job.getFilters()), job.getOrganizationId()));
-            return table.withMeta(reportMetaFactory.build(job, generatedAt, table.rows().size(),
-                    organization));
+                    : ExportTable.of(datasetFormatter.getHeaders(job.getExportType(), job.getLanguage()),
+                            readRows(job, generatedAt));
+            return table.withMeta(reportMetaFactory.build(job, generatedAt, table, organization,
+                    filterCodec.toFilter(job.getFilters())));
         });
+    }
+
+    private ExportTable readOrganizationSummaryTable(
+            final ExportJob job,
+            final OffsetDateTime generatedAt,
+            final ExportReportMeta.Organization organization,
+            final TransactionTemplate readTx,
+            final ReportScope scope) {
+        final OrganizationSummaryFiltersDto summary =
+                OrganizationSummaryColumn.fromColumn(job.getFilters());
+        final List<CourseSummaryItemDto> selected =
+                OrganizationSummaryRows.select(summary);
+        final ExternalContext context = organizationSummaryAssembler
+                .loadExternalContext(job.getOrganizationId());
+        final ZoneId zone = organizationSummaryAssembler.resolveZone(context);
+
+        Map<String, Integer> enrolled = Map.of();
+        boolean rosterAvailable = false;
+        try {
+            enrolled = readTx.execute(status -> {
+                tenantContext.apply(scope);
+                return organizationSummaryAssembler.countEnrolledByCourse(
+                        job.getOrganizationId(), selected);
+            });
+            rosterAvailable = true;
+        } catch (RuntimeException ex) {
+            log.warn("Could not query cohort_roster for organization {}: {}",
+                    job.getOrganizationId(), ex.getMessage());
+        }
+
+        final List<CourseSummaryItemDto> enrichedCourses =
+                organizationSummaryAssembler.mergeEnrollment(
+                        selected, enrolled, rosterAvailable);
+        final OffsetDateTime effectiveTime = generatedAt != null
+                ? generatedAt : OffsetDateTime.now(ZoneOffset.UTC);
+        final LocalDate today = effectiveTime.atZoneSameInstant(zone)
+                .toLocalDate();
+        final ReportTexts texts = ReportTexts.of(job.getLanguage());
+        final List<List<String>> rows = OrganizationSummaryRows.toRows(
+                enrichedCourses, today, texts);
+        final ExportReportMeta baseMeta = reportMetaFactory.build(
+                job, generatedAt, enrichedCourses.size(), organization);
+        final OrganizationSummaryFiltersDto selectedSummary =
+                OrganizationSummaryFiltersDto.builder()
+                        .from(summary.getFrom())
+                        .to(summary.getTo())
+                        .courses(enrichedCourses)
+                        .build();
+        final ExportReportMeta enrichedMeta = organizationSummaryAssembler
+                .enrichMeta(baseMeta, selectedSummary, context, effectiveTime);
+        return ExportTable.of(OrganizationSummaryRows.localizedHeaders(texts), rows)
+                .withMeta(enrichedMeta);
+    }
+
+    /** Forwards persisted ordering only to the administrative audit dataset.
+     * @param job persisted export job
+     * @param generatedAt file generation instant
+     * @return rows in the report's database order
+     */
+    private List<List<String>> readRows(final ExportJob job, final OffsetDateTime generatedAt) {
+        if (job.getExportType() == ExportType.PARAMETERS_AUDIT) {
+            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                    filterCodec.toFilter(job.getFilters()), filterCodec.toSort(job.getFilters()),
+                    job.getOrganizationId(), job.getLanguage());
+        }
+        return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                filterCodec.toFilter(job.getFilters()), null, job.getOrganizationId(), job.getLanguage());
     }
 
     private void publishExportReadyEvent(final ExportJob job) {

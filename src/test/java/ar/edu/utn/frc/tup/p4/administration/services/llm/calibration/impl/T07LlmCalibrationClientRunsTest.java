@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.configs.llm.client.T07ClientProperties;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.calibration.LlmCalibrationException;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient.RunsPage;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07ErrorTranslator;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07RestClientFactory;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
@@ -92,9 +93,16 @@ class T07LlmCalibrationClientRunsTest {
             }
             """;
 
+    /** First page of ten runs, as the Backoffice asks T07 for it. */
+    private static final String RUNS_PAGE = RUNS + "?limit=10&offset=0";
+
+    /** Five runs "r-0".."r-4" as a bare array, the answer of a T07 that ignores the paging. */
+    private static final String FIVE_RUNS = "[{\"run_id\": \"r-0\"}, {\"run_id\": \"r-1\"}, {\"run_id\": \"r-2\"},"
+            + " {\"run_id\": \"r-3\"}, {\"run_id\": \"r-4\"}]";
+
     /** The three run operations, so the error mapping is checked on each. */
     enum Operation {
-        LIST(() -> get(urlEqualTo(RUNS)), T07LlmCalibrationClient::findRuns),
+        LIST(() -> get(urlEqualTo(RUNS_PAGE)), client -> client.findRunsPage(10, 0)),
         START(() -> post(urlEqualTo(RUNS)), client -> client.startRun(null)),
         DETAIL(() -> get(urlEqualTo(RUN)), client -> client.findRun(RUN_ID));
 
@@ -259,6 +267,128 @@ class T07LlmCalibrationClientRunsTest {
         // THEN
         assertEquals(1, runs.size());
         gateway.verify(2, getRequestedFor(urlEqualTo(RUNS)));
+    }
+
+    @Test
+    @DisplayName("A page is asked with the limit and offset and read from items and total")
+    void findRunsPage_t07Paginates_sendsLimitAndOffsetAndReadsItemsAndTotal() {
+        // GIVEN T07 answers the second page of two runs out of five
+        gateway.stubFor(get(urlEqualTo(RUNS + "?limit=2&offset=2")).willReturn(okJson(
+                "{\"items\": [" + RUN_JSON + ", {\"run_id\": \"r-2\"}], \"total\": 5, \"limit\": 2, \"offset\": 2}")));
+
+        // WHEN
+        RunsPage page = client.findRunsPage(2, 2);
+
+        // THEN the runs are T07's and the total is the one of T07, not the size of the page
+        assertEquals(2, page.items().size());
+        assertEquals("COMPLETED", page.items().get(0).get("status"));
+        assertEquals("r-2", page.items().get(1).get("run_id"));
+        assertEquals(5, page.total());
+        gateway.verify(1, getRequestedFor(urlEqualTo(RUNS + "?limit=2&offset=2"))
+                .withHeader("Authorization", equalTo("Bearer tok-1")));
+    }
+
+    @Test
+    @DisplayName("A T07 that ignores the paging and answers a bare array is cut here with the right total")
+    void findRunsPage_t07AnswersBareArray_slicesLocally() {
+        // GIVEN T07 ignores limit and offset and answers the five runs
+        gateway.stubFor(get(urlEqualTo(RUNS + "?limit=2&offset=2")).willReturn(okJson(FIVE_RUNS)));
+
+        // WHEN
+        RunsPage page = client.findRunsPage(2, 2);
+
+        // THEN
+        assertEquals(List.of("r-2", "r-3"), page.items().stream().map(run -> run.get("run_id")).toList());
+        assertEquals(5, page.total());
+    }
+
+    @Test
+    @DisplayName("An items wrapper without total is the whole list: it is cut here too")
+    void findRunsPage_itemsWithoutTotal_slicesLocally() {
+        // GIVEN T07 answers an items object without total
+        gateway.stubFor(get(urlEqualTo(RUNS + "?limit=2&offset=4")).willReturn(okJson(
+                "{\"items\": " + FIVE_RUNS + "}")));
+
+        // WHEN
+        RunsPage page = client.findRunsPage(2, 4);
+
+        // THEN the last page has the one run left
+        assertEquals(List.of("r-4"), page.items().stream().map(run -> run.get("run_id")).toList());
+        assertEquals(5, page.total());
+    }
+
+    @Test
+    @DisplayName("A page past the end of a whole list is empty and keeps the total")
+    void findRunsPage_offsetPastTheEnd_returnsEmptyItemsWithTotal() {
+        // GIVEN T07 ignores the paging and answers the five runs
+        gateway.stubFor(get(urlEqualTo(RUNS + "?limit=10&offset=50")).willReturn(okJson(FIVE_RUNS)));
+
+        // WHEN
+        RunsPage page = client.findRunsPage(10, 50);
+
+        // THEN
+        assertTrue(page.items().isEmpty());
+        assertEquals(5, page.total());
+    }
+
+    @Test
+    @DisplayName("A page past the end answered by a paginating T07 is empty with its total")
+    void findRunsPage_t07PagePastTheEnd_returnsEmptyItemsWithTotal() {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(RUNS + "?limit=10&offset=50")).willReturn(okJson(
+                "{\"items\": [], \"total\": 12, \"limit\": 10, \"offset\": 50}")));
+
+        // WHEN
+        RunsPage page = client.findRunsPage(10, 50);
+
+        // THEN
+        assertTrue(page.items().isEmpty());
+        assertEquals(12, page.total());
+    }
+
+    @Test
+    @DisplayName("A 200 without a body is an empty page with no total")
+    void findRunsPage_noBody_returnsEmptyPage() {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(RUNS_PAGE)).willReturn(ok()));
+
+        // WHEN
+        RunsPage page = client.findRunsPage(10, 0);
+
+        // THEN
+        assertTrue(page.items().isEmpty());
+        assertEquals(0, page.total());
+    }
+
+    @ParameterizedTest(name = "body {0}")
+    @ValueSource(strings = {"{\"total\": 0}", "{\"items\": {}}", "[1, 2]", "\"runs\""})
+    @DisplayName("A page that is neither an array of objects nor an items wrapper maps to a 502")
+    void findRunsPage_unexpectedShape_throws502(String body) {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(RUNS_PAGE)).willReturn(okJson(body)));
+
+        // WHEN
+        LlmCalibrationException exception = assertThrows(LlmCalibrationException.class,
+                () -> client.findRunsPage(10, 0));
+
+        // THEN
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+        assertEquals(T07LlmCalibrationClient.UNREADABLE_RUNS_MESSAGE, exception.getReason());
+    }
+
+    @Test
+    @DisplayName("A page read answered 503 is retried once and then fails with 503")
+    void findRunsPage_t07Down_retriesOnceAndThrows503() {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(RUNS_PAGE)).willReturn(aResponse().withStatus(503)));
+
+        // WHEN
+        LlmCalibrationException exception = assertThrows(LlmCalibrationException.class,
+                () -> client.findRunsPage(10, 0));
+
+        // THEN
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        gateway.verify(2, getRequestedFor(urlEqualTo(RUNS_PAGE)));
     }
 
     @Test

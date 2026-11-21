@@ -30,16 +30,6 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ReportDatasetFormatter {
 
-    /** Readable columns of the cohort summary and teacher panel exports. */
-    private static final List<String> STUDENT_HEADERS = List.of("Alumno", "Curso", "Intentos", "Intentos aprobados",
-            "Intentos desaprobados", "Desafíos aprobados", "Desafíos desaprobados", "Vidas agotadas",
-            "Nivel de riesgo", "Última actividad");
-
-    /** Readable columns of the students at risk export. */
-    private static final List<String> RISK_HEADERS = List.of("Alumno", "Curso", "Nivel de riesgo", "Intentos",
-            "Intentos aprobados", "Intentos desaprobados", "Desafíos aprobados", "Desafíos desaprobados",
-            "Vidas agotadas", "Última actividad");
-
     /** Why the AI consumption export cannot be built yet. */
     static final String AI_NOT_AVAILABLE =
             "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
@@ -47,12 +37,6 @@ public class ReportDatasetFormatter {
     /** Why DYNAMIC_METRICS has no rows by type. */
     static final String DYNAMIC_NEEDS_DEFINITION =
             "DYNAMIC_METRICS export is built from its report definition: use getDynamicTable";
-
-    /** Label of a student whose name is unknown; the row number follows it. */
-    private static final String STUDENT_FALLBACK = "Alumno ";
-
-    /** Label of a course whose name is unknown. */
-    private static final String COURSE_FALLBACK = "Curso sin nombre";
 
     /** Query service for cohort and student summaries. */
     private final CohortSummaryQuery cohortSummaryQuery;
@@ -77,14 +61,27 @@ public class ReportDatasetFormatter {
      * @return list of column headers
      */
     public List<String> getHeaders(final ExportType type) {
+        return getHeaders(type, ReportTexts.DEFAULT_LANGUAGE);
+    }
+
+    /**
+     * Resolves headers for the requested export type, in the language of the report.
+     *
+     * @param type export type
+     * @param language es, en or pt; anything else gives Spanish
+     * @return list of column headers
+     */
+    public List<String> getHeaders(final ExportType type, final String language) {
         if (type == null) {
             return List.of();
         }
+        final ReportTexts texts = ReportTexts.of(language);
         return switch (type) {
-            case COHORT_SUMMARY, TEACHER_PANEL -> STUDENT_HEADERS;
-            case STUDENTS_AT_RISK -> RISK_HEADERS;
-            case PARAMETERS_AUDIT -> ParameterAuditRows.HEADERS;
+            case COHORT_SUMMARY, TEACHER_PANEL -> StudentRows.headers(texts, false);
+            case STUDENTS_AT_RISK -> StudentRows.headers(texts, true);
+            case PARAMETERS_AUDIT -> ParameterAuditRows.headersIn(texts);
             case AI_CONSUMPTION_METRICS, DYNAMIC_METRICS -> List.of();
+            case ORGANIZATION_SUMMARY -> OrganizationSummaryRows.HEADERS;
         };
     }
 
@@ -128,19 +125,37 @@ public class ReportDatasetFormatter {
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
                                       final AuditHistoryFilter auditFilter, final UUID organizationId) {
+        return getRows(type, courseId, generatedAt, auditFilter, null, organizationId);
+    }
+
+    // Builds rows with the persisted audit ordering (same package only).
+    final List<List<String>> getRows(final ExportType type, final String courseId,
+            final OffsetDateTime generatedAt, final AuditHistoryFilter auditFilter, final String auditSort, final UUID organizationId) {
+        return getRows(type, courseId, generatedAt, auditFilter, auditSort, organizationId,
+                ReportTexts.DEFAULT_LANGUAGE);
+    }
+
+    // Rows in the persisted audit order and the report language (package).
+    final List<List<String>> getRows(final ExportType type, final String courseId,
+            final OffsetDateTime generatedAt, final AuditHistoryFilter auditFilter, final String auditSort,
+            final UUID organizationId, final String language) {
         if (type == null) {
             return List.of();
         }
+        final ReportTexts texts = ReportTexts.of(language);
         return switch (type) {
-            case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false);
-            case STUDENTS_AT_RISK -> buildCohortRows(courseId, true);
-            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, organizationId);
+            case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false, organizationId, texts);
+            case STUDENTS_AT_RISK -> buildCohortRows(courseId, true, organizationId, texts);
+            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, auditSort, organizationId, language);
             case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
             case DYNAMIC_METRICS -> throw new UnsupportedOperationException(DYNAMIC_NEEDS_DEFINITION);
+            case ORGANIZATION_SUMMARY -> throw new UnsupportedOperationException(
+                    "ORGANIZATION_SUMMARY rows come from the job filters, not from the reporting read model");
         };
     }
 
-    private List<List<String>> buildCohortRows(final String courseId, final boolean onlyAtRisk) {
+    private List<List<String>> buildCohortRows(final String courseId, final boolean onlyAtRisk,
+                                               final UUID organizationId, final ReportTexts texts) {
         final List<List<String>> rows = new ArrayList<>();
         if (courseId == null) {
             return rows;
@@ -149,7 +164,7 @@ public class ReportDatasetFormatter {
         if (summaries == null) {
             return rows;
         }
-        final Map<String, String> studentNames = lookUpStudentNames(summaries);
+        final Map<String, String> studentNames = lookUpStudentNames(summaries, organizationId);
         final Map<String, String> courseLabels = new HashMap<>();
         int position = 1;
         for (StudentActivitySummaryDto s : summaries) {
@@ -158,17 +173,18 @@ public class ReportDatasetFormatter {
                 continue;
             }
             final String summaryCourse = s.getCourseId() != null ? s.getCourseId() : courseId;
-            final String student = studentLabel(s.getStudentId(), studentNames, position);
-            final String course = courseLabels.computeIfAbsent(summaryCourse, this::courseLabel);
+            final String student = studentLabel(s.getStudentId(), studentNames, position, texts);
+            final String course = courseLabels.computeIfAbsent(summaryCourse, id -> courseLabel(id, texts));
             rows.add(onlyAtRisk
-                    ? StudentRows.riskRow(s, student, course, engineProperties.getZoneId())
-                    : StudentRows.activityRow(s, student, course, engineProperties.getZoneId()));
+                    ? StudentRows.riskRow(s, student, course, engineProperties.getZoneId(), texts)
+                    : StudentRows.activityRow(s, student, course, engineProperties.getZoneId(), texts));
             position++;
         }
         return rows;
     }
 
-    private Map<String, String> lookUpStudentNames(final List<StudentActivitySummaryDto> summaries) {
+    private Map<String, String> lookUpStudentNames(final List<StudentActivitySummaryDto> summaries,
+                                                   final UUID organizationId) {
         final Set<String> studentIds = new LinkedHashSet<>();
         for (StudentActivitySummaryDto s : summaries) {
             if (s.getStudentId() != null) {
@@ -178,19 +194,19 @@ public class ReportDatasetFormatter {
         if (studentIds.isEmpty()) {
             return Map.of();
         }
-        final Map<String, String> names = nameResolver.studentNames(studentIds);
+        final Map<String, String> names = nameResolver.studentNames(studentIds, organizationId);
         return names != null ? names : Map.of();
     }
 
     private static String studentLabel(final String studentId, final Map<String, String> names,
-                                       final int position) {
+                                       final int position, final ReportTexts texts) {
         final String name = studentId != null ? names.get(studentId) : null;
-        return ExportCells.isUsableName(name) ? name : STUDENT_FALLBACK + position;
+        return ExportCells.isUsableName(name) ? name : texts.format("student.fallback", String.valueOf(position));
     }
 
-    private String courseLabel(final String courseId) {
+    private String courseLabel(final String courseId, final ReportTexts texts) {
         return nameResolver.courseName(courseId)
                 .filter(ExportCells::isUsableName)
-                .orElse(COURSE_FALLBACK);
+                .orElse(texts.get("course.fallback"));
     }
 }

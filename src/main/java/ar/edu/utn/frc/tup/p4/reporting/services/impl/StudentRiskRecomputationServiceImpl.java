@@ -16,6 +16,8 @@ import ar.edu.utn.frc.tup.p4.reporting.services.risk.RiskProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.risk.StudentRiskMetrics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,6 +74,9 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
 
     /** ModelMapper bean for entity to DTO transformations. */
     private final ModelMapper modelMapper;
+
+    /** Registry for operational metrics. */
+    private final MeterRegistry meterRegistry;
 
     /**
      * {@inheritDoc}
@@ -151,7 +156,11 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
                 && saved.getRiskLevel() == RiskLevel.RED;
 
         if (isTransitionToRed) {
-            publishStudentAtHighRiskEvent(saved, metrics, evaluationTime);
+            if (CanonicalUuids.isCanonical(saved.getStudentId())) {
+                publishStudentAtHighRiskEvent(saved, metrics, evaluationTime);
+            } else {
+                skipHighRiskEvent(saved);
+            }
         }
 
         return modelMapper.map(saved, StudentActivitySummaryDto.class);
@@ -181,6 +190,21 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         }
 
         return results;
+    }
+
+    /**
+     * Skips publishing when the student ID is not a canonical UUID.
+     *
+     * @param summary student activity summary entity
+     */
+    private void skipHighRiskEvent(StudentActivitySummary summary) {
+        Counter.builder("backoffice.notifications.skipped")
+                .tag("event_type", EVENT_TYPE_STUDENT_AT_HIGH_RISK)
+                .tag("reason", "non_uuid_student")
+                .register(meterRegistry)
+                .increment();
+        log.warn("Skipping {} notification: student ID is not a canonical UUID (course: {})",
+                EVENT_TYPE_STUDENT_AT_HIGH_RISK, summary.getCourseId());
     }
 
     /**

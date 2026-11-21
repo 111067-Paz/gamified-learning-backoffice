@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionR
 import ar.edu.utn.frc.tup.p4.administration.dtos.catalog.ParameterCatalogResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterCatalogService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
@@ -64,6 +65,7 @@ public class ParameterDefinitionController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
+    @ResolveAuditActor
     public ParameterDefinitionResponseDto createDefinition(
             @Valid @RequestBody ParameterDefinitionRequestDto request,
             @Parameter(hidden = true) @RequestHeader(value = "X-User-Id", required = false) String actorId) {

@@ -14,6 +14,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Query filters of the T01 audit history. Every field is optional; the
@@ -34,8 +35,9 @@ public class AuditQueryDto {
     /** Longest free text accepted. */
     public static final int MAX_TEXT_LENGTH = 100;
 
-    /** Sortable fields with an optional direction; case is ignored. */
-    public static final String SORT_PATTERN = "^(?i)(occurred_at|entity_key|actor_id)(,(asc|desc))?$";
+    /** Allowed sort values, any case; blank keeps the default order. */
+    public static final String SORT_PATTERN =
+            "^(?i)(\\s*|(occurred_at|entity_key|entity_name|actor_name|event_type|entity_type)(,(asc|desc))?)$";
 
     /** Audited resource, for example PAR-01. */
     @Schema(description = "Audited resource", example = "PAR-13")
@@ -55,6 +57,15 @@ public class AuditQueryDto {
             schema = @Schema(example = "PARAMETER_CHANGED"))
     private List<String> eventType;
 
+    /** Entity types to match, repeated or comma separated. */
+    @ArraySchema(arraySchema = @Schema(description = "Entity types; repeat the parameter or use commas"),
+            schema = @Schema(example = "GLOBAL_PARAMETER"))
+    private List<String> entityType;
+
+    /** Course associated with the audited action. */
+    @Schema(description = "Course UUID; malformed UUIDs return 400")
+    private UUID courseId;
+
     /** Lower bound of the time range. */
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Schema(description = "Start of the time range (ISO-8601 instant)", example = "2026-09-26T00:00:00Z")
@@ -67,18 +78,21 @@ public class AuditQueryDto {
 
     /**
      * Free text, matched in part and ignoring case against the parameter key,
-     * the parameter name and the author of each row.
+     * the stored entity label, actor name and reason.
      */
     @Size(max = MAX_TEXT_LENGTH, message = "q must have at most 100 characters")
     @Schema(description = "Free text matched in part, ignoring case, against the parameter key, "
-            + "its name and the author", example = "umbral")
+            + "its historical label, actor name and reason", example = "umbral")
     private String q;
 
     /** Order of the rows: field and optional direction, separated by a comma. */
-    @Pattern(regexp = SORT_PATTERN, message = "sort must be occurred_at, entity_key or actor_id, "
-            + "optionally followed by ,asc or ,desc")
-    @Schema(description = "Order of the rows: occurred_at, entity_key or actor_id, optionally followed by "
-            + ",asc or ,desc. Newest first (occurred_at,desc) by default", example = "entity_key,asc")
+    @Pattern(regexp = SORT_PATTERN, message = "sort must be one of occurred_at, entity_key, "
+            + "entity_name, actor_name, event_type or entity_type, optionally followed by ,asc or ,desc")
+    @Schema(description = "Order of the rows: occurred_at, entity_key, entity_name (the name the row shows, ordered "
+            + "ignoring case), actor_name, event_type or entity_type, optionally followed by ,asc or ,desc. "
+            + "Newest first (occurred_at,desc) by default. All sorting happens in the database; "
+            + "actor names ignore case with nulls last in both directions; sort_applied is always true",
+            example = "entity_name,asc")
     private String sort;
 
     /** Number of records requested in the page. */

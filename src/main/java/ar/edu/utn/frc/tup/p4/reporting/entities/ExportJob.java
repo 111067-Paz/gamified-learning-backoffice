@@ -40,6 +40,9 @@ public class ExportJob {
     /** Maximum character length for requester role. */
     private static final int REQUESTER_ROLE_LENGTH = 50;
 
+    /** Longest language code stored in {@code language}. */
+    private static final int LANGUAGE_LENGTH = 5;
+
     /** Maximum character length for course ID. */
     private static final int COURSE_ID_LENGTH = 100;
 
@@ -121,6 +124,10 @@ public class ExportJob {
     /** Timestamp when the job finished execution. */
     @Column(name = "completed_at")
     private OffsetDateTime completedAt;
+
+    /** Language of the texts around the table of the file: es, en or pt. */
+    @Column(name = "language", nullable = false, length = LANGUAGE_LENGTH)
+    private String language = "es";
 
     /**
      * Filters of a PARAMETERS_AUDIT export, as their wire names in JSON; null

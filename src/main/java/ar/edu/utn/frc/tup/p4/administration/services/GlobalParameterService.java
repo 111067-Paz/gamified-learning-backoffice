@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.administration.services;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 
 import java.util.List;
 import java.util.UUID;
@@ -17,10 +19,19 @@ public interface GlobalParameterService {
     String INSTITUTIONAL_DOMAINS_PARAMETER = "PAR-26";
 
     /**
-     * Returns the current catalog of parameters, without PAR-26 (the storage
-     * of SYS-06), which stays available by key.
-     *
-     * @return the current value and version of every listed parameter, never null
+     * Returns one page of the current catalog sorted by key, without PAR-26
+     * (SYS-06 storage, still readable by key). Organization overrides and
+     * owned definitions are resolved before slicing, so the totals only count
+     * the listed entries.
+     * @param query page and size; the size defaults to 100
+     * @return one page of the listed parameters, never null
+     */
+    PageDto<ParameterResponseDto> findAll(PageQueryDto query);
+
+    /**
+     * Returns the whole current catalog sorted by key, with the same entries
+     * as {@link #findAll(PageQueryDto)}: the bare array contract.
+     * @return every listed parameter, never null
      */
     List<ParameterResponseDto> findAll();
 
@@ -99,7 +110,16 @@ public interface GlobalParameterService {
      * Returns the historical version log for a given parameter key.
      *
      * @param key parameter identifier, e.g. "PAR-13"
-     * @return list of historical versions, ordered from newest to oldest
+     * @param query page and size; the size defaults to 10
+     * @return page of versions, newest first, each with its previous value
+     */
+    PageDto<ParameterHistoryResponseDto> findHistoryByKey(String key, PageQueryDto query);
+
+    /**
+     * Returns the whole version log of a key: the bare array contract.
+     *
+     * @param key parameter identifier, e.g. "PAR-13"
+     * @return every version, newest first, each with its previous value
      */
     List<ParameterHistoryResponseDto> findHistoryByKey(String key);
 }

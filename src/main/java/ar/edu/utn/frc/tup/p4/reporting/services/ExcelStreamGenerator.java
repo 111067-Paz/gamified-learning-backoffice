@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.List;
@@ -49,4 +51,13 @@ public interface ExcelStreamGenerator {
      * @return Excel XLSX binary content
      */
     byte[] generateExcelBytes(List<String> headers, List<List<String>> rows, Set<Integer> numericColumns);
+
+    /**
+     * Generates the workbook of a table in memory. A table that carries the
+     * information of its report gets the cover above and the note below.
+     *
+     * @param table headers, rows, numeric columns and report information
+     * @return Excel XLSX binary content
+     */
+    byte[] generateExcelBytes(ExportTable table);
 }
