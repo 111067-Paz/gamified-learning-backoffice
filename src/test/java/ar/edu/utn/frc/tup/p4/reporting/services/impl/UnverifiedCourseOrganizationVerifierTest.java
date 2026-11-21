@@ -7,6 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,15 +40,15 @@ class UnverifiedCourseOrganizationVerifierTest {
     }
 
     @Test
-    @DisplayName("Without course-service the courses of an organization cannot be read: 503")
-    void readOrganizationCourses_anyCourse_throwsUnavailable() {
+    @DisplayName("Without course-service the organization catalog cannot be listed: 503")
+    void listOrganizationCoursesForPeriod_anyPeriod_throwsUnavailable() {
         // GIVEN
         UnverifiedCourseOrganizationVerifier verifier = new UnverifiedCourseOrganizationVerifier();
 
         // WHEN
         ExternalServiceUnavailableException exception = assertThrows(ExternalServiceUnavailableException.class,
-                () -> verifier.readOrganizationCourses(List.of("40000000-0000-4000-8000-000000000004"),
-                        TestOrganizations.ORGANIZATION_ID));
+                () -> verifier.listOrganizationCoursesForPeriod(TestOrganizations.ORGANIZATION_ID,
+                        LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31)));
 
         // THEN
         assertEquals(503, exception.getStatusCode().value());
