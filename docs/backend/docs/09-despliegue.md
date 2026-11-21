@@ -220,6 +220,7 @@ casi nunca hace falta tocarlas; se listan para que el despliegue sepa qué puede
 | `T01_ORGANIZATION_SCOPE` / `T01_ORGANIZATION_PATH` | `users.organizations.read` / `/organizations/{organizationId}` | Scope y ruta con que se lee el nombre de la organización |
 | `T01_ORGANIZATION_CACHE_TTL` / `T01_ORGANIZATION_FAILURE_TTL` | `10m` / `1m` | Cuánto se conserva un nombre leído y cuánto no se vuelve a preguntar tras un fallo |
 | `T02_COHORT_SCOPE` / `T02_COHORT_PATH` | `course.cohorts.read` / `/course-cohorts/{courseCohortId}` | Scope y ruta con que se lee una cohorte en T02 |
+| `T02_ORGANIZATION_COHORTS_PATH` | `/course-cohorts/by-organization` | Catálogo paginado de cohortes de la organización que lee el informe de Plataforma (#432), con el mismo scope `T02_COHORT_SCOPE` |
 | `T05_BASE_PATH` / `T05_AUDIENCE` | `/api/practical-challenge` / `practical-challenge-service` | Cliente de Prácticos (T05): prefijo de rutas por el Gateway y audience del token |
 | `T05_SUMMARY_PATH` | `/courses/{courseId}/attempts/summary` | Ruta del resumen de intentos de un curso |
 | `T05_CONNECT_TIMEOUT_MS` / `T05_READ_TIMEOUT_MS` | `2000` / `5000` | Timeouts (ms) del cliente de T05 |
