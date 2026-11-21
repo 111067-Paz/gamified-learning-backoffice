@@ -350,10 +350,15 @@ es válido, `SystemSettingService` usa 7/30/180; si el servicio no existe o fall
 real en `params`.
 
 Catálogo cerrado de métricas: `ACTIVE_STUDENTS`, `WEEKLY_ACTIVITY`, `RESOLUTION_PACE`,
-`APPROVAL_RATE`, `FAILURE_RATE`, `AVG_RESOLUTION_TIME`, `AI_TUTOR_USAGE`, `XP_EARNED`,
+`APPROVAL_RATE`, `FAILURE_RATE`, `AVG_RESOLUTION_TIME`, `XP_EARNED`,
 `RISK_DISTRIBUTION`, `CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`, `PROMOTION_RATE`, `DROPOUT_RATE`, `LATE_SUBMISSIONS`.
-Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDED`.
+Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDED` (hoy ninguna responde
+`NOT_PROVIDED`: el valor sigue en el contrato por compatibilidad).
+
+`AI_TUTOR_USAGE` («Uso del tutor IA») se retiró del catálogo y `GET /reports/metrics` ya no lo lista. El valor
+sigue en el enum porque las plantillas y las exportaciones guardadas lo nombran: un reporte que lo pida lo recibe
+como métrica no disponible, igual que cualquier otra que no se puede calcular.
 
 **Métricas de promoción y abandono** (`PROMOTION_RATE`, `DROPOUT_RATE`): vienen de los conteos de estado
 académico final que Cursos agrega a `COURSE_COHORT_ARCHIVED` (`final_academic_status_counts`, código literal a
@@ -397,8 +402,6 @@ de cada curso conocido (`reporting.course_organization`) cada 30 minutos
 - El token de servicio lleva la organización del curso y pide el alcance
   `practical-challenge.course-attempt-summary.read` (`T05_SUMMARY_SCOPE`, el que ofrece T05); si T05 contesta
   401/403 o no responde, la corrida termina, queda en el log y la siguiente reintenta.
-- El mismo resumen de T05 trae el uso del tutor por cantidad de interacciones: cuando el PO defina qué es «Uso del
-  tutor IA» y su denominador, esa es la fuente (hoy la métrica sigue sin proveedor).
 
 **Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`): vienen del resumen de encuesta cerrada que publica Cursos

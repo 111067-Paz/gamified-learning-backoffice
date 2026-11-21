@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -86,12 +87,12 @@ class ReportMetricCatalogServiceImplTest {
         assertEquals(MetricAvailability.AVAILABLE, catalog.get(ReportMetric.APPROVAL_RATE).getAvailability());
         assertEquals(MetricAvailability.AWAITING_CONTRACT, catalog.get(ReportMetric.CSAT_SATISFIED_PCT).getAvailability());
         assertEquals(MetricAvailability.AWAITING_CONTRACT, catalog.get(ReportMetric.PROMOTION_RATE).getAvailability());
-        assertEquals(MetricAvailability.NOT_PROVIDED, catalog.get(ReportMetric.AI_TUTOR_USAGE).getAvailability());
+        assertFalse(catalog.containsKey(ReportMetric.AI_TUTOR_USAGE));
     }
 
     @Test
-    @DisplayName("Every metric of the allow-list is listed")
-    void listMetrics_anyRegistry_listsEveryMetric() {
+    @DisplayName("Every metric of the allow-list is listed, but the retired AI tutor usage")
+    void listMetrics_anyRegistry_listsEveryMetricButTheRetiredOne() {
         // GIVEN: an empty registry
         when(sourceContractRepository.findAllByOrderBySourceTeamAsc()).thenReturn(List.of());
 
@@ -99,7 +100,7 @@ class ReportMetricCatalogServiceImplTest {
         List<ReportMetricInfoDto> catalog = service.listMetrics();
 
         // THEN
-        assertEquals(ReportMetric.values().length, catalog.size());
+        assertEquals(ReportMetric.values().length - 1, catalog.size());
     }
 
     @Test
