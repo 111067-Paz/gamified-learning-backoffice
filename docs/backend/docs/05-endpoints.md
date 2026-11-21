@@ -56,9 +56,9 @@ el puerto de management, que no sale por el Gateway), `/v3/api-docs*` y `/swagge
 | LLM | `/llm/**` | 16 | `ADMIN` |
 | Contratos y frescura | `/reports/contracts`, `/reports/health/freshness`, `/reports/ingestion/events` | 3 | `ADMIN` |
 | Monitor de ingesta | `/reports/ingestion/overview`, `/failures`, `/history`, `/history/{id}` | 4 | `ADMIN` (`backoffice.ingestion.read`) |
-| Reportes dinámicos | `/reports/metrics`, `/reports/run`, `/reports/templates` | 7 | `ADMIN_OR_PROFESSOR` |
+| Reportes dinámicos | `/reports/metrics`, `/reports/run`, `/reports/templates` | 7 | `ADMIN_PROFESSOR_OR_GESTOR` |
 | Exportaciones | `/reports/exports` | 3 | `ADMIN_OR_PROFESSOR` |
-| Panel, KPIs y resumen global | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform`, `/reports/platform/overview`, `/reports/platform/teacher` | 5 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Panel, KPIs y resumen global | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform`, `/reports/platform/overview`, `/reports/platform/teacher` | 5 | `ADMIN_PROFESSOR_OR_GESTOR` (panel docente) / `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Exportación de KPIs | `/reports/courses/{courseId}/kpis/export`, `/reports/platform/kpis/export` | 2 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 17 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Ping | `/ping` | 1 | Público |
