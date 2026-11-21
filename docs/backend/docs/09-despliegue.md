@@ -123,8 +123,8 @@ tienen default en el código.
 | `APP_INSTANCE_ID` | `backoffice-service:<port>` | `eureka.instance.instance-id` |
 | `GATEWAY_URL` | `http://localhost:8080` | Base del Gateway para llamadas salientes |
 | `GATEWAY_SHARED_SECRET` | vacío | Activa el chequeo de origen del Gateway |
-| `DB_POOL_MAX_SIZE` | `32` | Pool de Hikari |
-| `SCHEDULING_POOL_SIZE` | `5` | Hilos de tareas programadas |
+| `DB_POOL_MAX_SIZE` | `34` | Pool de Hikari |
+| `SCHEDULING_POOL_SIZE` | `6` | Hilos de tareas programadas |
 | `ACCESS_LOG_ENABLED` | `true` (prod) | Access log de Tomcat |
 
 ### Flags de ingesta y proyección
@@ -174,7 +174,7 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 |---|---|---|
 | `REPORTING_RLS_ENABLED` | `true` | Aplica RLS por curso en cada transacción de reportes |
 | `REPORTING_RLS_ROLE` | `backoffice_rls` | Rol usado por la RLS |
-| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Pertenencia docente contra T02 (exige secreto de servicio). Apagada, no se confirma ninguna membresía docente y se deniegan las lecturas de reportes que la requieren (quien tenga el permiso `backoffice.org-reports.read` no la necesita): el arranque lo avisa con un WARN y `/actuator/info` muestra `teacher_membership` (`enabled`, `source`). Si el Panel docente está ofrecido a profesores, hay que prenderla (#385) |
+| `REPORTING_T02_MEMBERSHIP_ENABLED` | `true` | Pertenencia docente contra T02 (exige el secreto del cliente de servicio: sin él el arranque falla). Con `false` no se confirma ninguna membresía docente y se deniegan las lecturas de reportes que la requieren (quien tenga el permiso `backoffice.org-reports.read` no la necesita): el arranque lo avisa con un WARN y `/actuator/info` muestra `teacher_membership` (`enabled`, `source`) |
 | `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra REST de vidas; independiente de `INGESTION_T08_ENABLED` |
 | `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Máximo de alumnos consultados a T08 por ejecución |
 | `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Reconsulta de siembras o alumnos rechazados |
@@ -197,6 +197,42 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 > **Cuidado con las variables vacías.** Para Spring, una variable **presente pero vacía** no es
 > "ausente": tapa el fallback `${APP_CLIENT_SECRET:}`. Por eso `SERVICE_CLIENT_SECRET` se declara
 > sin valor por defecto en el compose: si no está en el `.env`, no existe en el contenedor.
+
+### Clientes salientes, topics y otros parámetros con default
+
+Estas variables tienen default en `application.properties` (salvo `POSTGRES_DB`, del perfil `dev`) y
+casi nunca hace falta tocarlas; se listan para que el despliegue sepa qué puede sobrescribir.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `GATEWAY_CONNECT_TIMEOUT_MS` / `GATEWAY_READ_TIMEOUT_MS` | `3000` / `5000` | Timeouts (ms) del cliente que llama al Gateway |
+| `GATEWAY_AUTH_HEADER` | `X-Gateway-Auth` | Nombre del header con el secreto compartido; solo rige si `GATEWAY_SHARED_SECRET` está definido |
+| `EUREKA_PREFERRED_NETWORKS` | `100.` | Redes preferidas para registrar la instancia en Eureka (malla Tailscale) |
+| `POSTGRES_DB` | `backoffice_db` | Nombre de la base del perfil `dev` |
+| `SERVICE_TOKEN_PATH` | `/api/users/public/auth/token` | Ruta del Gateway donde se pide el token de servicio (client credentials) |
+| `SERVICE_TOKEN_EXPIRY_SKEW_SECONDS` | `30` | Margen (s) con el que se renueva un token antes de su vencimiento |
+| `INGESTION_GROUP_ID` | `tema-12-backoffice-group` | Group id de los consumidores de ingesta |
+| `INGESTION_COURSES_EVENTS_TOPIC` / `INGESTION_CHALLENGES_EVENTS_TOPIC` | `courses.events` / `challenges.events` | Topics de Cursos (T02) y Desafíos (T03) |
+| `INGESTION_ROADMAP_TOPIC` | `roadmap.events` | Topic de Roadmap (T10), contrato `roadmap-events-v1` |
+| `INGESTION_LISTENER_MAX_RETRIES` / `INGESTION_LISTENER_RETRY_INTERVAL_MS` | `3` / `2000` | Un registro que falla se entrega de nuevo `max-retries` veces (4 entregas en total), separadas por el intervalo en ms, y después va a `<topic>.DLT` |
+| `NOTIFICATIONS_TOPIC` | `notifications.events` | Topic de notificaciones de T11 al que el outbox envía, por ejemplo, `EXPORT_READY` |
+| `REPORTING_T01_ORGANIZATION_NAME_ENABLED` | `false` | Lee de T01 el nombre de la organización para el encabezado de los PDF (`GET /api/users/organizations/{id}`). Apagada, el encabezado no lleva nombre y T01 no se llama |
+| `T01_ORGANIZATION_SCOPE` / `T01_ORGANIZATION_PATH` | `users.organizations.read` / `/organizations/{organizationId}` | Scope y ruta con que se lee el nombre de la organización |
+| `T01_ORGANIZATION_CACHE_TTL` / `T01_ORGANIZATION_FAILURE_TTL` | `10m` / `1m` | Cuánto se conserva un nombre leído y cuánto no se vuelve a preguntar tras un fallo |
+| `T02_COHORT_SCOPE` / `T02_COHORT_PATH` | `course.cohorts.read` / `/course-cohorts/{courseCohortId}` | Scope y ruta con que se lee una cohorte en T02 |
+| `T02_ORGANIZATION_COHORTS_PATH` | `/course-cohorts/by-organization` | Catálogo paginado de cohortes de la organización que lee el informe de Plataforma (#432), con el mismo scope `T02_COHORT_SCOPE` |
+| `T05_BASE_PATH` / `T05_AUDIENCE` | `/api/practical-challenge` / `practical-challenge-service` | Cliente de Prácticos (T05): prefijo de rutas por el Gateway y audience del token |
+| `T05_SUMMARY_PATH` | `/courses/{courseId}/attempts/summary` | Ruta del resumen de intentos de un curso |
+| `T05_CONNECT_TIMEOUT_MS` / `T05_READ_TIMEOUT_MS` | `2000` / `5000` | Timeouts (ms) del cliente de T05 |
+| `T05_MAX_READ_ATTEMPTS` / `T05_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de lectura y espera (ms) entre reintentos |
+| `T07_BASE_PATH` / `T07_AUDIENCE` | `/api/llm` / `llm-service` | Cliente de T07 (LLM): todas sus rutas cuelgan de `/api/llm` por el Gateway |
+| `T07_CONNECT_TIMEOUT_MS` / `T07_READ_TIMEOUT_MS` | `3000` / `3000` | Timeouts (ms) del cliente de T07 |
+| `T07_MAX_READ_ATTEMPTS` / `T07_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de lectura y espera (ms) entre reintentos |
+| `T07_SCOPE_GOLDEN_SET` | `llm.golden-set.manage` | Un scope por grupo de rutas de T07; se pide y se guarda un token por scope. Este cubre credenciales de proveedores, modelos evaluadores, adaptadores y calibraciones de curso |
+| `T07_SCOPE_INSTITUTIONAL_CALIBRATION` | `llm.institutional-calibration.manage` | Scope de la calibración institucional |
+| `T07_SCOPE_MODEL_ASSIGNMENT` | `llm.model-assignment.manage` | Scope de la asignación de modelos |
+| `T07_SCOPE_RUBRIC_TEMPLATE` | `llm.rubric-template.manage` | Scope de las plantillas de rúbrica |
+| `T07_ON_BEHALF_OF_ENABLED` | `false` | Habilita la delegación hacia T07: el token de servicio lleva el claim del actor delegado y la llamada el header `X-Delegated-User`. Un job, un servicio u otro rol nunca se delega |
 
 ## Flyway
 
@@ -320,7 +356,7 @@ Reglas de nombre de rama:
 - **Shutdown ordenado**: `spring.task.scheduling.shutdown.await-termination=true` con 30 s; el
   contenedor debe dar más margen (`stop_grace_period: 40s`).
 - **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + siembra
-  de vidas + listeners + 10` (5 + 8 + 2 + 7 + 10 = 32, con `DB_POOL_MAX_SIZE=32`). El pool
+  de vidas + listeners + 10` (6 + 8 + 2 + 8 + 10 = 34, con `DB_POOL_MAX_SIZE=34`). El pool
   de siembra tiene 2 hilos y cola de 20 trabajos; al agregar consumidores o workers hay que
   revisar el presupuesto.
 - **Vault**: `spring.config.import=optional:file:/run/secrets/app.env[.properties]` permite correr
