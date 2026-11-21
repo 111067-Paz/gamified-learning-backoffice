@@ -57,8 +57,8 @@ class ReportMetricControllerTest {
         when(reportMetricCatalogService.listMetrics()).thenReturn(List.of(
                 ReportMetricInfoDto.builder().metric(ReportMetric.APPROVAL_RATE).sourceTeam("T03")
                         .availability(MetricAvailability.AVAILABLE).build(),
-                ReportMetricInfoDto.builder().metric(ReportMetric.AI_TUTOR_USAGE).sourceTeam("T03")
-                        .availability(MetricAvailability.NOT_PROVIDED).note("The contract lacks usoTutorIa").build()));
+                ReportMetricInfoDto.builder().metric(ReportMetric.XP_EARNED).sourceTeam("T03")
+                        .availability(MetricAvailability.NOT_PROVIDED).note("The source does not supply the data").build()));
 
         // WHEN
         ResultActions result = mockMvc.perform(get(METRICS_URL).accept(MediaType.APPLICATION_JSON));
@@ -72,7 +72,7 @@ class ReportMetricControllerTest {
                 .andExpect(jsonPath("$[0].availability").value("AVAILABLE"))
                 .andExpect(jsonPath("$[0].note").value(nullValue()))
                 .andExpect(jsonPath("$[1].availability").value("NOT_PROVIDED"))
-                .andExpect(jsonPath("$[1].note").value("The contract lacks usoTutorIa"));
+                .andExpect(jsonPath("$[1].note").value("The source does not supply the data"));
         verify(reportMetricCatalogService).listMetrics();
     }
 

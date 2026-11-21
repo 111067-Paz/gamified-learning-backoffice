@@ -6,14 +6,18 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetricInfoDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.ContractStatus;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Catalog of the metrics of US-15: the closed allow-list with the theme that
  * supplies each metric and whether it can be used today. Pure: no Spring, no
- * I/O. The state of the contracts comes in as an argument.
+ * I/O. The state of the contracts comes in as an argument. A retired metric
+ * stays in the enum, because saved templates and exports name it, but the
+ * catalog no longer offers it.
  */
 public final class ReportMetricCatalog {
 
@@ -36,10 +40,7 @@ public final class ReportMetricCatalog {
         OWN_DATA,
 
         /** Available once the contract with the source theme is agreed. */
-        CONTRACT,
-
-        /** Never available: the source does not supply the data. */
-        NOT_PROVIDED
+        CONTRACT
     }
 
     /** Fixed part of each entry: metric, source and note. */
@@ -48,6 +49,12 @@ public final class ReportMetricCatalog {
     /** How each metric becomes available. */
     private static final Map<ReportMetric, Rule> RULES = new EnumMap<>(ReportMetric.class);
 
+    /**
+     * Metrics that left the catalog. Saved templates and export jobs still name
+     * them, so they stay in the enum, but nobody is offered them.
+     */
+    private static final Set<ReportMetric> RETIRED = EnumSet.of(ReportMetric.AI_TUTOR_USAGE);
+
     static {
         define(ReportMetric.ACTIVE_STUDENTS, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.WEEKLY_ACTIVITY, CHALLENGES_TEAM, Rule.CONTRACT, null);
@@ -55,13 +62,6 @@ public final class ReportMetricCatalog {
         define(ReportMetric.APPROVAL_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.FAILURE_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.AVG_RESOLUTION_TIME, CHALLENGES_TEAM, Rule.CONTRACT, null);
-        // The attempt summary of Practicals (T05) also carries the tutor
-        // usage as an interaction count (the endpoint LATE_SUBMISSIONS
-        // reads). When the PO defines this percentage and its denominator,
-        // that is the source to read, not the T03 events below.
-        define(ReportMetric.AI_TUTOR_USAGE, CHALLENGES_TEAM, Rule.NOT_PROVIDED,
-                "The T03 contract (challenge-engine-kafka-events v1) does not carry usoTutorIa "
-                        + "or cantidadConsultasIa.");
         define(ReportMetric.XP_EARNED, CHALLENGES_TEAM, Rule.CONTRACT,
                 "Approximate: T10 owns the exact XP, which can drop retroactively.");
         define(ReportMetric.RISK_DISTRIBUTION, OWN_TEAM, Rule.OWN_DATA, null);
@@ -73,7 +73,7 @@ public final class ReportMetricCatalog {
         define(ReportMetric.DROPOUT_RATE, COURSES_TEAM, Rule.CONTRACT, outcomeNote());
         define(ReportMetric.LATE_SUBMISSIONS, PRACTICE_TEAM, Rule.CONTRACT, practiceNote());
         for (ReportMetric metric : ReportMetric.values()) {
-            if (!BASE.containsKey(metric)) {
+            if (!RETIRED.contains(metric) && !BASE.containsKey(metric)) {
                 throw new IllegalStateException("The catalog has no entry for " + metric);
             }
         }
@@ -144,11 +144,12 @@ public final class ReportMetricCatalog {
      * Describes every metric of the allow-list against the state of the contracts.
      *
      * @param contractStatusByTeam state of the contract with each theme, by theme
-     * @return one entry per metric, in declaration order
+     * @return one entry per offered metric, in declaration order
      */
     public static List<ReportMetricInfoDto> describeAll(Map<String, ContractStatus> contractStatusByTeam) {
         Objects.requireNonNull(contractStatusByTeam, "contractStatusByTeam");
         return List.of(ReportMetric.values()).stream()
+                .filter(metric -> !RETIRED.contains(metric))
                 .map(metric -> describe(metric, contractStatusByTeam))
                 .toList();
     }
@@ -183,7 +184,6 @@ public final class ReportMetricCatalog {
                                                      Map<String, ContractStatus> contractStatusByTeam) {
         return switch (rule) {
             case OWN_DATA -> MetricAvailability.AVAILABLE;
-            case NOT_PROVIDED -> MetricAvailability.NOT_PROVIDED;
             case CONTRACT -> contractStatusByTeam.get(sourceTeam) == ContractStatus.AGREED
                     ? MetricAvailability.AVAILABLE
                     : MetricAvailability.AWAITING_CONTRACT;

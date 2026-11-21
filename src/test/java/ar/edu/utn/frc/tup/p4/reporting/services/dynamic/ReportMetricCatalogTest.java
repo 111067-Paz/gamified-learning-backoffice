@@ -56,8 +56,8 @@ class ReportMetricCatalogTest {
     }
 
     @Test
-    @DisplayName("Every metric of the allow-list has exactly one entry, in declaration order")
-    void describeAll_everyMetric_hasExactlyOneEntryInDeclarationOrder() {
+    @DisplayName("Every metric the catalog offers has exactly one entry, in declaration order")
+    void describeAll_everyOfferedMetric_hasExactlyOneEntryInDeclarationOrder() {
         // GIVEN: no contract is known
         Map<String, ContractStatus> contracts = Map.of();
 
@@ -65,7 +65,8 @@ class ReportMetricCatalogTest {
         List<ReportMetricInfoDto> catalog = ReportMetricCatalog.describeAll(contracts);
 
         // THEN
-        assertEquals(List.of(ReportMetric.values()), catalog.stream().map(ReportMetricInfoDto::getMetric).toList());
+        assertEquals(Arrays.stream(ReportMetric.values()).filter(metric -> metric != ReportMetric.AI_TUTOR_USAGE).toList(),
+                catalog.stream().map(ReportMetricInfoDto::getMetric).toList());
     }
 
     @Test
@@ -114,19 +115,17 @@ class ReportMetricCatalogTest {
     }
 
     @Test
-    @DisplayName("The AI tutor usage is never available: the T03 contract does not carry it")
-    void describeAll_aiTutorUsage_isNotProvidedEvenWithAnAgreedContract() {
-        // GIVEN: the T03 contract is agreed
-        Map<String, ContractStatus> contracts = Map.of("T03", ContractStatus.AGREED);
+    @DisplayName("The AI tutor usage left the catalog: it is not offered whatever the contracts say")
+    void describeAll_aiTutorUsage_isNotOfferedEvenWithEveryContractAgreed() {
+        // GIVEN: every contract is agreed
+        Map<String, ContractStatus> contracts = Map.of("T02", ContractStatus.AGREED, "T03", ContractStatus.AGREED,
+                "T05", ContractStatus.AGREED);
 
         // WHEN
-        ReportMetricInfoDto info = byMetric(contracts).get(ReportMetric.AI_TUTOR_USAGE);
+        Map<ReportMetric, ReportMetricInfoDto> catalog = byMetric(contracts);
 
         // THEN
-        assertEquals("T03", info.getSourceTeam());
-        assertEquals(MetricAvailability.NOT_PROVIDED, info.getAvailability());
-        assertNotNull(info.getNote());
-        assertTrue(info.getNote().contains("usoTutorIa"), "The note must say which field the contract lacks");
+        assertFalse(catalog.containsKey(ReportMetric.AI_TUTOR_USAGE));
     }
 
     @Test
