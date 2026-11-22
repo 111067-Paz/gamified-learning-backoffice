@@ -33,6 +33,24 @@ public final class AuditActions {
     /** An ADMIN removed a provider credential through T07. */
     public static final String LLM_CREDENTIAL_DELETED = "LLM_CREDENTIAL_DELETED";
 
+    /** An ADMIN created an organization or course provider credential in T07. */
+    public static final String PROVIDER_CREDENTIAL_CREATED = "PROVIDER_CREDENTIAL_CREATED";
+
+    /** An ADMIN updated a provider credential's metadata or configuration keys in T07. */
+    public static final String PROVIDER_CREDENTIAL_UPDATED = "PROVIDER_CREDENTIAL_UPDATED";
+
+    /** An ADMIN rotated a provider credential's secret in T07. */
+    public static final String PROVIDER_CREDENTIAL_SECRET_ROTATED = "PROVIDER_CREDENTIAL_SECRET_ROTATED";
+
+    /** An ADMIN disabled a provider credential in T07. */
+    public static final String PROVIDER_CREDENTIAL_DISABLED = "PROVIDER_CREDENTIAL_DISABLED";
+
+    /** An ADMIN topped up funds on a provider credential in T07. */
+    public static final String PROVIDER_CREDENTIAL_FUNDS_TOPPED_UP = "PROVIDER_CREDENTIAL_FUNDS_TOPPED_UP";
+
+    /** An ADMIN set the funds balance on a provider credential in T07. */
+    public static final String PROVIDER_CREDENTIAL_FUNDS_SET = "PROVIDER_CREDENTIAL_FUNDS_SET";
+
     /** An ADMIN created an alert threshold. */
     public static final String ALERT_THRESHOLD_CREATED = "ALERT_THRESHOLD_CREATED";
 

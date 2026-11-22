@@ -22,6 +22,7 @@ class FlaggedSourceConsumersTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withBean(RawEnvelopeIngestor.class, () -> mock(RawEnvelopeIngestor.class))
+            .withBean(LlmCredentialAuditIngestionHandler.class, () -> mock(LlmCredentialAuditIngestionHandler.class))
             .withBean(StudentLivesEventProjection.class, () -> mock(StudentLivesEventProjection.class))
             .withUserConfiguration(EconomyTransactionConsumer.class, RoadmapEventConsumer.class,
                     LlmEventConsumer.class);
@@ -60,12 +61,14 @@ class FlaggedSourceConsumersTest {
     void onLlmEvent_delegatesWithT07AndScoreTypes() {
         // GIVEN
         RawEnvelopeIngestor ingestor = mock(RawEnvelopeIngestor.class);
+        LlmCredentialAuditIngestionHandler credentialHandler = mock(LlmCredentialAuditIngestionHandler.class);
         ConsumerRecord<String, String> record = new ConsumerRecord<>("llm.events", 0, 0L, "attempt-1", "{}");
 
         // WHEN
-        new LlmEventConsumer(ingestor).onLlmEvent(record);
+        new LlmEventConsumer(ingestor, credentialHandler).onLlmEvent(record);
 
         // THEN
+        verify(credentialHandler).handleIfCredentialAudit(record);
         verify(ingestor).ingest(record, LlmEventConsumer.SOURCE_TEAM, LlmEventConsumer.CONSUMER_NAME,
                 Set.of("SCORE_CALCULATED", "SCORE_DEFERRED"));
     }

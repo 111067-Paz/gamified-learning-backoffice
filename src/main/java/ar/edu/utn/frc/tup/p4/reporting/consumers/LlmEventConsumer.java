@@ -36,16 +36,22 @@ public class LlmEventConsumer {
     /** Shared envelope-only ingestion. */
     private final RawEnvelopeIngestor rawEnvelopeIngestor;
 
+    /** Handler for T07 provider credential audit events on {@code llm.events}. */
+    private final LlmCredentialAuditIngestionHandler credentialAuditIngestionHandler;
+
     /**
      * Handles a raw Kafka record from {@code llm.events}.
      *
-     * @param record the Kafka record (key = attemptId, value = envelope)
+     * @param record Kafka record (key = attemptId or credentialId)
      */
     @KafkaListener(
             topics = "${ingestion.topics.llm-events}",
             groupId = "${ingestion.consumer.group-id}")
     @Transactional
     public void onLlmEvent(ConsumerRecord<String, String> record) {
+        if (credentialAuditIngestionHandler.handleIfCredentialAudit(record)) {
+            return;
+        }
         rawEnvelopeIngestor.ingest(record, SOURCE_TEAM, CONSUMER_NAME, SCORE_EVENT_TYPES);
     }
 }
