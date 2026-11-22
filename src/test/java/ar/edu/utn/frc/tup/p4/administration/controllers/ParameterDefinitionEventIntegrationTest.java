@@ -552,6 +552,10 @@ class ParameterDefinitionEventIntegrationTest {
         jdbcTemplate.execute("CREATE TRIGGER it_slow_definition_insert BEFORE INSERT"
                 + " ON administration.parameter_definition"
                 + " FOR EACH ROW EXECUTE FUNCTION administration.it_slow_definition_insert()");
+        // One request first, alone: it fills the annotation caches of the controller. Two cold
+        // requests filling them at once can deadlock inside Spring's ConcurrentReferenceHashMap
+        // (nested computeIfAbsent in AnnotationTypeMappings), which hung the whole build.
+        mockMvc.perform(asAdmin(get(BASE_URL + "/capabilities"))).andReturn();
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             String body = definitionRequest(key).toString();
