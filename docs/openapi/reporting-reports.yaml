@@ -248,8 +248,28 @@ paths:
         Without dates the period is the last 30 days up to today; with only `to`, the 30 days that end
         on it; with only `from`, from that day up to today. A period over 180 days answers 422.
 
-        **Rows.** One row per group, ordered by the dimensions of `group_by` in the order given (risk
-        levels by urgency, the rest by their text), never by a metric. A value without data is `null`.
+        **Rows.** One row per group. Without `sort` or `order`, the rows follow the dimensions of
+        `group_by` in the order given (risk levels by urgency, the rest by their text). A value without
+        data is `null`.
+
+        **Order and filters.** They apply to every row before the page is cut, so `total_elements`
+        counts the rows that match and `unfiltered_elements` the rows of the report.
+        - `sort`: up to 5 keys, each a metric or a dimension of the report with an optional `,asc` or
+          `,desc`, the first key first. A row without the value of a metric goes last in both
+          directions. A dimension sorts by its value as text (`10` before `9`).
+        - `order`: without `sort`, the rows follow these values of one dimension and the others go
+          after them. It never filters a row: a screen that sorts by a name kept elsewhere sends the ids
+          in that order.
+        - `include`: for each filter, the row must take one of its values (AND between filters).
+        - `include_any`: the row must meet at least one of these filters (OR), for instance a free
+          search resolved to the values of each dimension. Absent or `[]` keeps every row; a filter with
+          `values: []` matches no row.
+        - `exclude`: leaves out the rows that take one of the values.
+        - `ranges`: bounds of a metric (`min`, `max`, `min_exclusive`); a row without the value never
+          meets a bound, and `min` over `max` keeps no row.
+        Every key must be a metric or a `group_by` dimension of the report, or the run answers 400
+        `BACKOFFICE_REPORT_FILTER_NOT_ALLOWED`. A sort on a metric that cannot be computed today changes
+        nothing, and a range on it keeps no row. The 403 of the scope is checked before these keys.
 
         **Metrics.** A metric that cannot be computed today (the catalog does not offer it, or the
         engine has no source for it yet) comes back in `unavailable_metrics` and gets no column: it is
@@ -268,9 +288,11 @@ paths:
         **Paging.** `page` and `size` are optional: a body without them uses the defaults of the
         schema (0 and 50).
 
-        An unknown metric or dimension, a negative page, a size outside 1 to 100, a config without
-        metrics, a blank `course_id`, a period that ends before it starts, or sending both or neither of
-        `template_id` and `config` answers 400.
+        An unknown metric or dimension, a negative page, a size outside 1 to 1000, a config without
+        metrics, a blank `course_id`, a period that ends before it starts, a `null` element in `sort`,
+        `include`, `include_any`, `exclude` or `ranges`, a key out of the report
+        (`BACKOFFICE_REPORT_FILTER_NOT_ALLOWED`), or sending both or neither of `template_id` and
+        `config` answers 400.
       requestBody:
         required: true
         content:
@@ -447,7 +469,45 @@ components:
         template_id: { type: integer, format: int64 }
         config: { $ref: '#/components/schemas/ReportConfig' }
         page: { type: integer, minimum: 0, default: 0, description: 'Zero-based page.' }
-        size: { type: integer, minimum: 1, maximum: 100, default: 50, description: 'Rows per page.' }
+        size: { type: integer, minimum: 1, maximum: 1000, default: 50, description: 'Rows per page.' }
+        sort:
+          type: array
+          maxItems: 5
+          items: { type: string, pattern: '^[A-Za-z_]+(,(?i)(asc|desc))?$', example: 'FAILURE_RATE,desc' }
+        order: { $ref: '#/components/schemas/ReportDimensionFilter' }
+        include:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ReportDimensionFilter' }
+        include_any:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ReportDimensionFilter' }
+        exclude:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ReportDimensionFilter' }
+        ranges:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/ReportRange' }
+    ReportDimensionFilter:
+      type: object
+      required: [dimension, values]
+      properties:
+        dimension: { $ref: '#/components/schemas/ReportDimension' }
+        values:
+          type: array
+          maxItems: 5000
+          items: { type: string, minLength: 1 }
+    ReportRange:
+      type: object
+      required: [metric]
+      properties:
+        metric: { $ref: '#/components/schemas/ReportMetric' }
+        min: { type: number, nullable: true }
+        max: { type: number, nullable: true }
+        min_exclusive: { type: boolean, nullable: true, description: 'true leaves out the value equal to min.' }
     ReportRow:
       type: object
       properties:
@@ -475,7 +535,8 @@ components:
           items: { $ref: '#/components/schemas/ReportMetric' }
         page: { type: integer }
         size: { type: integer }
-        total_elements: { type: integer, format: int64 }
+        total_elements: { type: integer, format: int64, description: 'Rows that match the filters.' }
+        unfiltered_elements: { type: integer, format: int64, description: 'Rows of the report before the filters.' }
         freshness: { $ref: '#/components/schemas/DataFreshness' }
     ParticipationKpi:
       type: object

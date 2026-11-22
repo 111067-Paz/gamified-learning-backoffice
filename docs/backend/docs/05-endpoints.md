@@ -341,11 +341,15 @@ organización. Los fallos anteriores a V155 existen únicamente como `ingestion_
 | DELETE | `/reports/templates/{id}` | `ADMIN_PROFESSOR_OR_GESTOR` | — | — | 204 |
 | PATCH | `/reports/templates/{id}/favorite` | `ADMIN_PROFESSOR_OR_GESTOR` | `ReportTemplateFavoriteRequestDto` (`favorite`) | `ReportTemplateDto` | 200 |
 
-**`ReportRunRequestDto`**: `template_id`, `config` (`ReportConfigDto`), `page` (≥ 0), `size` (1..100,
-50).
+**`ReportRunRequestDto`**: `template_id`, `config` (`ReportConfigDto`), `page` (≥ 0), `size` (1..1000,
+50), `sort[]` (hasta 5 claves `CLAVE[,asc|desc]`, métricas o dimensiones del informe), `order` (valores de
+una dimensión en el orden a mostrar, sin filtrar), `include[]` (AND), `include_any[]` (OR, para una
+búsqueda libre), `exclude[]` y `ranges[]` (`metric`, `min`, `max`, `min_exclusive`). Se aplican a todas
+las filas antes de cortar la página. Una clave fuera del informe responde 400
+`BACKOFFICE_REPORT_FILTER_NOT_ALLOWED`, y un elemento `null` en cualquiera de las listas, 400.
 **`ReportConfigDto`**: `course_id`, `metrics[]`, `group_by[]`, `risk_levels[]`, `from`, `to`.
 **`ReportRunResponseDto`**: `metrics`, `group_by`, `rows[]`, `unavailable_metrics`, `page`, `size`,
-`total_elements`, `freshness`.
+`total_elements` (filas que cumplen los filtros), `unfiltered_elements` (filas del informe) y `freshness`.
 
 `ReportPeriodResolver` lee min/default/max de SYS-05 en cada pedido (#264). Si el setting no
 es válido, `SystemSettingService` usa 7/30/180; si el servicio no existe o falla la lectura, el

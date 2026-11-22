@@ -42,9 +42,13 @@ public class ReportRunResponseDto {
     /** Rows per page. */
     private int size;
 
-    /** Total rows of the whole result. */
+    /** Total rows of the whole result, after the filters of the request. */
     @JsonProperty("total_elements")
     private long totalElements;
+
+    /** Rows the engine computed before the filters: zero means a report without data. */
+    @JsonProperty("unfiltered_elements")
+    private long unfilteredElements;
 
     /** Freshness of the data behind this report (HU10), computed at read time. */
     private DataFreshnessDto freshness;
