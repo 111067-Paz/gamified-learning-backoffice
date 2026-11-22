@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterCatalogQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
@@ -19,18 +20,19 @@ public interface GlobalParameterService {
     String INSTITUTIONAL_DOMAINS_PARAMETER = "PAR-26";
 
     /**
-     * Returns one page of the current catalog sorted by key, without PAR-26
-     * (SYS-06 storage, still readable by key). Organization overrides and
-     * owned definitions are resolved before slicing, so the totals only count
-     * the listed entries.
-     * @param query page and size; the size defaults to 100
-     * @return one page of the listed parameters, never null
+     * Returns one page of the current catalog, without PAR-26 (SYS-06 storage,
+     * still readable by key). Organization overrides and owned definitions are
+     * resolved, then the type, status and search filters apply and the order is
+     * set before slicing, so the totals only count the matching entries.
+     * @param query page and size (the size defaults to 100), filters and order
+     * @return one page of the matching parameters, never null
      */
-    PageDto<ParameterResponseDto> findAll(PageQueryDto query);
+    PageDto<ParameterResponseDto> findAll(ParameterCatalogQueryDto query);
 
     /**
      * Returns the whole current catalog sorted by key, with the same entries
-     * as {@link #findAll(PageQueryDto)}: the bare array contract.
+     * as {@link #findAll(ParameterCatalogQueryDto)} without filters: the bare
+     * array contract.
      * @return every listed parameter, never null
      */
     List<ParameterResponseDto> findAll();

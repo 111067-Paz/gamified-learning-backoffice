@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterCatalogQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
@@ -196,7 +197,7 @@ public class ParameterControllerSecurityTest {
     public void findAll_professorRole_delegatesToService() {
         // GIVEN
         authenticateAs("PROFESSOR");
-        PageQueryDto query = new PageQueryDto();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
         when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
@@ -233,7 +234,7 @@ public class ParameterControllerSecurityTest {
     public void findAll_adminRole_delegatesToService() {
         // GIVEN
         authenticateAs("ADMIN");
-        PageQueryDto query = new PageQueryDto();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
         when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
@@ -254,7 +255,7 @@ public class ParameterControllerSecurityTest {
         authenticateAs("STUDENT");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findPage(new PageQueryDto()));
+        assertThrows(AccessDeniedException.class, () -> controller.findPage(new ParameterCatalogQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -280,7 +281,7 @@ public class ParameterControllerSecurityTest {
     public void findAll_serviceWithMsAndReadScope_delegatesToService() {
         // GIVEN
         authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
-        PageQueryDto query = new PageQueryDto();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
         when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
@@ -334,7 +335,7 @@ public class ParameterControllerSecurityTest {
         authenticateWith("ROLE_MS");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findPage(new PageQueryDto()));
+        assertThrows(AccessDeniedException.class, () -> controller.findPage(new ParameterCatalogQueryDto()));
         verifyNoInteractions(parameterService);
     }
 

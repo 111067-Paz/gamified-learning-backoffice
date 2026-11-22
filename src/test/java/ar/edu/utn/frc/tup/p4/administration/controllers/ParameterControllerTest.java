@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterCatalogQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
@@ -124,7 +125,7 @@ public class ParameterControllerTest {
                 .andExpect(jsonPath("$[1].key").value("PAR-13"))
                 .andExpect(jsonPath("$[1].updated_by").doesNotExist())
                 .andExpect(jsonPath("$.content").doesNotExist());
-        verify(parameterService, never()).findAll(any(PageQueryDto.class));
+        verify(parameterService, never()).findAll(any(ParameterCatalogQueryDto.class));
     }
 
     /**
@@ -135,7 +136,7 @@ public class ParameterControllerTest {
     @DisplayName("findAll with only page or only size returns the paginated envelope")
     void findAll_singlePagingParam_returnsEnvelope(String name, String value) throws Exception {
         // GIVEN
-        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(
+        when(parameterService.findAll(any(ParameterCatalogQueryDto.class))).thenReturn(PageDto.of(List.of(
                 ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build()), 0, 100));
 
         // WHEN / THEN
@@ -153,7 +154,7 @@ public class ParameterControllerTest {
     @DisplayName("findAll with page returns 200 with key, value and version and no author")
     public void findAll_existingCatalog_returns200WithoutAuthorOrHistory() throws Exception {
         // GIVEN
-        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(
+        when(parameterService.findAll(any(ParameterCatalogQueryDto.class))).thenReturn(PageDto.of(List.of(
                 ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build()), 0, 100));
 
         // WHEN / THEN
@@ -176,8 +177,8 @@ public class ParameterControllerTest {
     @DisplayName("findAll binds page and size from the query string and passes them to the service")
     void findAll_pageAndSizeParams_arePassedToTheService() throws Exception {
         // GIVEN
-        ArgumentCaptor<PageQueryDto> captor = ArgumentCaptor.forClass(PageQueryDto.class);
-        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 2, 10));
+        ArgumentCaptor<ParameterCatalogQueryDto> captor = ArgumentCaptor.forClass(ParameterCatalogQueryDto.class);
+        when(parameterService.findAll(any(ParameterCatalogQueryDto.class))).thenReturn(PageDto.of(List.of(), 2, 10));
 
         // WHEN
         mockMvc.perform(get(BASE_URL).param("page", "2").param("size", "10"))
@@ -190,13 +191,67 @@ public class ParameterControllerTest {
     }
 
     /**
+     * The catalog filters and the order reach the service as received.
+     */
+    @Test
+    @DisplayName("findAll binds type, status, q and sort from the query string and passes them to the service")
+    void findAll_filterParams_arePassedToTheService() throws Exception {
+        // GIVEN
+        ArgumentCaptor<ParameterCatalogQueryDto> captor = ArgumentCaptor.forClass(ParameterCatalogQueryDto.class);
+        when(parameterService.findAll(any(ParameterCatalogQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 10));
+
+        // WHEN
+        mockMvc.perform(get(BASE_URL).param("page", "0").param("size", "10").param("type", "COURSE")
+                        .param("status", "ACTIVE").param("q", "vidas").param("sort", "name,desc"))
+                .andExpect(status().isOk());
+
+        // THEN
+        verify(parameterService).findAll(captor.capture());
+        assertEquals("COURSE", captor.getValue().getType());
+        assertEquals("ACTIVE", captor.getValue().getStatus());
+        assertEquals("vidas", captor.getValue().getQ());
+        assertEquals("name,desc", captor.getValue().getSort());
+    }
+
+    /**
+     * A filter or an order outside the contract is a 400 problem+json and never reaches the service.
+     */
+    @ParameterizedTest(name = "{0}={1} -> 400")
+    @CsvSource({"type,PLATFORM", "status,DEPRECATED", "sort,value", "sort,'name,up'", "sort,key;desc"})
+    @DisplayName("findAll rejects an unknown type, status or sort with 400 problem+json")
+    void findAll_invalidFilter_returns400ProblemJson(String name, String value) throws Exception {
+        // GIVEN
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL).param("page", "0").param(name, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * The search has a length limit, so a huge q cannot be scanned against the catalog.
+     */
+    @Test
+    @DisplayName("findAll rejects a q longer than 200 characters with 400 problem+json")
+    void findAll_searchOverLimit_returns400ProblemJson() throws Exception {
+        // GIVEN
+        String longSearch = "a".repeat(ParameterCatalogQueryDto.MAX_SEARCH_LENGTH + 1);
+
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL).param("page", "0").param("q", longSearch))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
      * Both inclusive limits of size are valid.
      */
     @Test
     @DisplayName("findAll accepts the inclusive limits of size")
     void findAll_sizeOnInclusiveLimits_returns200() throws Exception {
         // GIVEN
-        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 100));
+        when(parameterService.findAll(any(ParameterCatalogQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN / THEN
         mockMvc.perform(get(BASE_URL).param("size", "1")).andExpect(status().isOk());

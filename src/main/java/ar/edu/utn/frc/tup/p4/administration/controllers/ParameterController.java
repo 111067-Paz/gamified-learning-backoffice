@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterCatalogQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
@@ -121,15 +122,17 @@ public class ParameterController {
 
     /**
      * Lists one page of the current catalog of parameters.
-     * @param query page and size; the size defaults to 100
+     * @param query page and size (the size defaults to 100), filters and order
      * @return the current value and version of the parameters of the page
      */
     @Operation(
             summary = "Active catalog of parameters",
             description = "With page or size, returns a page of the current value and version of each "
-                    + "parameter, sorted by key ascending. The default size is 100; iterate pages while "
-                    + "page is lower than total_pages - 1. Without page and size, returns the whole "
-                    + "catalog as a bare array instead (deprecated, transitional until consumers migrate). "
+                    + "parameter, sorted by key ascending unless sort says otherwise. type, status and q "
+                    + "filter the whole catalog before slicing, so total_elements counts only the matching "
+                    + "parameters. The default size is 100; iterate pages while page is lower than "
+                    + "total_pages - 1. Without page and size, returns the whole catalog as a bare array "
+                    + "instead, ignoring the filters (deprecated, transitional until consumers migrate). "
                     + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
                     + "(legacy READ_PARAMS still accepted). "
                     + "Leaves out PAR-26, which system setting SYS-06 edits; it stays readable by key. "
@@ -139,7 +142,7 @@ public class ParameterController {
                     description = "Whole catalog as an array (no page nor size) or one page of it"),
             @ApiResponse(
                     responseCode = HTTP_BAD_REQUEST,
-                    description = "Invalid page or size",
+                    description = "Invalid page, size, type, status, q or sort",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
@@ -152,7 +155,7 @@ public class ParameterController {
     })
     @PreAuthorize(PARAMETER_READ)
     @GetMapping
-    public PageDto<ParameterResponseDto> findPage(@Valid @ParameterObject PageQueryDto query) {
+    public PageDto<ParameterResponseDto> findPage(@Valid @ParameterObject ParameterCatalogQueryDto query) {
         return parameterService.findAll(query);
     }
 

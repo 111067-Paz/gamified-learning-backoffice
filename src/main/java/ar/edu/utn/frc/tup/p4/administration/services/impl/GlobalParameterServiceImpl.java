@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterCatalogQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
@@ -164,15 +165,16 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
     /**
      * Returns one page of the active catalog, without the system-setting
-     * parameters ({@link #SYSTEM_SETTING_PARAMETERS}), sorted by key before
-     * slicing so the totals count only the listed entries.
-     * @param query page and size; the size defaults to 100
-     * @return the requested page of the current parameters
+     * parameters ({@link #SYSTEM_SETTING_PARAMETERS}). The filters and the
+     * order apply before slicing, so the totals count only the matching entries.
+     * @param query page and size (the size defaults to 100), filters and order
+     * @return the requested page of the matching parameters
      */
     @Override
     @Transactional(readOnly = true)
-    public PageDto<ParameterResponseDto> findAll(PageQueryDto query) {
-        return PageDto.of(findAll(), query.resolvedPage(), query.resolvedSize(DEFAULT_CATALOG_PAGE_SIZE));
+    public PageDto<ParameterResponseDto> findAll(ParameterCatalogQueryDto query) {
+        return PageDto.of(ParameterCatalogFilter.apply(resolveCatalog(), query), query.resolvedPage(),
+                query.resolvedSize(DEFAULT_CATALOG_PAGE_SIZE));
     }
 
     /**
