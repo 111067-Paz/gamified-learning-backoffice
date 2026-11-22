@@ -399,11 +399,11 @@ de cada curso conocido (`reporting.course_organization`) cada 30 minutos
 - **Disponibilidad.** El contrato de T05 sigue **pendiente** en `reporting.source_contract` (la `V174` no lo toca): el
   catálogo ofrece la métrica como `AWAITING_CONTRACT` en todos los entornos hasta que una migración posterior lo
   marque como acordado, lo que solo corresponde cuando el acceso con token de servicio esté funcionando
-  (tpi-practical-challenge#529: T05 lo habilita en su PR #599 con el alcance
-  `practical-challenge.course-attempt-summary.read`; hasta que esté desplegado, el Gateway deje pasar el alcance
-  y el registro de compose se lo dé a `backoffice-service`, su endpoint sigue exigiendo una persona).
+  (seguimiento en tpi-system-compose#387: T05 tiene que aceptar el alcance en plural y desplegarlo, el registro de
+  compose tiene que ofrecerlo y dárselo a `backoffice-service`, y el Gateway tiene que dejarlo pasar).
 - El token de servicio lleva la organización del curso y pide el alcance
-  `practical-challenge.course-attempt-summary.read` (`T05_SUMMARY_SCOPE`, el que ofrece T05); si T05 contesta
+  `practical-challenge.course-attempt-summaries.read` (`T05_SUMMARY_SCOPE`; en plural a propósito, porque el
+  registro de compose no admite un alcance con el mismo texto que un permiso de persona); si T05 contesta
   401/403 o no responde, la corrida termina, queda en el log y la siguiente reintenta.
 
 **Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,

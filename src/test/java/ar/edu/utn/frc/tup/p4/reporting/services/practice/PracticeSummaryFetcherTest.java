@@ -44,7 +44,7 @@ class PracticeSummaryFetcherTest {
 
     private static final String SUMMARY_URL = BASE + "/courses/" + COURSE + "/attempts/summary";
 
-    private static final String SCOPE = "practical-challenge.course-attempt-summary.read";
+    private static final String SCOPE = "practical-challenge.course-attempt-summaries.read";
 
     @Mock
     private ServiceTokenProvider tokens;

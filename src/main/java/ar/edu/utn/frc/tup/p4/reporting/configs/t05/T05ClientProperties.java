@@ -42,11 +42,12 @@ public class T05ClientProperties {
     private String audience = "practical-challenge-service";
 
     /**
-     * Scope of the token for the course summary, as Practicals offers it
-     * (tpi-practical-challenge#529).
+     * Scope of the token for the course summary. It differs from the person
+     * permission on purpose: the registry rejects a scope with the same text
+     * (tpi-system-compose#387).
      */
     @NotBlank
-    private String summaryScope = "practical-challenge.course-attempt-summary.read";
+    private String summaryScope = "practical-challenge.course-attempt-summaries.read";
 
     /**
      * Attempt summary of a course, relative to the base path; the {courseId}
