@@ -34,6 +34,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -55,6 +56,8 @@ class CsatKpiEndpointsIntegrationTest {
     private static final String COURSE_URL = "/api/backoffice/reports/courses/{courseId}/kpis";
 
     private static final String PLATFORM_URL = "/api/backoffice/reports/platform";
+
+    private static final String PLATFORM_COURSES_URL = "/api/backoffice/reports/platform/courses/query";
 
     private static final String PROFESSOR_ID = UUID.nameUUIDFromBytes(
             "usr-professor".getBytes(StandardCharsets.UTF_8)).toString();
@@ -402,6 +405,44 @@ class CsatKpiEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
+        verify(tenantContext, never()).apply(any());
+    }
+
+    @Test
+    @DisplayName("The page by course leaves out the consolidated, sorts and counts every matching course")
+    void getPlatformCoursePage_admin_returnsTheSortedPageAndTheTotal() throws Exception {
+        // GIVEN: C-1 and C-4 visible, C-2 too small
+        registerCourse("C-4");
+        givenSurvey("C-1", 2, 8, 0, true);
+        givenSurvey("C-2", 1, 2, 0, true);
+        givenSurvey("C-4", 4, 6, 0, true);
+        final String body = "{\"sort\":\"responses,desc\",\"page\":0,\"size\":2}";
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(post(PLATFORM_COURSES_URL), "ADMIN")
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_elements").value(3))
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].course_id").value("C-1"))
+                .andExpect(jsonPath("$.content[1].course_id").value("C-4"));
+        verify(tenantContext).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR cannot read the page by course of the platform")
+    void getPlatformCoursePage_professor_isForbidden() throws Exception {
+        // GIVEN
+        givenSurvey("C-1", 5, 5, 0, true);
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(post(PLATFORM_COURSES_URL), "PROFESSOR")
+                .contentType(MediaType.APPLICATION_JSON).content("{}"));
+
+        // THEN
+        result.andExpect(status().isForbidden());
         verify(tenantContext, never()).apply(any());
     }
 }

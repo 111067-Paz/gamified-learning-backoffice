@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CourseKpiPageRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,6 +10,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -21,11 +26,15 @@ import java.util.List;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -44,6 +53,8 @@ class CsatKpiControllerTest {
     private static final String COURSE_URL = "/api/backoffice/reports/courses/{courseId}/kpis";
 
     private static final String PLATFORM_URL = "/api/backoffice/reports/platform";
+
+    private static final String PLATFORM_COURSES_URL = "/api/backoffice/reports/platform/courses/query";
 
     @Mock
     private CsatKpiService csatKpiService;
@@ -223,5 +234,104 @@ class CsatKpiControllerTest {
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
         verify(csatKpiService).getPlatformKpis();
+    }
+
+    // ------------------------------------------------- page by course
+
+    @Test
+    @DisplayName("POST /platform/courses/query binds the body and answers 200 with one page in snake_case")
+    void getPlatformCoursePage_validBody_returns200WithThePage() throws Exception {
+        // GIVEN
+        final ArgumentCaptor<CourseKpiPageRequestDto> captor = ArgumentCaptor.forClass(CourseKpiPageRequestDto.class);
+        when(csatKpiService.getPlatformCoursePage(captor.capture()))
+                .thenReturn(PageDto.of(List.of(visibleKpi(COURSE_ID)), 1, 10, 11L));
+        final String body = "{\"course_ids\":[\"C-1\",\"C-2\"],\"status\":\"AVAILABLE\","
+                + "\"sort\":\"satisfied_pct,desc\",\"page\":1,\"size\":10}";
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(post(PLATFORM_COURSES_URL)
+                .contentType(MediaType.APPLICATION_JSON).content(body).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].course_id").value(COURSE_ID))
+                .andExpect(jsonPath("$.total_elements").value(11))
+                .andExpect(jsonPath("$.page").value(1));
+        final CourseKpiPageRequestDto request = captor.getValue();
+        assertEquals(List.of("C-1", "C-2"), request.getCourseIds());
+        assertEquals("AVAILABLE", request.getStatus());
+        assertEquals("satisfied_pct,desc", request.getSort());
+        assertEquals(1, request.resolvedPage());
+        assertEquals(10, request.resolvedSize());
+    }
+
+    @Test
+    @DisplayName("POST /platform/courses/query with an empty body pages every course from the first page")
+    void getPlatformCoursePage_emptyBody_usesTheDefaults() throws Exception {
+        // GIVEN
+        final ArgumentCaptor<CourseKpiPageRequestDto> captor = ArgumentCaptor.forClass(CourseKpiPageRequestDto.class);
+        when(csatKpiService.getPlatformCoursePage(captor.capture())).thenReturn(PageDto.of(List.of(), 0, 20, 0L));
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(post(PLATFORM_COURSES_URL)
+                .contentType(MediaType.APPLICATION_JSON).content("{}"));
+
+        // THEN
+        result.andExpect(status().isOk());
+        assertNull(captor.getValue().getCourseIds());
+        assertEquals(0, captor.getValue().resolvedPage());
+        assertEquals(CourseKpiPageRequestDto.DEFAULT_SIZE, captor.getValue().resolvedSize());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+        "{\"sort\":\"course_name\"}",
+        "{\"sort\":\"responses,up\"}",
+        "{\"status\":\"HIDDEN\"}",
+        "{\"size\":101}",
+        "{\"size\":0}",
+        "{\"page\":-1}",
+        "{\"course_ids\":[\" \"]}"
+    })
+    @DisplayName("POST /platform/courses/query answers 400 to an invalid body and never calls the service")
+    void getPlatformCoursePage_invalidBody_returns400(final String body) throws Exception {
+        // GIVEN / WHEN
+        final ResultActions result = mockMvc.perform(post(PLATFORM_COURSES_URL)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        verifyNoInteractions(csatKpiService);
+    }
+
+    @Test
+    @DisplayName("POST /platform/courses/query answers 400 to a course id longer than 64 characters")
+    void getPlatformCoursePage_longCourseId_returns400() throws Exception {
+        // GIVEN
+        final String body = "{\"course_ids\":[\"" + "x".repeat(65) + "\"]}";
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(post(PLATFORM_COURSES_URL)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest());
+        verifyNoInteractions(csatKpiService);
+    }
+
+    @Test
+    @DisplayName("POST /platform/courses/query answers 403 when the caller is not an ADMIN")
+    void getPlatformCoursePage_accessDenied_returns403() throws Exception {
+        // GIVEN
+        when(csatKpiService.getPlatformCoursePage(any())).thenThrow(new AccessDeniedException("denied"));
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(post(PLATFORM_COURSES_URL)
+                .contentType(MediaType.APPLICATION_JSON).content("{}"));
+
+        // THEN
+        result.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
     }
 }

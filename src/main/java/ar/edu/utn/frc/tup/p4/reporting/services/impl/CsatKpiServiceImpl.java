@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CourseKpiPageRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.CsatKpiMapper;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
@@ -89,6 +91,17 @@ public class CsatKpiServiceImpl implements CsatKpiService {
             kpis.add(csatKpiMapper.toDto(course.courseId(), course.kpi(), freshness));
         }
         return kpis;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public PageDto<CsatKpiDto> getPlatformCoursePage(CourseKpiPageRequestDto request) {
+        List<CsatKpiDto> platform = getPlatformKpis();
+        List<CsatKpiDto> courses = platform.subList(1, platform.size());
+        return PageDto.of(CourseKpiPageFilter.apply(courses, request), request.resolvedPage(),
+                request.resolvedSize());
     }
 
     /**
