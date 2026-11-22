@@ -2,8 +2,10 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CourseKpiPageRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -14,11 +16,14 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -118,5 +123,50 @@ public class CsatKpiController {
     @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {"ADMIN"})
     public ResponseEntity<List<CsatKpiDto>> getPlatformKpis() {
         return ResponseEntity.ok(csatKpiService.getPlatformKpis());
+    }
+
+    // POST because the admin screen may send thousands of course identifiers,
+    // which do not fit a query string. It reads only: nothing is stored.
+    /**
+     * Returns one page of the KPIs by course of the platform view.
+     *
+     * @param request the courses, the status, the order and the page asked for
+     * @return the page of courses, with the total of the matching ones
+     */
+    @Operation(
+            summary = "Page of the organization CSAT KPIs by course",
+            description = "Role: `ADMIN` with a trusted organization context. The courses of the platform "
+                    + "view, without the consolidated, filtered and sorted before they are paged, so the "
+                    + "total counts every matching course. The names and dates of the courses live in "
+                    + "Courses: the screen sends the identifiers that match its search in `course_ids`, "
+                    + "in the order it wants them when it sorts by name. Read only.")
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "One page of the KPIs by course",
+                    content = @Content(schema = @Schema(implementation = PageDto.class))),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Bad Request - invalid courses, status, sort, page or size",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "403",
+                    description = "Forbidden - the caller is not an ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Not Found - trusted organization context is missing",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "500",
+                    description = "Internal Server Error",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @PostMapping("/platform/courses/query")
+    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {"ADMIN"})
+    public ResponseEntity<PageDto<CsatKpiDto>> getPlatformCoursePage(
+            @Valid @RequestBody final CourseKpiPageRequestDto request) {
+        return ResponseEntity.ok(csatKpiService.getPlatformCoursePage(request));
     }
 }

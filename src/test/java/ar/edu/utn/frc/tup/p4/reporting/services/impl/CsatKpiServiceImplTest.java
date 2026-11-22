@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CourseKpiPageRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.CsatKpiMapper;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
@@ -374,6 +376,43 @@ class CsatKpiServiceImplTest {
         // THEN
         assertThrows(AccessDeniedException.class, requesting);
         verifyNoInteractions(globalParameterService, dataFreshnessProvider);
+    }
+
+    @Test
+    @DisplayName("The page by course leaves out the consolidated and counts every matching course")
+    void getPlatformCoursePage_severalCourses_pagesTheCoursesWithoutTheConsolidated() {
+        // GIVEN: three courses, two of them asked for, one per page
+        when(surveySummaryQuery.findPlatformCounts()).thenReturn(List.of(course("C-1", 3, 3, true),
+                course("C-2", 2, 4, true), course("C-3", 1, 5, true)));
+        givenMinimum(5);
+        givenFreshness();
+        CourseKpiPageRequestDto request = CourseKpiPageRequestDto.builder()
+                .courseIds(List.of("C-3", "C-1")).page(1).size(1).build();
+
+        // WHEN
+        PageDto<CsatKpiDto> page = service.getPlatformCoursePage(request);
+
+        // THEN: C-1 is the second one asked for
+        assertEquals(List.of("C-1"), page.getContent().stream().map(CsatKpiDto::getCourseId).toList());
+        assertEquals(2L, page.getTotalElements());
+        assertEquals(1, page.getPage());
+    }
+
+    @Test
+    @DisplayName("The page by course of a platform without courses is empty")
+    void getPlatformCoursePage_noCourses_returnsAnEmptyPage() {
+        // GIVEN
+        when(surveySummaryQuery.findPlatformCounts()).thenReturn(List.of());
+        givenMinimum(5);
+        givenFreshness();
+
+        // WHEN
+        PageDto<CsatKpiDto> page = service.getPlatformCoursePage(new CourseKpiPageRequestDto());
+
+        // THEN
+        assertTrue(page.getContent().isEmpty());
+        assertEquals(0L, page.getTotalElements());
+        assertEquals(CourseKpiPageRequestDto.DEFAULT_SIZE, page.getSize());
     }
 
     @Test

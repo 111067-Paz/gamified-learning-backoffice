@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CourseKpiPageRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 
 import java.util.List;
@@ -31,4 +33,16 @@ public interface CsatKpiService {
      * @return the consolidated first, then every course sorted by id
      */
     List<CsatKpiDto> getPlatformKpis();
+
+    // Same visibility rules and scope as the platform view, without its
+    // consolidated entry. The names and the dates of the courses live in
+    // Courses, so the caller sends the identifiers that match its search.
+    /**
+     * Returns one page of the KPIs by course of the platform view.
+     * Throws {@code AccessDeniedException} (403) when the caller is not an ADMIN.
+     *
+     * @param request the courses, the status, the order and the page asked for
+     * @return the page, with the total of the matching courses
+     */
+    PageDto<CsatKpiDto> getPlatformCoursePage(CourseKpiPageRequestDto request);
 }
