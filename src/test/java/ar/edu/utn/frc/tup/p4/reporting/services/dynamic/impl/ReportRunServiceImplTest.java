@@ -210,7 +210,7 @@ class ReportRunServiceImplTest {
     }
 
     @Test
-    @DisplayName("run - a sort on a metric the report does not ask for fails before the scope and the run")
+    @DisplayName("run - a sort on a metric the report does not ask for fails after the scope, before the run")
     void run_sortOutOfTheReport_failsBeforeRunning() {
         // GIVEN
         ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
@@ -218,7 +218,21 @@ class ReportRunServiceImplTest {
 
         // WHEN / THEN
         assertThrows(InvalidReportDefinitionException.class, () -> service.run(request));
-        verifyNoInteractions(runner, scopeGuard);
+        verify(scopeGuard).resolve(COURSE);
+        verifyNoInteractions(runner);
+    }
+
+    @Test
+    @DisplayName("run - a course the caller may not read answers 403 even with a key out of the report")
+    void run_forbiddenCourseAndKeyOutOfTheReport_answers403First() {
+        // GIVEN
+        when(scopeGuard.resolve(COURSE)).thenThrow(new AccessDeniedException("denied"));
+        ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
+                .sort(List.of("APPROVAL_RATE,desc")).build();
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.run(request));
+        verifyNoInteractions(runner);
     }
 
     @Test

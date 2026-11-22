@@ -182,6 +182,12 @@ class ReportResultQueryTest {
                 .ranges(List.of(ReportRangeDto.builder().metric(ReportMetric.XP_EARNED).build())).build();
         ReportRunRequestDto order = ReportRunRequestDto.builder().order(ReportDimensionFilterDto.builder()
                 .dimension(ReportDimension.COURSE).values(List.of("c-1")).build()).build();
+        ReportRunRequestDto exclude = ReportRunRequestDto.builder()
+                .exclude(List.of(ReportDimensionFilterDto.builder().dimension(ReportDimension.WEEK)
+                        .values(List.of("2026-W40")).build())).build();
+        ReportRunRequestDto includeAny = ReportRunRequestDto.builder()
+                .includeAny(List.of(ReportDimensionFilterDto.builder().dimension(ReportDimension.WEEK)
+                        .values(List.of("2026-W40")).build())).build();
 
         // WHEN
         InvalidReportDefinitionException bySort = assertThrows(InvalidReportDefinitionException.class,
@@ -192,6 +198,10 @@ class ReportResultQueryTest {
                 () -> ReportResultQuery.of(range, METRICS, GROUP_BY));
         InvalidReportDefinitionException byOrder = assertThrows(InvalidReportDefinitionException.class,
                 () -> ReportResultQuery.of(order, METRICS, GROUP_BY));
+        InvalidReportDefinitionException byExclude = assertThrows(InvalidReportDefinitionException.class,
+                () -> ReportResultQuery.of(exclude, METRICS, GROUP_BY));
+        InvalidReportDefinitionException byIncludeAny = assertThrows(InvalidReportDefinitionException.class,
+                () -> ReportResultQuery.of(includeAny, METRICS, GROUP_BY));
 
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_REPORT_FILTER_NOT_ALLOWED, bySort.getErrorCode());
@@ -199,5 +209,7 @@ class ReportResultQueryTest {
         assertEquals("include", byInclude.getParams().get("field"));
         assertEquals("ranges", byRange.getParams().get("field"));
         assertEquals("order", byOrder.getParams().get("field"));
+        assertEquals("exclude", byExclude.getParams().get("field"));
+        assertEquals("include_any", byIncludeAny.getParams().get("field"));
     }
 }

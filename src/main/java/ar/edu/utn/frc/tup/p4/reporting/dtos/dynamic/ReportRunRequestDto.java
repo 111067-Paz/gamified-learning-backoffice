@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
@@ -72,7 +73,8 @@ public class ReportRunRequestDto {
             + "each optionally followed by ,asc or ,desc, the first key first. A row without the value of a "
             + "metric goes last in both directions. Absent keeps the order given by order, or the engine's"),
             schema = @Schema(example = "FAILURE_RATE,desc"))
-    private List<@Pattern(regexp = SORT_PATTERN,
+    // A null element passes @Pattern and @Valid, so each list also refuses it.
+    private List<@NotNull(message = "sort must not list a null key") @Pattern(regexp = SORT_PATTERN,
             message = "each sort key must be a metric or a dimension, optionally followed by ,asc or ,desc")
             String> sort;
 
@@ -88,7 +90,7 @@ public class ReportRunRequestDto {
     @Size(max = MAX_FILTERS, message = "include must list at most 5 dimensions")
     @ArraySchema(arraySchema = @Schema(description = "Only the rows whose dimension takes one of the "
             + "values listed, for each dimension of the report listed. Absent keeps every row"))
-    private List<ReportDimensionFilterDto> include;
+    private List<@NotNull(message = "include must not list a null filter") ReportDimensionFilterDto> include;
 
     /** Filters of which one is enough to keep the row; absent keeps every row. */
     @Valid
@@ -97,21 +99,22 @@ public class ReportRunRequestDto {
     @ArraySchema(arraySchema = @Schema(description = "Keeps the rows that meet at least one of these "
             + "filters, such as a free text search resolved to the values of each dimension. Empty "
             + "values in all of them keep no row. Absent keeps every row"))
-    private List<ReportDimensionFilterDto> includeAny;
+    private List<@NotNull(message = "include_any must not list a null filter") ReportDimensionFilterDto>
+            includeAny;
 
     /** Values that leave the row out, by dimension; absent leaves none out. */
     @Valid
     @Size(max = MAX_FILTERS, message = "exclude must list at most 5 dimensions")
     @ArraySchema(arraySchema = @Schema(description = "Leaves out the rows whose dimension takes one of "
             + "the values listed. Absent leaves none out"))
-    private List<ReportDimensionFilterDto> exclude;
+    private List<@NotNull(message = "exclude must not list a null filter") ReportDimensionFilterDto> exclude;
 
     /** Bounds a metric must meet to keep the row; absent keeps every row. */
     @Valid
     @Size(max = MAX_FILTERS, message = "ranges must list at most 5 metrics")
     @ArraySchema(arraySchema = @Schema(description = "Bounds of the metrics of the report a row must "
             + "meet; a row without the value never meets a bound. Absent keeps every row"))
-    private List<ReportRangeDto> ranges;
+    private List<@NotNull(message = "ranges must not list a null range") ReportRangeDto> ranges;
 
     /** Jackson creator that retains the pagination default. */
     @JsonCreator

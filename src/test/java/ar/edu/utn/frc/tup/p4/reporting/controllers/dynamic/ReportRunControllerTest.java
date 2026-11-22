@@ -152,13 +152,45 @@ class ReportRunControllerTest {
         assertEquals(0, request.getRanges().get(1).getMax().compareTo(BigDecimal.valueOf(100)));
     }
 
+    @Test
+    @DisplayName("POST /reports/run - include_any and order reach the service by their wire names")
+    void run_includeAnyAndOrder_bindTheRequest() throws Exception {
+        // GIVEN
+        when(reportRunService.run(any())).thenReturn(new ReportRunResponseDto());
+        String body = """
+                {"config": {"metrics": ["ACTIVE_STUDENTS"], "group_by": ["COURSE", "WEEK"]},
+                 "include_any": [{"dimension": "COURSE", "values": ["c-1"]},
+                                 {"dimension": "WEEK", "values": []}],
+                 "order": {"dimension": "COURSE", "values": ["c-2", "c-1"]}}
+                """;
+
+        // WHEN
+        ResultActions result = run(body);
+
+        // THEN
+        result.andExpect(status().isOk());
+        ReportRunRequestDto request = requestSentToTheService();
+        assertEquals(2, request.getIncludeAny().size());
+        assertEquals(ReportDimension.COURSE, request.getIncludeAny().get(0).getDimension());
+        assertEquals(List.of("c-1"), request.getIncludeAny().get(0).getValues());
+        assertEquals(List.of(), request.getIncludeAny().get(1).getValues());
+        assertEquals(ReportDimension.COURSE, request.getOrder().getDimension());
+        assertEquals(List.of("c-2", "c-1"), request.getOrder().getValues());
+    }
+
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"sort\": [\"ACTIVE_STUDENTS,up\"]}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"sort\": [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\"]}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"include\": [{\"dimension\": \"WEEK\", \"values\": [\" \"]}]}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"exclude\": [{\"values\": [\"x\"]}]}",
-        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"ranges\": [{\"min\": 1}]}"
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"ranges\": [{\"min\": 1}]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"sort\": [null]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"include\": [null]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"include_any\": [null]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"exclude\": [null]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"ranges\": [null]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"include_any\": [{\"dimension\": \"WEEK\"}]}"
     })
     @DisplayName("POST /reports/run - a sort or a filter that breaks its rules: 400, service not called")
     void run_invalidSortOrFilter_returns400(String body) throws Exception {

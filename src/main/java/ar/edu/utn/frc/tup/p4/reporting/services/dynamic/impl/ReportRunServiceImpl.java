@@ -98,10 +98,10 @@ public class ReportRunServiceImpl implements ReportRunService {
                 .filter(metric -> !executable.contains(metric)).toList();
         ReportPlan plan = new ReportPlan(executable, config.getGroupBy(), config.getRiskLevels(),
                 definition.period());
-        // A sort or filter on a key out of the report fails before the run.
-        ReportResultQuery selection = ReportResultQuery.of(request, config.getMetrics(), config.getGroupBy());
         // Always called, even with nothing to execute: the 403 comes first.
         ReportScope scope = scopeGuard.resolve(config.getCourseId());
+        // A sort or filter on a key out of the report fails before the run.
+        ReportResultQuery selection = ReportResultQuery.of(request, config.getMetrics(), config.getGroupBy());
         int minimumSample = minimumSampleOf(executable);
         List<ReportRowDto> computed = runner.run(plan, scope, minimumSample);
         List<ReportRowDto> rows = selection.select(computed);
