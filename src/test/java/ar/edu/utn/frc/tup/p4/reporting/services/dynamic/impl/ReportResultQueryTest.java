@@ -117,6 +117,21 @@ class ReportResultQueryTest {
     }
 
     @Test
+    @DisplayName("include_any keeps a row that meets one of its filters, and none when no filter has values")
+    void select_includeAny_keepsTheRowsThatMeetOneFilter() {
+        // GIVEN: a search that matched challenge B, and one that matched nothing
+        ReportRunRequestDto matched = ReportRunRequestDto.builder()
+                .includeAny(List.of(challenges("B"), challenges("D"))).build();
+        ReportRunRequestDto nothing = ReportRunRequestDto.builder()
+                .includeAny(List.of(ReportDimensionFilterDto.builder().dimension(ReportDimension.CHALLENGE)
+                        .values(List.of()).build())).build();
+
+        // WHEN / THEN
+        assertEquals(List.of("B", "D"), challengesOf(select(matched)));
+        assertEquals(List.of(), challengesOf(select(nothing)));
+    }
+
+    @Test
     @DisplayName("A missing value goes last in both directions and never meets a bound")
     void select_missingValue_goesLastAndFailsBounds() {
         // GIVEN

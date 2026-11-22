@@ -90,6 +90,15 @@ public class ReportRunRequestDto {
             + "values listed, for each dimension of the report listed. Absent keeps every row"))
     private List<ReportDimensionFilterDto> include;
 
+    /** Filters of which one is enough to keep the row; absent keeps every row. */
+    @Valid
+    @Size(max = MAX_FILTERS, message = "include_any must list at most 5 dimensions")
+    @JsonProperty("include_any")
+    @ArraySchema(arraySchema = @Schema(description = "Keeps the rows that meet at least one of these "
+            + "filters, such as a free text search resolved to the values of each dimension. Empty "
+            + "values in all of them keep no row. Absent keeps every row"))
+    private List<ReportDimensionFilterDto> includeAny;
+
     /** Values that leave the row out, by dimension; absent leaves none out. */
     @Valid
     @Size(max = MAX_FILTERS, message = "exclude must list at most 5 dimensions")

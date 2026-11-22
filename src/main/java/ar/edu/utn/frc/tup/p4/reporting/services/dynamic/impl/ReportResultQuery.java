@@ -52,6 +52,7 @@ final class ReportResultQuery {
     static ReportResultQuery of(ReportRunRequestDto request, List<ReportMetric> metrics,
                                 List<ReportDimension> groupBy) {
         Predicate<ReportRowDto> matches = dimensionFilter(request.getInclude(), groupBy, "include", true)
+                .and(anyFilter(request.getIncludeAny(), groupBy))
                 .and(dimensionFilter(request.getExclude(), groupBy, "exclude", false))
                 .and(rangeFilter(request.getRanges(), metrics));
         Comparator<ReportRowDto> sorted = orderOf(request.getSort(), metrics, groupBy);
@@ -97,6 +98,19 @@ final class ReportResultQuery {
             requireInReport(groupBy.contains(dimension), field, String.valueOf(dimension));
             Set<String> values = filter.getValues().stream().map(String::trim).collect(Collectors.toSet());
             combined = combined.and(row -> values.contains(row.getDimensions().get(dimension)) == included);
+        }
+        return combined;
+    }
+
+    // One filter is enough: a search matches a course or a challenge or a week.
+    private static Predicate<ReportRowDto> anyFilter(List<ReportDimensionFilterDto> filters,
+                                                     List<ReportDimension> groupBy) {
+        if (filters == null || filters.isEmpty()) {
+            return row -> true;
+        }
+        Predicate<ReportRowDto> combined = row -> false;
+        for (ReportDimensionFilterDto filter : filters) {
+            combined = combined.or(dimensionFilter(List.of(filter), groupBy, "include_any", true));
         }
         return combined;
     }
