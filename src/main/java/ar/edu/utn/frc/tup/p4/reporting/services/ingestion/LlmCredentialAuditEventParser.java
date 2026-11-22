@@ -38,10 +38,10 @@ public final class LlmCredentialAuditEventParser {
             AuditActions.PROVIDER_CREDENTIAL_FUNDS_TOPPED_UP,
             AuditActions.PROVIDER_CREDENTIAL_FUNDS_SET);
 
-    /** Personal scope value excluded from organization audit. */
-    private static final String PERSONAL_SCOPE = "PERSONAL";
-    /** User scope alias excluded from organization audit. */
-    private static final String USER_SCOPE = "USER";
+    /** Scopes of credentials owned by a person, kept out of the organization audit. */
+    private static final Set<String> PERSONAL_SCOPES = Set.of("PERSONAL", "USER");
+    /** Only these scopes are projected; a missing or new scope is invalid. */
+    private static final Set<String> ORGANIZATION_SCOPES = Set.of("GLOBAL", "COURSE");
 
     /** Shared JSON codec used to parse raw Kafka values. */
     private final ObjectMapper objectMapper;
@@ -76,9 +76,12 @@ public final class LlmCredentialAuditEventParser {
             requireObject(payload, "payload");
             JsonNode entity = field(payload, "entity");
             requireObject(entity, "entity");
-            String scope = text(entity, "scope", false);
-            if (isPersonalScope(scope)) {
+            String scope = text(entity, "scope", true).toUpperCase(Locale.ROOT);
+            if (PERSONAL_SCOPES.contains(scope)) {
                 return LlmCredentialAuditParseResult.unsupported();
+            }
+            if (!ORGANIZATION_SCOPES.contains(scope)) {
+                throw new IllegalArgumentException("entity.scope is not supported");
             }
             return LlmCredentialAuditParseResult.parsed(readEvent(envelope, payload, entity, type, scope));
         } catch (IllegalArgumentException exception) {
@@ -142,10 +145,6 @@ public final class LlmCredentialAuditEventParser {
             case "SYSTEM" -> AuditActorKind.SYSTEM;
             default -> throw new IllegalArgumentException("actor.kind is invalid");
         };
-    }
-
-    private static boolean isPersonalScope(String scope) {
-        return PERSONAL_SCOPE.equalsIgnoreCase(scope) || USER_SCOPE.equalsIgnoreCase(scope);
     }
 
     private static Instant occurredAt(JsonNode envelope, JsonNode payload) {
