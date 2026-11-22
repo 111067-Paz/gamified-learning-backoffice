@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportDimension;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRangeDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRowDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
@@ -185,6 +186,39 @@ class ReportRunServiceImplTest {
         ArgumentCaptor<ReportPlan> plan = ArgumentCaptor.forClass(ReportPlan.class);
         verify(runner).run(plan.capture(), any(), anyInt());
         return plan.getValue();
+    }
+
+    @Test
+    @DisplayName("run - filters and sorts every row before the page, and the total counts the matching ones")
+    void run_rangeAndSort_pagesTheMatchingRowsInTheRequestedOrder() {
+        // GIVEN: ten challenges with 0 to 9 active students, the ones with 3 or more, most first
+        ReportConfigDto config = ReportConfigDto.builder().courseId(COURSE).metrics(List.of(ACTIVE_STUDENTS))
+                .groupBy(List.of(ReportDimension.CHALLENGE)).build();
+        when(runner.run(any(), eq(COURSE_SCOPE), anyInt())).thenReturn(rows(10));
+        ReportRunRequestDto request = ReportRunRequestDto.builder().config(config).page(1).size(2)
+                .ranges(List.of(ReportRangeDto.builder().metric(ACTIVE_STUDENTS).min(BigDecimal.valueOf(3)).build()))
+                .sort(List.of("ACTIVE_STUDENTS,desc")).build();
+
+        // WHEN
+        ReportRunResponseDto response = service.run(request);
+
+        // THEN: 9, 8 | 7, 6 | 5, 4 | 3
+        assertEquals(List.of("ch-07", "ch-06"), response.getRows().stream()
+                .map(row -> row.getDimensions().get(ReportDimension.CHALLENGE)).toList());
+        assertEquals(7L, response.getTotalElements());
+        assertEquals(10L, response.getUnfilteredElements());
+    }
+
+    @Test
+    @DisplayName("run - a sort on a metric the report does not ask for fails before the scope and the run")
+    void run_sortOutOfTheReport_failsBeforeRunning() {
+        // GIVEN
+        ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
+                .sort(List.of("APPROVAL_RATE,desc")).build();
+
+        // WHEN / THEN
+        assertThrows(InvalidReportDefinitionException.class, () -> service.run(request));
+        verifyNoInteractions(runner, scopeGuard);
     }
 
     @Test

@@ -26,6 +26,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -117,6 +118,56 @@ class ReportRunControllerTest {
         ReportRunRequestDto request = requestSentToTheService();
         assertEquals(42L, request.getTemplateId());
         assertNull(request.getConfig());
+    }
+
+    @Test
+    @DisplayName("POST /reports/run - the sort, the dimension filters and the ranges reach the service")
+    void run_sortAndFilters_bindTheRequest() throws Exception {
+        // GIVEN
+        when(reportRunService.run(any())).thenReturn(new ReportRunResponseDto());
+        String body = """
+                {"config": {"course_id": "c-101", "metrics": ["FAILURE_RATE", "ACTIVE_STUDENTS"],
+                            "group_by": ["CHALLENGE"]},
+                 "sort": ["FAILURE_RATE,desc", "CHALLENGE"],
+                 "include": [{"dimension": "CHALLENGE", "values": ["ch-1", "ch-2"]}],
+                 "exclude": [{"dimension": "CHALLENGE", "values": ["UNKNOWN"]}],
+                 "ranges": [{"metric": "FAILURE_RATE", "min": 0, "min_exclusive": true},
+                            {"metric": "ACTIVE_STUDENTS", "min": 5, "max": 100}],
+                 "page": 0, "size": 10}
+                """;
+
+        // WHEN
+        ResultActions result = run(body);
+
+        // THEN
+        result.andExpect(status().isOk());
+        ReportRunRequestDto request = requestSentToTheService();
+        assertEquals(List.of("FAILURE_RATE,desc", "CHALLENGE"), request.getSort());
+        assertEquals(ReportDimension.CHALLENGE, request.getInclude().get(0).getDimension());
+        assertEquals(List.of("ch-1", "ch-2"), request.getInclude().get(0).getValues());
+        assertEquals(List.of("UNKNOWN"), request.getExclude().get(0).getValues());
+        assertEquals(ReportMetric.FAILURE_RATE, request.getRanges().get(0).getMetric());
+        assertEquals(true, request.getRanges().get(0).getMinExclusive());
+        assertNull(request.getRanges().get(1).getMinExclusive());
+        assertEquals(0, request.getRanges().get(1).getMax().compareTo(BigDecimal.valueOf(100)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"sort\": [\"ACTIVE_STUDENTS,up\"]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"sort\": [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\"]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"include\": [{\"dimension\": \"WEEK\", \"values\": [\" \"]}]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"exclude\": [{\"values\": [\"x\"]}]}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"ranges\": [{\"min\": 1}]}"
+    })
+    @DisplayName("POST /reports/run - a sort or a filter that breaks its rules: 400, service not called")
+    void run_invalidSortOrFilter_returns400(String body) throws Exception {
+        // WHEN
+        ResultActions result = run(body);
+
+        // THEN
+        result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+        verifyNoInteractions(reportRunService);
     }
 
     @ParameterizedTest(name = "{0}")
