@@ -29,10 +29,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Unit tests for {@link LlmCredentialAuditIngestionHandler}. */
@@ -135,6 +137,119 @@ class LlmCredentialAuditIngestionHandlerTest {
         verify(deadLetterPublisher).publish(eq("llm.events"), eq(CREDENTIAL_ID.toString()), eq(json), any());
         verify(ingestionRecorder).recordFailure(any(IngestionFailureReport.class));
         verify(projector, never()).project(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("A record without a value is not a credential event and is left to score ingestion")
+    void handleIfCredentialAudit_nullValue_returnsFalse() {
+        // GIVEN
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("llm.events", 0, 0L, "attempt-1", null);
+
+        // WHEN
+        boolean handled = handler.handleIfCredentialAudit(record);
+
+        // THEN
+        assertFalse(handled);
+        verifyNoInteractions(organizationResolver, projector, deadLetterPublisher, ingestionRecorder);
+    }
+
+    @Test
+    @DisplayName("An envelope that cannot be decoded after the parse is dead-lettered instead of failing")
+    void handleIfCredentialAudit_unreadableEnvelope_deadLettersAndReturnsTrue() {
+        // GIVEN
+        stubTransactionTemplate();
+        String json = validRotationJson().replace("\"event_type\"", "\"event_version\": \"abc\", \"event_type\"");
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("llm.events", 0, 0L, CREDENTIAL_ID.toString(), json);
+
+        // WHEN
+        boolean handled = handler.handleIfCredentialAudit(record);
+
+        // THEN
+        assertTrue(handled);
+        verify(deadLetterPublisher).publish(eq("llm.events"), eq(CREDENTIAL_ID.toString()), eq(json), any());
+        verify(ingestionRecorder).recordFailure(any(IngestionFailureReport.class));
+        verifyNoInteractions(organizationResolver, projector);
+    }
+
+    @Test
+    @DisplayName("An organization that does not match the trusted context is dead-lettered")
+    void handleIfCredentialAudit_organizationMismatch_deadLettersAndReturnsTrue() {
+        // GIVEN
+        stubTransactionTemplate();
+        String json = validRotationJson();
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("llm.events", 0, 0L, CREDENTIAL_ID.toString(), json);
+        when(organizationResolver.resolve(any(), eq(record))).thenThrow(new IllegalArgumentException("mismatch"));
+
+        // WHEN
+        boolean handled = handler.handleIfCredentialAudit(record);
+
+        // THEN
+        assertTrue(handled);
+        verify(deadLetterPublisher).publish(eq("llm.events"), eq(CREDENTIAL_ID.toString()), eq(json), any());
+        verify(ingestionRecorder).recordFailure(any(IngestionFailureReport.class));
+        verify(projector, never()).project(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("A redelivered event is counted as a duplicate")
+    void handleIfCredentialAudit_duplicateProjection_recordsDuplicate() {
+        // GIVEN
+        stubTransactionTemplate();
+        ConsumerRecord<String, String> record =
+                new ConsumerRecord<>("llm.events", 0, 0L, CREDENTIAL_ID.toString(), validRotationJson());
+        when(organizationResolver.resolve(any(), eq(record))).thenReturn(ORG_ID);
+        when(projector.project(any(), eq(EVENT_ID.toString()), eq(ORG_ID), any()))
+                .thenReturn(CourseAuditProjectionOutcome.DUPLICATE);
+
+        // WHEN
+        boolean handled = handler.handleIfCredentialAudit(record);
+
+        // THEN
+        assertTrue(handled);
+        verify(ingestionRecorder).record(eq(LlmEventConsumer.SOURCE_TEAM), eq("llm.events"),
+                any(), eq(IngestionOutcome.DUPLICATE));
+    }
+
+    @Test
+    @DisplayName("With the kill switch off nothing is written and nothing is counted as processed")
+    void handleIfCredentialAudit_disabledProjection_doesNotRecordIngestion() {
+        // GIVEN
+        stubTransactionTemplate();
+        ConsumerRecord<String, String> record =
+                new ConsumerRecord<>("llm.events", 0, 0L, CREDENTIAL_ID.toString(), validRotationJson());
+        when(organizationResolver.resolve(any(), eq(record))).thenReturn(ORG_ID);
+        when(projector.project(any(), eq(EVENT_ID.toString()), eq(ORG_ID), any()))
+                .thenReturn(CourseAuditProjectionOutcome.DISABLED);
+
+        // WHEN
+        boolean handled = handler.handleIfCredentialAudit(record);
+
+        // THEN
+        assertTrue(handled);
+        verifyNoInteractions(ingestionRecorder, deadLetterPublisher);
+    }
+
+    @Test
+    @DisplayName("A failing directory lookup does not stop the audit entry, which goes without a name")
+    void handleIfCredentialAudit_actorLookupFails_projectsWithoutName() {
+        // GIVEN
+        stubTransactionTemplate();
+        ConsumerRecord<String, String> record =
+                new ConsumerRecord<>("llm.events", 0, 0L, CREDENTIAL_ID.toString(), validRotationJson());
+        when(organizationResolver.resolve(any(), eq(record))).thenReturn(ORG_ID);
+        when(actorNameLookup.namesOf(List.of(USER_ID.toString()), ORG_ID))
+                .thenThrow(new IllegalStateException("directory down"));
+        when(projector.project(any(), eq(EVENT_ID.toString()), eq(ORG_ID), isNull()))
+                .thenReturn(CourseAuditProjectionOutcome.RECORDED);
+
+        // WHEN
+        boolean handled = handler.handleIfCredentialAudit(record);
+
+        // THEN
+        assertTrue(handled);
+        verify(projector).project(any(), eq(EVENT_ID.toString()), eq(ORG_ID), isNull());
+        verify(ingestionRecorder).record(eq(LlmEventConsumer.SOURCE_TEAM), eq("llm.events"),
+                any(), eq(IngestionOutcome.PROCESSED));
     }
 
     @SuppressWarnings("unchecked")

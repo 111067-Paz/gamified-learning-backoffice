@@ -30,12 +30,16 @@ import java.util.UUID;
 
 /**
  * Handles {@code PROVIDER_CREDENTIAL_*} events arriving on {@code llm.events},
- * resolving actor names and projecting idempotently.
+ * resolving actor names and projecting idempotently. It must run outside a
+ * transaction: the name lookup is I/O and only the write opens one.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class LlmCredentialAuditIngestionHandler {
+
+    /** Every credential audit event type contains it: a cheap check before parsing. */
+    private static final String EVENT_TYPE_MARKER = "PROVIDER_CREDENTIAL_";
 
     /** Envelope shape, payload left as {@link JsonNode}. */
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
@@ -63,6 +67,9 @@ public class LlmCredentialAuditIngestionHandler {
      * @return true if handled; false for unrelated event types
      */
     public boolean handleIfCredentialAudit(ConsumerRecord<String, String> record) {
+        if (record.value() == null || !record.value().contains(EVENT_TYPE_MARKER)) {
+            return false;
+        }
         LlmCredentialAuditParseResult result = parser.parse(record.value());
         if (result.getOutcome() == LlmCredentialAuditParseResult.Outcome.UNSUPPORTED) {
             return false;
@@ -70,6 +77,10 @@ public class LlmCredentialAuditIngestionHandler {
         EventEnvelope<JsonNode> envelope = readEnvelopeQuietly(record.value());
         if (result.getOutcome() == LlmCredentialAuditParseResult.Outcome.INVALID) {
             deadLetterInvalidPayload(record, envelope, result.getReason());
+            return true;
+        }
+        if (envelope == null) {
+            deadLetterInvalidPayload(record, null, "envelope could not be decoded");
             return true;
         }
 
@@ -89,6 +100,10 @@ public class LlmCredentialAuditIngestionHandler {
         EventEnvelope<JsonNode> trustedEnvelope = envelope.withOrganizationId(organizationId);
         transactionTemplate.executeWithoutResult(status -> {
             CourseAuditProjectionOutcome outcome = projector.project(event, eventId, organizationId, actorName);
+            if (outcome == CourseAuditProjectionOutcome.DISABLED) {
+                log.debug("Credential audit projection is off; skipped event {}", eventId);
+                return;
+            }
             IngestionOutcome ingestionOutcome = outcome == CourseAuditProjectionOutcome.DUPLICATE
                     ? IngestionOutcome.DUPLICATE : IngestionOutcome.PROCESSED;
             ingestionRecorder.record(LlmEventConsumer.SOURCE_TEAM, record.topic(), trustedEnvelope, ingestionOutcome);

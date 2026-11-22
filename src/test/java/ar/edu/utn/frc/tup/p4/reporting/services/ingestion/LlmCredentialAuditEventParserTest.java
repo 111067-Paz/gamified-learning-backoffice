@@ -264,4 +264,75 @@ class LlmCredentialAuditEventParserTest {
         // THEN
         assertEquals(LlmCredentialAuditParseResult.Outcome.INVALID, result.getOutcome());
     }
+
+    @Test
+    @DisplayName("A credential event without scope is invalid, so a personal key cannot slip into the audit")
+    void parse_missingScope_returnsInvalid() {
+        // GIVEN
+        String json = createdJson("");
+
+        // WHEN
+        LlmCredentialAuditParseResult result = parser.parse(json);
+
+        // THEN
+        assertEquals(LlmCredentialAuditParseResult.Outcome.INVALID, result.getOutcome());
+        assertEquals("scope is required", result.getReason());
+    }
+
+    @Test
+    @DisplayName("A scope that is neither organization nor personal is invalid and does not echo its value")
+    void parse_unknownScope_returnsInvalid() {
+        // GIVEN
+        String json = createdJson(", \"scope\": \"INDIVIDUAL\"");
+
+        // WHEN
+        LlmCredentialAuditParseResult result = parser.parse(json);
+
+        // THEN
+        assertEquals(LlmCredentialAuditParseResult.Outcome.INVALID, result.getOutcome());
+        assertEquals("entity.scope is not supported", result.getReason());
+    }
+
+    @Test
+    @DisplayName("The USER scope alias is ignored like PERSONAL")
+    void parse_userScopeAlias_returnsUnsupported() {
+        // GIVEN
+        String json = createdJson(", \"scope\": \"user\"");
+
+        // WHEN
+        LlmCredentialAuditParseResult result = parser.parse(json);
+
+        // THEN
+        assertEquals(LlmCredentialAuditParseResult.Outcome.UNSUPPORTED, result.getOutcome());
+    }
+
+    @Test
+    @DisplayName("Organization scopes are accepted whatever their case")
+    void parse_globalScopeLowerCase_returnsParsedEvent() {
+        // GIVEN
+        String json = createdJson(", \"scope\": \"global\"");
+
+        // WHEN
+        LlmCredentialAuditParseResult result = parser.parse(json);
+
+        // THEN
+        assertEquals(LlmCredentialAuditParseResult.Outcome.PARSED, result.getOutcome());
+        assertEquals("GLOBAL", result.getEvent().getNewValue().get("scope"));
+    }
+
+    private static String createdJson(String scopeFragment) {
+        return """
+                {
+                  "event_id": "%s",
+                  "event_type": "PROVIDER_CREDENTIAL_CREATED",
+                  "organization_id": "%s",
+                  "payload": {
+                    "credential_id": "%s",
+                    "occurred_at": "2026-11-20T12:00:00Z",
+                    "actor": { "user_id": "%s", "kind": "PERSON" },
+                    "entity": { "type": "PROVIDER_CREDENTIAL", "display_name": "Key", "provider_key": "openai"%s }
+                  }
+                }
+                """.formatted(EVENT_ID, ORG_ID, CREDENTIAL_ID, USER_ID, scopeFragment);
+    }
 }
