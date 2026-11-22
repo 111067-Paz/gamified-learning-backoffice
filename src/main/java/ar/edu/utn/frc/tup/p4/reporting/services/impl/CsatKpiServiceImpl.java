@@ -105,6 +105,17 @@ public class CsatKpiServiceImpl implements CsatKpiService {
     }
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CsatKpiDto getPlatformConsolidated() {
+        List<CourseSurveyCounts> counts = surveySummaryQuery.findPlatformCounts();
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(counts, minimumSample());
+        return csatKpiMapper.toDto(TenantContext.ALL_COURSES, result.consolidated(),
+                dataFreshnessProvider.freshnessOf(SOURCE_TEAMS));
+    }
+
+    /**
      * Minimum sample from PAR-18, or 5 when it is missing or not a positive number.
      *
      * @return the minimum number of answers to show the values

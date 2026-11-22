@@ -432,6 +432,35 @@ class CsatKpiEndpointsIntegrationTest {
     }
 
     @Test
+    @DisplayName("The consolidated alone matches the first entry of the platform view")
+    void getPlatformConsolidated_admin_returnsTheConsolidatedOnly() throws Exception {
+        // GIVEN: C-1 visible, C-2 too small
+        givenSurvey("C-1", 5, 5, 2, true);
+        givenSurvey("C-2", 1, 2, 0, true);
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(PLATFORM_URL + "/kpis"), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.course_id").value("ALL"))
+                .andExpect(jsonPath("$.responses").value(10))
+                .andExpect(jsonPath("$.abstentions").value(2));
+        verify(tenantContext).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR cannot read the consolidated alone either")
+    void getPlatformConsolidated_professor_isForbidden() throws Exception {
+        // GIVEN / WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(PLATFORM_URL + "/kpis"), "PROFESSOR"));
+
+        // THEN
+        result.andExpect(status().isForbidden());
+        verify(tenantContext, never()).apply(any());
+    }
+
+    @Test
     @DisplayName("A PROFESSOR cannot read the page by course of the platform")
     void getPlatformCoursePage_professor_isForbidden() throws Exception {
         // GIVEN
