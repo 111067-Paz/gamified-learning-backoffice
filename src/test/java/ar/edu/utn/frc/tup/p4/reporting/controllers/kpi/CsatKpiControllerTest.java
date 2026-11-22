@@ -236,6 +236,34 @@ class CsatKpiControllerTest {
         verify(csatKpiService).getPlatformKpis();
     }
 
+    @Test
+    @DisplayName("GET /platform/kpis answers 200 with the consolidated alone")
+    void getPlatformConsolidated_visibleValues_returns200WithOneObject() throws Exception {
+        // GIVEN
+        when(csatKpiService.getPlatformConsolidated()).thenReturn(visibleKpi("ALL"));
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(PLATFORM_URL + "/kpis").accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.course_id").value("ALL"))
+                .andExpect(jsonPath("$.responses").value(10));
+    }
+
+    @Test
+    @DisplayName("GET /platform/kpis answers 403 when the caller is not an ADMIN")
+    void getPlatformConsolidated_accessDenied_returns403() throws Exception {
+        // GIVEN
+        when(csatKpiService.getPlatformConsolidated()).thenThrow(new AccessDeniedException("denied"));
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(PLATFORM_URL + "/kpis").accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isForbidden());
+    }
+
     // ------------------------------------------------- page by course
 
     @Test

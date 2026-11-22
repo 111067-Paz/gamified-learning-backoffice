@@ -45,4 +45,14 @@ public interface CsatKpiService {
      * @return the page, with the total of the matching courses
      */
     PageDto<CsatKpiDto> getPlatformCoursePage(CourseKpiPageRequestDto request);
+
+    // The same consolidated as the first entry of the platform view, without
+    // the list of every course, which a screen that shows only it never reads.
+    /**
+     * Returns only the consolidated KPIs of the platform view.
+     * Throws {@code AccessDeniedException} (403) when the caller is not an ADMIN.
+     *
+     * @return the consolidated, with the platform marker as its course id
+     */
+    CsatKpiDto getPlatformConsolidated();
 }

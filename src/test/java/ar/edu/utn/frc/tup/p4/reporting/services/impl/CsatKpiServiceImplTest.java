@@ -399,6 +399,35 @@ class CsatKpiServiceImplTest {
     }
 
     @Test
+    @DisplayName("The consolidated alone adds only the visible courses and carries the freshness")
+    void getPlatformConsolidated_severalCourses_returnsOnlyTheConsolidated() {
+        // GIVEN: C-2 has 3 answers, under PAR-18
+        when(surveySummaryQuery.findPlatformCounts())
+                .thenReturn(List.of(course("C-1", 3, 3, true), course("C-2", 1, 2, true)));
+        givenMinimum(5);
+        givenFreshness();
+
+        // WHEN
+        CsatKpiDto consolidated = service.getPlatformConsolidated();
+
+        // THEN
+        assertEquals("ALL", consolidated.getCourseId());
+        assertEquals(6L, consolidated.getResponses());
+        assertSame(freshness, consolidated.getFreshness());
+    }
+
+    @Test
+    @DisplayName("The consolidated alone stops before PAR-18 and the freshness when the caller is not an ADMIN")
+    void getPlatformConsolidated_scopeDenied_stopsBeforeReadingAnythingElse() {
+        // GIVEN
+        when(surveySummaryQuery.findPlatformCounts()).thenThrow(new AccessDeniedException("denied"));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.getPlatformConsolidated());
+        verifyNoInteractions(globalParameterService, dataFreshnessProvider);
+    }
+
+    @Test
     @DisplayName("The page by course of a platform without courses is empty")
     void getPlatformCoursePage_noCourses_returnsAnEmptyPage() {
         // GIVEN
