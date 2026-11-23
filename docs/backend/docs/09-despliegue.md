@@ -550,6 +550,11 @@ aditivos: un frontend que no use lo nuevo sigue funcionando igual.
 - **Entregas tardías (#436):** el alcance del token de servicio hacia Prácticos pasa a
   `practical-challenge.course-attempt-summaries.read` (`T05_SUMMARY_SCOPE`). Con
   `REPORTING_PRACTICE_SYNC_ENABLED=false`, que es el valor por defecto, no tiene efecto.
+- **Auditoría de credenciales de IA (#437):** proyecta en `administration.audit_entry` los seis eventos
+  `PROVIDER_CREDENTIAL_*` que T07 publica en `llm.events`. La bandera
+  `AUDIT_LLM_CREDENTIAL_EVENTS_ENABLED` vale `true` por defecto y requiere `INGESTION_T07_ENABLED=true`;
+  apagada, los eventos se descartan sin recuperación. No hay migraciones. Los eventos llegan cuando T07
+  habilita `LLM_CREDENTIALS_AUDIT_EVENTS_ENABLED=true`.
 - **Calidad (#448):** limpieza de código muerto y duplicado (métodos de repositorio sin uso y constantes
   de roles centralizadas en `LegacyRoles`). No cambia contratos HTTP ni Kafka, y no hay migraciones.
 - **Pruebas y documentación (#442, #447):** dos pruebas inestables del gate y la documentación de los
@@ -569,4 +574,6 @@ aditivos: un frontend que no use lo nuevo sigue funcionando igual.
 
 Como no hay migraciones desde 3.1.0, volver la imagen a `3.1.0` es compatible con la base actual y no
 exige restaurar ningún snapshot. Se pierden los filtros del catálogo, los endpoints de KPIs paginados y los
-campos nuevos de `/reports/run`.
+campos nuevos de `/reports/run`, y deja de proyectarse la auditoría de
+credenciales de IA. Las filas que ya se hayan guardado en `audit_entry` quedan en la base y `3.1.0` las muestra
+con el código del evento hecho legible.
