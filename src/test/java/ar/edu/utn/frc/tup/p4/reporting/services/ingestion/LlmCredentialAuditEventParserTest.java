@@ -105,7 +105,7 @@ class LlmCredentialAuditEventParserTest {
         assertEquals(LlmCredentialAuditParseResult.Outcome.PARSED, result.getOutcome());
         LlmCredentialAuditEvent event = result.getEvent();
         assertEquals(AuditActions.PROVIDER_CREDENTIAL_CREATED, event.getEventType());
-        assertEquals("openai/Course Key", event.getEntityKey());
+        assertEquals("credential/33333333", event.getEntityKey());
         assertEquals("Course Key", event.getEntityLabel());
         assertEquals(COURSE_ID, event.getCourseId());
         assertEquals(AuditActorKind.PERSON, event.getActorKind());
@@ -304,6 +304,50 @@ class LlmCredentialAuditEventParserTest {
 
         // THEN
         assertEquals(LlmCredentialAuditParseResult.Outcome.UNSUPPORTED, result.getOutcome());
+    }
+
+    @Test
+    @DisplayName("The STUDENT scope is ignored like PERSONAL and USER")
+    void parse_studentScope_returnsUnsupported() {
+        // GIVEN
+        String json = createdJson(", \"scope\": \"STUDENT\"");
+
+        // WHEN
+        LlmCredentialAuditParseResult result = parser.parse(json);
+
+        // THEN
+        assertEquals(LlmCredentialAuditParseResult.Outcome.UNSUPPORTED, result.getOutcome());
+    }
+
+    @Test
+    @DisplayName("Updated event without display name or configuration key changes keeps null snapshots and stable key")
+    void parse_updatedEventWithoutVisibleChanges_keepsNullSnapshotsAndStableKey() {
+        // GIVEN
+        String json = """
+                {
+                  "event_id": "%s",
+                  "event_type": "PROVIDER_CREDENTIAL_UPDATED",
+                  "organization_id": "%s",
+                  "payload": {
+                    "credential_id": "%s",
+                    "occurred_at": "2026-11-20T12:05:00Z",
+                    "actor": { "user_id": "%s", "kind": "PERSON" },
+                    "entity": { "type": "PROVIDER_CREDENTIAL", "display_name": "Prod Key", "provider_key": "openai", "scope": "GLOBAL" },
+                    "changes": {}
+                  }
+                }
+                """.formatted(EVENT_ID, ORG_ID, CREDENTIAL_ID, USER_ID);
+
+        // WHEN
+        LlmCredentialAuditParseResult result = parser.parse(json);
+
+        // THEN
+        assertEquals(LlmCredentialAuditParseResult.Outcome.PARSED, result.getOutcome());
+        LlmCredentialAuditEvent event = result.getEvent();
+        assertEquals("credential/33333333", event.getEntityKey());
+        assertEquals("Prod Key", event.getEntityLabel());
+        assertNull(event.getOldValue());
+        assertNull(event.getNewValue());
     }
 
     @Test

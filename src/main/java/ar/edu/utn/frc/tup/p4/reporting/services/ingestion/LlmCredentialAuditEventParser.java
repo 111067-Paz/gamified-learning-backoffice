@@ -39,7 +39,7 @@ public final class LlmCredentialAuditEventParser {
             AuditActions.PROVIDER_CREDENTIAL_FUNDS_SET);
 
     /** Scopes of credentials owned by a person, kept out of the organization audit. */
-    private static final Set<String> PERSONAL_SCOPES = Set.of("PERSONAL", "USER");
+    private static final Set<String> PERSONAL_SCOPES = Set.of("PERSONAL", "USER", "STUDENT");
     /** Only these scopes are projected; a missing or new scope is invalid. */
     private static final Set<String> ORGANIZATION_SCOPES = Set.of("GLOBAL", "COURSE");
 
@@ -95,7 +95,7 @@ public final class LlmCredentialAuditEventParser {
         String providerKey = text(entity, "provider_key", false);
         String displayName = text(entity, "display_name", false);
         UUID courseCohortId = uuid(entity, "course_cohort_id", false);
-        String entityKey = buildEntityKey(credentialId, providerKey, displayName);
+        String entityKey = AuditKeys.credential(credentialId);
         String entityLabel = StringUtils.hasText(displayName) ? displayName : entityKey;
 
         JsonNode actor = field(payload, "actor");
@@ -126,13 +126,6 @@ public final class LlmCredentialAuditEventParser {
                 .newValue(newValue.isEmpty() ? null : Collections.unmodifiableMap(newValue))
                 .reason(reason)
                 .build();
-    }
-
-    private static String buildEntityKey(UUID credentialId, String providerKey, String displayName) {
-        if (StringUtils.hasText(providerKey) && StringUtils.hasText(displayName)) {
-            return AuditKeys.credential(providerKey, displayName);
-        }
-        return AuditKeys.credential(credentialId);
     }
 
     private static AuditActorKind resolveActorKind(String kind) {
