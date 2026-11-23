@@ -79,7 +79,9 @@ paths:
         Role: `ADMIN` only. The first entry is the consolidated, with `course_id` `ALL` (no real course
         can have that id); then one entry per course, sorted by `course_id` and never ranked. Each course
         follows the same visibility rules as the course view, and the consolidated adds only the courses
-        whose values are shown. Every entry carries the same `freshness`.
+        whose values are shown. Every entry carries the same `freshness`. The list is not paginated: a screen
+        that shows a table reads `POST /platform/courses/query`, and one that needs only the consolidated
+        reads `GET /platform/kpis`.
       responses:
         '200':
           description: The consolidated KPIs followed by the breakdown by course.
@@ -91,6 +93,73 @@ paths:
                   $ref: '#/components/schemas/CsatKpi'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/backoffice/reports/platform/kpis:
+    get:
+      tags: [KPIs]
+      operationId: getPlatformConsolidatedKpis
+      summary: Platform KPIs, consolidated only
+      description: >-
+        Role: `ADMIN` with a trusted organization context. The same consolidated as the first entry of
+        `GET /platform` (`course_id` `ALL`), without the list of every course: for a screen that shows only
+        the platform figures. It adds only the courses whose values are shown.
+      responses:
+        '200':
+          description: The consolidated KPIs of the organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsatKpi'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The trusted organization context is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorApi'
+  /api/backoffice/reports/platform/courses/query:
+    post:
+      tags: [KPIs]
+      operationId: getPlatformCourseKpiPage
+      summary: Page of the platform KPIs by course
+      description: >-
+        Role: `ADMIN` with a trusted organization context. The courses of `GET /platform`, without the
+        consolidated, filtered and sorted before they are paged, so `total_elements` counts every matching
+        course and not only the page. It is a POST because the screen may send thousands of course ids, which
+        do not fit a query string; it only reads. The names and dates of the courses live in Courses: the
+        screen sends in `course_ids` the ids that match its search, in the order it wants them when it sorts by
+        name. A course id that is not of the organization is not listed. Each course follows the same
+        visibility rules as the course view. The body is required: every field in it is optional, so send
+        `{}` to take the defaults. A `page` past the end is not an error: it returns an empty `content` with the
+        real totals. Each call computes the KPIs of every course and only then filters, sorts and pages, so the
+        page bounds what travels, not the cost.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourseKpiPageRequest'
+      responses:
+        '200':
+          description: One page of the KPIs by course.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsatKpiPage'
+        '400':
+          description: Invalid `course_ids`, `status`, `sort`, `page` or `size`, or a missing or malformed body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorApi'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The trusted organization context is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorApi'
   /api/backoffice/reports/metrics:
     get:
       tags: [Dynamic reports]
@@ -538,6 +607,45 @@ components:
         total_elements: { type: integer, format: int64, description: 'Rows that match the filters.' }
         unfiltered_elements: { type: integer, format: int64, description: 'Rows of the report before the filters.' }
         freshness: { $ref: '#/components/schemas/DataFreshness' }
+    CourseKpiPageRequest:
+      type: object
+      description: Every field is optional.
+      properties:
+        course_ids:
+          type: array
+          maxItems: 5000
+          description: >-
+            Courses to list, in the order to show them when no `sort` is given. Absent lists every course of
+            the organization; empty lists none.
+          items: { type: string, minLength: 1, maxLength: 64 }
+        status:
+          type: string
+          description: Only the courses whose values are in this status, any case. Absent or blank applies no filter.
+          enum: [AVAILABLE, INSUFFICIENT_SAMPLE, AVAILABLE_AFTER_COURSE_CLOSE, NO_DATA]
+          example: AVAILABLE
+        sort:
+          type: string
+          description: >-
+            One of `course_id`, `satisfied_pct`, `detractor_pct`, `responses`, `abstentions`, `nps`,
+            `participation` or `status`, optionally followed by `,asc` or `,desc`. A hidden value goes last in
+            both directions and ties keep the order of `course_ids`, or the course id when it is absent. `status`
+            sorts by the order of the enum (`AVAILABLE`, `INSUFFICIENT_SAMPLE`, `AVAILABLE_AFTER_COURSE_CLOSE`,
+            `NO_DATA`), not alphabetically, and `,desc` reverses it. Absent keeps the order of `course_ids`, or
+            the course id when `course_ids` is absent. The server accepts any case; the canonical form is lower case.
+          pattern: '^(course_id|satisfied_pct|detractor_pct|responses|abstentions|nps|participation|status)(,(asc|desc))?$'
+          example: satisfied_pct,desc
+        page: { type: integer, minimum: 0, maximum: 1000000, default: 0, description: Zero-based page index. }
+        size: { type: integer, minimum: 1, maximum: 100, default: 20, description: Items per page. }
+    CsatKpiPage:
+      type: object
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/CsatKpi' }
+        page: { type: integer }
+        size: { type: integer }
+        total_elements: { type: integer, format: int64, description: Courses that match the filters. }
+        total_pages: { type: integer }
     ParticipationKpi:
       type: object
       nullable: true
