@@ -526,3 +526,44 @@ Por lo tanto, el plan de recuperación ante un fallo crítico tras actualizar a 
 detener `backoffice-service`, **restaurar el snapshot previo de `backoffice-db`** tomado en el paso 4
 y volver a levantar la imagen `3.0.0`.
 
+## Despliegue de 3.2.0
+
+Release de `develop` a `main` con los cambios del 21 al 23/11. **No hay migraciones nuevas** (la última
+sigue siendo `V181`), no hay variables de entorno obligatorias nuevas y los cambios de contrato son
+aditivos: un frontend que no use lo nuevo sigue funcionando igual.
+
+### Qué cambia
+
+- **Catálogo de parámetros (#439):** `GET /api/backoffice/parameters` con `page` o `size` acepta `type`
+  (`COURSE` o `SYSTEM`), `status`, `q` y `sort`. Hasta 3.1.0 ignoraba `type`, así que las pestañas Cursos
+  y Sistema del front mostraban todos los parámetros juntos. Un valor fuera de contrato responde `400`;
+  sin `page` ni `size` el arreglo completo sigue igual e ignora los filtros.
+- **KPIs CSAT (#440, #443):** `POST /api/backoffice/reports/platform/courses/query` devuelve una página de
+  cursos filtrada y ordenada, y `GET /api/backoffice/reports/platform/kpis` solo el consolidado.
+  `GET /api/backoffice/reports/platform` no cambia.
+- **Reportes dinámicos (#441):** `POST /api/backoffice/reports/run` acepta `sort`, `order`, `include`,
+  `include_any`, `exclude` y `ranges`, y responde `unfiltered_elements`. Sin los campos nuevos todo sigue
+  igual.
+- **Tutor de IA (#434):** la métrica deja de ofrecerse en el catálogo de métricas; el valor del enum se
+  conserva para no romper lo guardado.
+- **Entregas tardías (#436):** el alcance del token de servicio hacia Prácticos pasa a
+  `practical-challenge.course-attempt-summaries.read` (`T05_SUMMARY_SCOPE`). Con
+  `REPORTING_PRACTICE_SYNC_ENABLED=false`, que es el valor por defecto, no tiene efecto.
+- **Pruebas y documentación (#442, #447):** dos pruebas inestables del gate y la documentación de los
+  endpoints de KPIs paginados.
+
+### Orden de despliegue
+
+1. **Merge de `release/3.2.0` a `main`:** el workflow publica la imagen con las etiquetas `3.2.0`, el SHA
+   corto y `latest`. La etiqueta `3.1.0` no se pisa porque la versión subió.
+2. **Recrear `backoffice-service` con la imagen `3.2.0`:** publicar la imagen no despliega por sí solo.
+   No hay prerrequisitos en otros servicios ni snapshot obligatorio, porque no hay migraciones.
+3. **Verificación posterior:** en Parámetros, la pestaña Cursos lista solo los de curso y la pestaña
+   Sistema solo los de sistema; el tablero de KPIs carga sin errores.
+4. **Cierre GitFlow:** crear el tag `v3.2.0` sobre `main` y hacer el back-merge de `main` hacia `develop`.
+
+### Reversión
+
+Como no hay migraciones desde 3.1.0, volver la imagen a `3.1.0` es compatible con la base actual y no
+exige restaurar ningún snapshot. Se pierden los filtros del catálogo, los endpoints de KPIs paginados y los
+campos nuevos de `/reports/run`.
