@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterCatalogQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
@@ -278,7 +279,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto()).getContent();
 
         // THEN
         assertNotNull(result);
@@ -299,7 +300,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter, institutionalDomains));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto()).getContent();
 
         // THEN
         assertEquals(1, result.size());
@@ -341,7 +342,7 @@ class GlobalParameterServiceImplTest {
                 .ownerMicroservice("T10_ROADMAP").paramKey("t10.limit").readiness("READY").drift(true).build()));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto()).getContent();
 
         // THEN
         ParameterResponseDto seeded = result.get(0);
@@ -396,7 +397,7 @@ class GlobalParameterServiceImplTest {
                 .thenReturn(List.of(activeDef, deprecatedDef));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto()).getContent();
 
         // THEN
         assertNotNull(result);
@@ -422,7 +423,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of());
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto()).getContent();
 
         // THEN
         assertNotNull(result);
@@ -436,6 +437,206 @@ class GlobalParameterServiceImplTest {
                 .updatedBy("SYSTEM_SEED").updatedAt(LocalDateTime.now()).build();
     }
 
+    private GlobalParameter catalogParameter(String key, String name, String type, String status) {
+        GlobalParameter parameter = catalogParameter(key);
+        parameter.setName(name);
+        parameter.setParameterType(type);
+        parameter.setStatus(status);
+        return parameter;
+    }
+
+    private ParameterCatalogQueryDto catalogPage(int page, int size) {
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setPage(page);
+        query.setSize(size);
+        return query;
+    }
+
+    private List<String> keysOf(PageDto<ParameterResponseDto> page) {
+        return page.getContent().stream().map(ParameterResponseDto::getKey).toList();
+    }
+
+    private void givenMixedCatalog() {
+        GlobalParameter lives = catalogParameter("PAR-12", "Vidas iniciales", "COURSE", "CONFIRMED");
+        lives.setDescription("Cantidad de vidas por desafio");
+        when(globalParameterRepository.findAll()).thenReturn(List.of(
+                lives,
+                catalogParameter("PAR-01", "Tope de XP", "COURSE", "CONFIRMED"),
+                catalogParameter("PAR-10", "Proveedor de IA", "SYSTEM", "CONFIRMED"),
+                catalogParameter("PAR-05", "Ácido de prueba", "COURSE", "DEPRECATED"),
+                catalogParameter("PAR-14", null, "SYSTEM", "DEPRECATED")));
+    }
+
+    @Test
+    @DisplayName("findAll with type COURSE keeps only the course parameters and counts only them")
+    void findAll_typeCourse_keepsOnlyCourseParametersAndCountsThem() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto query = catalogPage(0, 2);
+        query.setType("course");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        assertEquals(List.of("PAR-01", "PAR-05"), keysOf(result));
+        assertEquals(3, result.getTotalElements());
+        assertEquals(2, result.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("findAll with status ACTIVE leaves the deprecated parameters out")
+    void findAll_statusActive_leavesDeprecatedOut() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setStatus("ACTIVE");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        assertEquals(List.of("PAR-01", "PAR-10", "PAR-12"), keysOf(result));
+    }
+
+    @Test
+    @DisplayName("findAll with status INACTIVE and type SYSTEM keeps only the deprecated system parameters")
+    void findAll_statusInactiveAndTypeSystem_keepsOnlyDeprecatedSystemParameters() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setStatus("inactive");
+        query.setType("SYSTEM");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        assertEquals(List.of("PAR-14"), keysOf(result));
+        assertEquals(1, result.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("findAll with q matches the key, the name or the description, ignoring case")
+    void findAll_searchTerm_matchesKeyNameOrDescriptionIgnoringCase() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto byDescription = new ParameterCatalogQueryDto();
+        byDescription.setQ("  POR DESAFIO ");
+        ParameterCatalogQueryDto byName = new ParameterCatalogQueryDto();
+        byName.setQ("proveedor");
+        ParameterCatalogQueryDto byKey = new ParameterCatalogQueryDto();
+        byKey.setQ("par-0");
+
+        // WHEN
+        PageDto<ParameterResponseDto> descriptionResult = globalParameterService.findAll(byDescription);
+        PageDto<ParameterResponseDto> nameResult = globalParameterService.findAll(byName);
+        PageDto<ParameterResponseDto> keyResult = globalParameterService.findAll(byKey);
+
+        // THEN
+        assertEquals(List.of("PAR-12"), keysOf(descriptionResult));
+        assertEquals(List.of("PAR-10"), keysOf(nameResult));
+        assertEquals(List.of("PAR-01", "PAR-05"), keysOf(keyResult));
+    }
+
+    @Test
+    @DisplayName("findAll with a q nothing matches returns an empty page with zero totals")
+    void findAll_searchWithoutMatches_returnsEmptyPageWithZeroTotals() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setQ("inexistente");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        assertTrue(result.getContent().isEmpty());
+        assertEquals(0, result.getTotalElements());
+        assertEquals(0, result.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("findAll with blank filters applies none and keeps the order by key")
+    void findAll_blankFilters_applyNoneAndKeepKeyOrder() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setType(" ");
+        query.setStatus("");
+        query.setQ("   ");
+        query.setSort(" ");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        assertEquals(List.of("PAR-01", "PAR-05", "PAR-10", "PAR-12", "PAR-14"), keysOf(result));
+    }
+
+    @Test
+    @DisplayName("findAll sorted by name orders by the name shown ignoring accents, the key when there is no name")
+    void findAll_sortByName_ordersByShownNameIgnoringAccents() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setSort("NAME");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        // "Ácido" sorts with the a's, and PAR-14 (no name) sorts by its key.
+        assertEquals(List.of("PAR-05", "PAR-14", "PAR-10", "PAR-01", "PAR-12"), keysOf(result));
+    }
+
+    @Test
+    @DisplayName("findAll sorted by name descending reverses the order of the names")
+    void findAll_sortByNameDescending_reversesTheOrder() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setSort("name,desc");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        assertEquals(List.of("PAR-12", "PAR-01", "PAR-10", "PAR-14", "PAR-05"), keysOf(result));
+    }
+
+    @Test
+    @DisplayName("findAll sorted by key descending reverses the order of the keys")
+    void findAll_sortByKeyDescending_reversesTheKeys() {
+        // GIVEN
+        givenMixedCatalog();
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setSort("key,desc");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        assertEquals(List.of("PAR-14", "PAR-12", "PAR-10", "PAR-05", "PAR-01"), keysOf(result));
+    }
+
+    @Test
+    @DisplayName("findAll sorted by name breaks ties between equal names by key, whatever the direction")
+    void findAll_sortByNameWithEqualNames_breaksTiesByKey() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of(
+                catalogParameter("PAR-09", "Igual", "COURSE", "CONFIRMED"),
+                catalogParameter("PAR-02", "igual", "COURSE", "CONFIRMED")));
+        ParameterCatalogQueryDto query = new ParameterCatalogQueryDto();
+        query.setSort("name,desc");
+
+        // WHEN
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(query);
+
+        // THEN
+        assertEquals(List.of("PAR-02", "PAR-09"), keysOf(result));
+    }
+
     @Test
     @DisplayName("findAll with defaults returns the whole catalog in one page of 100 sorted by key")
     void findAll_defaultQuery_returnsWholeCatalogSortedByKey() {
@@ -444,7 +645,7 @@ class GlobalParameterServiceImplTest {
                 catalogParameter("PAR-03"), catalogParameter("PAR-01"), catalogParameter("PAR-02")));
 
         // WHEN
-        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto());
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto());
 
         // THEN
         assertEquals(List.of("PAR-01", "PAR-02", "PAR-03"),
@@ -464,12 +665,9 @@ class GlobalParameterServiceImplTest {
                 catalogParameter("PAR-01"), catalogParameter("PAR-03")));
 
         // WHEN
-        PageDto<ParameterResponseDto> first = globalParameterService.findAll(
-                PageQueryDto.builder().page(0).size(2).build());
-        PageDto<ParameterResponseDto> second = globalParameterService.findAll(
-                PageQueryDto.builder().page(1).size(2).build());
-        PageDto<ParameterResponseDto> third = globalParameterService.findAll(
-                PageQueryDto.builder().page(2).size(2).build());
+        PageDto<ParameterResponseDto> first = globalParameterService.findAll(catalogPage(0, 2));
+        PageDto<ParameterResponseDto> second = globalParameterService.findAll(catalogPage(1, 2));
+        PageDto<ParameterResponseDto> third = globalParameterService.findAll(catalogPage(2, 2));
 
         // THEN
         assertEquals(List.of("PAR-01", "PAR-02"),
@@ -491,7 +689,7 @@ class GlobalParameterServiceImplTest {
                 catalogParameter("PAR-01"), catalogParameter("PAR-26"), catalogParameter("PAR-02")));
 
         // WHEN
-        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto());
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto());
 
         // THEN
         assertEquals(List.of("PAR-01", "PAR-02"),
@@ -507,8 +705,7 @@ class GlobalParameterServiceImplTest {
                 catalogParameter("PAR-01"), catalogParameter("PAR-02"), catalogParameter("PAR-03")));
 
         // WHEN
-        PageDto<ParameterResponseDto> result = globalParameterService.findAll(
-                PageQueryDto.builder().page(5).size(2).build());
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(catalogPage(5, 2));
 
         // THEN
         assertTrue(result.getContent().isEmpty());
@@ -538,7 +735,7 @@ class GlobalParameterServiceImplTest {
                 .thenReturn(List.of(owned));
 
         // WHEN
-        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto());
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto());
 
         // THEN
         assertEquals(List.of("PAR-13", "org.owned.param"),
@@ -553,7 +750,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of());
 
         // WHEN
-        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto());
+        PageDto<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto());
 
         // THEN
         assertTrue(result.getContent().isEmpty());
@@ -589,7 +786,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto()).getContent();
 
         // THEN
         assertEquals(1, result.size());
@@ -677,7 +874,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
 
         // WHEN
-        List<ParameterResponseDto> result = globalParameterService.findAll(new PageQueryDto()).getContent();
+        List<ParameterResponseDto> result = globalParameterService.findAll(new ParameterCatalogQueryDto()).getContent();
 
         // THEN
         assertEquals(1, result.size());
@@ -1793,7 +1990,7 @@ class GlobalParameterServiceImplTest {
 
         // WHEN
         List<ParameterResponseDto> whole = globalParameterService.findAll();
-        PageDto<ParameterResponseDto> firstPage = globalParameterService.findAll(new PageQueryDto());
+        PageDto<ParameterResponseDto> firstPage = globalParameterService.findAll(new ParameterCatalogQueryDto());
 
         // THEN
         assertEquals(105, whole.size());
@@ -2067,7 +2264,7 @@ class GlobalParameterServiceImplTest {
                 .thenReturn(List.of(saved.getValue()));
         when(globalParameterRepository.findAll()).thenReturn(List.of(param));
         assertEquals(5, globalParameterService.findByKey(key).getVersion());
-        assertEquals(5, globalParameterService.findAll(new PageQueryDto()).getContent().get(0).getVersion());
+        assertEquals(5, globalParameterService.findAll(new ParameterCatalogQueryDto()).getContent().get(0).getVersion());
         assertEquals(3, globalParameterService.findByKey(key).getValue());
     }
 

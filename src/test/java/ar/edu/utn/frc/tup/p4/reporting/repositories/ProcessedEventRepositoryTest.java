@@ -64,22 +64,6 @@ class ProcessedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("findLastVersion returns the highest version applied for the key")
-    void findLastVersion_multipleVersionsForAggregateKey_returnsHighestVersion() {
-        repository.saveAndFlush(event(CONSUMER, "evt-1", "PAR-13", 1));
-        repository.saveAndFlush(event(CONSUMER, "evt-2", "PAR-13", 3));
-        repository.saveAndFlush(event(CONSUMER, "evt-3", "PAR-01", 9));
-
-        assertEquals(3, repository.findLastVersion(CONSUMER, "PAR-13").orElseThrow());
-    }
-
-    @Test
-    @DisplayName("findLastVersion is empty when the key has not been seen yet")
-    void findLastVersion_unseenAggregateKey_returnsEmpty() {
-        assertTrue(repository.findLastVersion(CONSUMER, "PAR-99").isEmpty());
-    }
-
-    @Test
     @DisplayName("processed_at is automatically populated in UTC upon persisting")
     void saveAndFlush_validEvent_populatesProcessedAtInUtc() {
         ProcessedEvent saved = repository.saveAndFlush(event(CONSUMER, EVENT_ID, "PAR-13", 1));

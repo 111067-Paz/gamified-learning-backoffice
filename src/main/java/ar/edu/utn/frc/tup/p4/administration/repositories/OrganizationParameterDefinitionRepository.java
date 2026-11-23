@@ -31,27 +31,6 @@ public interface OrganizationParameterDefinitionRepository
     List<OrganizationParameterDefinition> findAllByOrganizationIdOrderByParamKeyAsc(UUID organizationId);
 
     /**
-     * Reads metadata for only the requested keys of one organization.
-     *
-     * @param organizationId organization that owns the definitions
-     * @param paramKeys requested parameter keys
-     * @return the definitions of the requested keys
-     */
-    List<OrganizationParameterDefinition> findAllByOrganizationIdAndParamKeyIn(UUID organizationId,
-                                                                               List<String> paramKeys);
-
-    /**
-     * Lists active definitions of one classification for an organization.
-     *
-     * @param organizationId organization that owns the definitions
-     * @param parameterType COURSE or SYSTEM
-     * @param status ACTIVE or DEPRECATED
-     * @return the matching definitions ordered by parameter key
-     */
-    List<OrganizationParameterDefinition> findAllByOrganizationIdAndParameterTypeAndStatusOrderByParamKeyAsc(
-            UUID organizationId, String parameterType, String status);
-
-    /**
      * Lists definitions of one classification for an organization.
      *
      * @param organizationId organization that owns the definitions

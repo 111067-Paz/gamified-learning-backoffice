@@ -123,7 +123,7 @@ de la organización en el envelope para cambios tenant, incluyendo claves `org.*
 | `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Auditoría de cursos (ver sección siguiente), padrón, encuestas y cohortes archivadas: `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` (con `INGESTION_T02_SURVEY_ENABLED`) y los conteos de estado académico final de `COURSE_COHORT_ARCHIVED` (con `INGESTION_T02_COHORT_ARCHIVED_ENABLED`); el padrón (`ROSTER_UPDATED`) lo proyecta `ReadModelProjectionJob` |
 | `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Transacciones de T08; `LIFE_CREDITED` / `LIFE_DEBITED` además actualizan las vidas |
 | `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | `NODE_COMPLETED`, `NODE_UNLOCKED`, `BADGE_AWARDED` y `ROADMAP_MANDATORY_AVAILABILITY_CHANGED` (contrato `roadmap-events-v1`, tpi-roadmap#360). No hay eventos de nivel, promoción ni abandono |
-| `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
+| `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | `SCORE_CALCULATED`, `SCORE_DEFERRED` y proyección de auditoría de credenciales de IA (`PROVIDER_CREDENTIAL_*`, con `AUDIT_LLM_CREDENTIAL_EVENTS_ENABLED`) |
 | `OrganizationLifecycleConsumer` | `users.events` | `backoffice-organization-status-v1` | Actualiza estado y crea idempotentemente el override PAR-26 al recibir `ORGANIZATION_CREATED` |
 | `ReferenceConfigConsumer` | `administration.events` | `tema-12-backoffice-group` | Refresca la configuración de referencia local al cambiar un parámetro |
 | `ParameterCatalogConsumer` | `users.events`, `courses.events`, `challenges.events`, `llm.events`, `accounting.events`, `market.events`, `roadmap.events` | `tema-12-backoffice-catalog-group` | Procesa `PARAMETER_CATALOG_DECLARED` (contratos-kafka v11) |
@@ -191,6 +191,30 @@ queda fuera porque no permite atribuir una acción humana con valores auditables
   del archivado previo y la consulta de conteos obligatoria antes de desplegar, ver el
   [plan, Fase 3](../../Task/plan-auditoria-admin.md#fase-3--cursos-camino-b-lo-que-ya-llega-por-coursesevents-m).
 
+## Proyección de auditoría de credenciales LLM
+
+`LlmEventConsumer` delega en `LlmCredentialAuditIngestionHandler`, `LlmCredentialAuditEventParser` y
+`LlmCredentialAuditProjector` los seis eventos `PROVIDER_CREDENTIAL_*` publicados por T07 en
+`llm.events` (`CREATED`, `UPDATED`, `SECRET_ROTATED`, `DISABLED`, `FUNDS_TOPPED_UP` y `FUNDS_SET`;
+contrato `platform-org/platform-service#511` / PR `#536`). Escribe en `administration.audit_entry` con
+`entity_type = LLM_CREDENTIAL`, `source = llm-service`, clave estable `credential/{first8}`
+(`AuditKeys.credential(credentialId)`) y nombre histórico en `entity_label` (`display_name`), sin
+exponer secretos, máscaras ni valores de configuración.
+
+- **Alcance:** solo se proyectan `GLOBAL` y `COURSE`. Los alcances personales (`PERSONAL`, `USER`,
+  `STUDENT`) se ignoran en silencio; un `scope` ausente o desconocido se rechaza como inválido y va a
+  `llm.events.DLT`.
+- **Idempotencia y transacciones:** el listener no abre transacción; el lookup del nombre del actor
+  corre fuera de transacción y se omite si el evento ya fue proyectado. La deduplicación
+  (`llm-credential-audit-consumer` en `reporting.processed_event`) y la escritura en `audit_entry`
+  (respaldada por `(source, source_event_id)`) corren en una misma transacción.
+- **Flag independiente (sin recuperación local):** `audit.llm-credential-events.enabled`
+  (`AUDIT_LLM_CREDENTIAL_EVENTS_ENABLED`) vale `true` por defecto y depende de que el consumidor de
+  T07 esté encendido (`ingestion.sources.t07.enabled`). A diferencia de la auditoría de cursos, estos
+  eventos **no se guardan en `reporting.ingested_event`**: mientras el flag esté en `false`, los
+  mensajes se consumen y se descartan (el offset de Kafka avanza), y al reactivarlo **no se pueden
+  recuperar** desde la base local.
+
 ## Flags de ingesta
 
 | Flag | Default | Efecto |
@@ -205,6 +229,7 @@ queda fuera porque no permite atribuir una acción humana con valores auditables
 | `reporting.ingestion.t02-cohort-archived-enabled` | `false` (`true` en el perfil `prod`) | Guarda `final_academic_status_counts` y `validated_enrollments` de `COURSE_COHORT_ARCHIVED` de T02 (tabla `reporting.cohort_academic_outcome`, V172). Apagada, omite los conteos; la proyección de auditoría anterior puede registrarlo y contarlo si está habilitada |
 | `reporting.ingestion.t02-survey-enabled` | `false` (`true` en el perfil `prod`) | Habilita `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02. Apagada, esos eventos se ignoran sin registrarlos ni contarlos (reingesta en `09-despliegue.md`) |
 | `audit.course-events.enabled` | `true` | Proyecta los cinco eventos de gobierno de cursos; independiente del flag de conteos de archivado |
+| `audit.llm-credential-events.enabled` | `true` | Proyecta los seis eventos `PROVIDER_CREDENTIAL_*` de T07 en `llm.events`; apagado, los eventos se descartan y no se recuperan al reactivarlo (no se guardan en `ingested_event`) |
 | `parameters.catalog.consumer.enabled` | `false` | Habilita el catálogo declarado |
 
 Los flags de consumidores controlan su registro; T05 comparte el consumidor de desafíos y se

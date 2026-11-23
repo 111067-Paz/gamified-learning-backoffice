@@ -202,7 +202,7 @@ class IdempotencyKeyGuardTest {
                 () -> idempotencyKeyGuard.remember("uuid-idem-fail", "PAR-13", response));
 
         // THEN the serialization failure is wrapped
-        assertEquals("No se pudo serializar la respuesta para la Idempotency-Key", exception.getMessage());
+        assertEquals("Could not serialize the response for the Idempotency-Key", exception.getMessage());
     }
 
     @Test
@@ -224,6 +224,6 @@ class IdempotencyKeyGuardTest {
                 () -> idempotencyKeyGuard.findCached("uuid-idem-bad"));
 
         // THEN the parsing failure is wrapped
-        assertEquals("No se pudo leer la respuesta cacheada de la Idempotency-Key", exception.getMessage());
+        assertEquals("Could not read the cached response of the Idempotency-Key", exception.getMessage());
     }
 }

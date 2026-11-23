@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
@@ -47,9 +48,15 @@ public class ReportRunController {
             description = "Roles: `ADMIN` (active organization required), `PROFESSOR` (own courses only in the "
                     + "active organization), `GESTOR` (active management assignment in the requested course only). "
                     + "The organization is taken from the trusted Gateway context. "
-                    + "Send either `templateId` or `config`, never both. Rows are ordered by their dimensions, "
-                    + "never by a metric. Without dates the period is the last 30 days; it may cover up to 180. "
-                    + "Metrics that cannot be computed today come back in `unavailableMetrics`, without a column.")
+                    + "Send either `template_id` or `config`, never both. Without dates the period is the last "
+                    + "30 days; it may cover up to 180. Metrics that cannot be computed today come back in "
+                    + "`unavailable_metrics`, without a column. "
+                    + "The filters (`include`, `include_any`, `exclude`, `ranges`) and the order (`sort`, "
+                    + "by metrics or dimensions, or `order`, by the values of a dimension) apply to every row "
+                    + "before the page is cut: `total_elements` counts the rows that match and "
+                    + "`unfiltered_elements` the rows of the report. Without them the rows keep the order of "
+                    + "the engine, by their dimensions. A dimension sorts by its value as text. A sort on a "
+                    + "metric that cannot be computed today changes nothing, and a range on it keeps no row.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -58,7 +65,9 @@ public class ReportRunController {
             @ApiResponse(
                     responseCode = "400",
                     description = "Bad Request - unknown metric or dimension, invalid paging, period that ends "
-                            + "before it starts, or a metric combined with a dimension it does not admit",
+                            + "before it starts, a metric combined with a dimension it does not admit, a null "
+                            + "element in a list, or a sort or filter on a key out of the report "
+                            + "(`BACKOFFICE_REPORT_FILTER_NOT_ALLOWED`)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "401",
@@ -81,7 +90,8 @@ public class ReportRunController {
     })
     @PostMapping("/run")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR", "GESTOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ,
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR, LegacyRoles.GESTOR})
     public ResponseEntity<ReportRunResponseDto> run(@Valid @RequestBody ReportRunRequestDto request) {
         return ResponseEntity.ok(reportRunService.run(request));
     }

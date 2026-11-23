@@ -11,7 +11,6 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,14 +21,6 @@ import java.util.UUID;
 public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
 
     /**
-     * Finds export jobs requested by a specific user.
-     *
-     * @param requesterId the user identifier
-     * @return list of matching export jobs
-     */
-    List<ExportJob> findByRequesterIdOrderByCreatedAtDesc(String requesterId);
-
-    /**
      * Finds a job owned by one organization.
      *
      * @param id job UUID
@@ -37,28 +28,6 @@ public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
      * @return the job when it belongs to the organization
      */
     Optional<ExportJob> findByIdAndOrganizationId(UUID id, UUID organizationId);
-
-    /**
-     * Finds export jobs by status whose expiration is before cutoff.
-     *
-     * @param status the status to search for
-     * @param cutoff the expiration cutoff instant
-     * @return list of expired jobs
-     */
-    List<ExportJob> findByStatusAndExpiresAtBefore(ExportStatus status, OffsetDateTime cutoff);
-
-    /**
-     * Retrieves lightweight metadata projection for a job without blob.
-     *
-     * @param id the export job UUID
-     * @return optional projection of job metadata
-     */
-    @Query("SELECT j.id AS id, j.requesterId AS requesterId, j.requesterRole AS requesterRole, "
-            + "j.courseId AS courseId, j.exportType AS exportType, j.format AS format, "
-            + "j.status AS status, j.fileName AS fileName, j.errorMessage AS errorMessage, "
-            + "j.downloadUrl AS downloadUrl, j.expiresAt AS expiresAt, j.createdAt AS createdAt, "
-            + "j.completedAt AS completedAt FROM ExportJob j WHERE j.id = :id")
-    Optional<ExportJobSummaryProjection> findSummaryById(@Param("id") UUID id);
 
     /**
      * Retrieves metadata only when the job belongs to the current organization.

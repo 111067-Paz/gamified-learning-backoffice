@@ -58,7 +58,7 @@ el puerto de management, que no sale por el Gateway), `/v3/api-docs*` y `/swagge
 | Monitor de ingesta | `/reports/ingestion/overview`, `/failures`, `/history`, `/history/{id}` | 4 | `ADMIN` (`backoffice.ingestion.read`) |
 | Reportes dinámicos | `/reports/metrics`, `/reports/run`, `/reports/templates` | 7 | `ADMIN_PROFESSOR_OR_GESTOR` |
 | Exportaciones | `/reports/exports` | 3 | `ADMIN_OR_PROFESSOR` |
-| Panel, KPIs y resumen global | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform`, `/reports/platform/overview`, `/reports/platform/teacher` | 5 | `ADMIN_PROFESSOR_OR_GESTOR` (panel docente) / `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Panel, KPIs y resumen global | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform`, `/reports/platform/kpis`, `/reports/platform/courses/query`, `/reports/platform/overview`, `/reports/platform/teacher` | 7 | `ADMIN_PROFESSOR_OR_GESTOR` (panel docente) / `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Exportación de KPIs | `/reports/courses/{courseId}/kpis/export`, `/reports/platform/kpis/export` | 2 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 17 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Ping | `/ping` | 1 | Público |
@@ -341,11 +341,15 @@ organización. Los fallos anteriores a V155 existen únicamente como `ingestion_
 | DELETE | `/reports/templates/{id}` | `ADMIN_PROFESSOR_OR_GESTOR` | — | — | 204 |
 | PATCH | `/reports/templates/{id}/favorite` | `ADMIN_PROFESSOR_OR_GESTOR` | `ReportTemplateFavoriteRequestDto` (`favorite`) | `ReportTemplateDto` | 200 |
 
-**`ReportRunRequestDto`**: `template_id`, `config` (`ReportConfigDto`), `page` (≥ 0), `size` (1..100,
-50).
+**`ReportRunRequestDto`**: `template_id`, `config` (`ReportConfigDto`), `page` (≥ 0), `size` (1..1000,
+50), `sort[]` (hasta 5 claves `CLAVE[,asc|desc]`, métricas o dimensiones del informe), `order` (valores de
+una dimensión en el orden a mostrar, sin filtrar), `include[]` (AND), `include_any[]` (OR, para una
+búsqueda libre), `exclude[]` y `ranges[]` (`metric`, `min`, `max`, `min_exclusive`). Se aplican a todas
+las filas antes de cortar la página. Una clave fuera del informe responde 400
+`BACKOFFICE_REPORT_FILTER_NOT_ALLOWED`, y un elemento `null` en cualquiera de las listas, 400.
 **`ReportConfigDto`**: `course_id`, `metrics[]`, `group_by[]`, `risk_levels[]`, `from`, `to`.
 **`ReportRunResponseDto`**: `metrics`, `group_by`, `rows[]`, `unavailable_metrics`, `page`, `size`,
-`total_elements`, `freshness`.
+`total_elements` (filas que cumplen los filtros), `unfiltered_elements` (filas del informe) y `freshness`.
 
 `ReportPeriodResolver` lee min/default/max de SYS-05 en cada pedido (#264). Si el setting no
 es válido, `SystemSettingService` usa 7/30/180; si el servicio no existe o falla la lectura, el
@@ -353,10 +357,15 @@ es válido, `SystemSettingService` usa 7/30/180; si el servicio no existe o fall
 real en `params`.
 
 Catálogo cerrado de métricas: `ACTIVE_STUDENTS`, `WEEKLY_ACTIVITY`, `RESOLUTION_PACE`,
-`APPROVAL_RATE`, `FAILURE_RATE`, `AVG_RESOLUTION_TIME`, `AI_TUTOR_USAGE`, `XP_EARNED`,
+`APPROVAL_RATE`, `FAILURE_RATE`, `AVG_RESOLUTION_TIME`, `XP_EARNED`,
 `RISK_DISTRIBUTION`, `CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`, `PROMOTION_RATE`, `DROPOUT_RATE`, `LATE_SUBMISSIONS`.
-Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDED`.
+Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDED` (hoy ninguna responde
+`NOT_PROVIDED`: el valor sigue en el contrato por compatibilidad).
+
+`AI_TUTOR_USAGE` («Uso del tutor IA») se retiró del catálogo y `GET /reports/metrics` ya no lo lista. El valor
+sigue en el enum porque las plantillas y las exportaciones guardadas lo nombran: un reporte que lo pida lo recibe
+como métrica no disponible, igual que cualquier otra que no se puede calcular.
 
 **Métricas de promoción y abandono** (`PROMOTION_RATE`, `DROPOUT_RATE`): vienen de los conteos de estado
 académico final que Cursos agrega a `COURSE_COHORT_ARCHIVED` (`final_academic_status_counts`, código literal a
@@ -394,14 +403,12 @@ de cada curso conocido (`reporting.course_organization`) cada 30 minutos
 - **Disponibilidad.** El contrato de T05 sigue **pendiente** en `reporting.source_contract` (la `V174` no lo toca): el
   catálogo ofrece la métrica como `AWAITING_CONTRACT` en todos los entornos hasta que una migración posterior lo
   marque como acordado, lo que solo corresponde cuando el acceso con token de servicio esté funcionando
-  (tpi-practical-challenge#529: T05 lo habilita en su PR #599 con el alcance
-  `practical-challenge.course-attempt-summary.read`; hasta que esté desplegado, el Gateway deje pasar el alcance
-  y el registro de compose se lo dé a `backoffice-service`, su endpoint sigue exigiendo una persona).
+  (seguimiento en tpi-system-compose#387: T05 tiene que aceptar el alcance en plural y desplegarlo, el registro de
+  compose tiene que ofrecerlo y dárselo a `backoffice-service`, y el Gateway tiene que dejarlo pasar).
 - El token de servicio lleva la organización del curso y pide el alcance
-  `practical-challenge.course-attempt-summary.read` (`T05_SUMMARY_SCOPE`, el que ofrece T05); si T05 contesta
+  `practical-challenge.course-attempt-summaries.read` (`T05_SUMMARY_SCOPE`; en plural a propósito, porque el
+  registro de compose no admite un alcance con el mismo texto que un permiso de persona); si T05 contesta
   401/403 o no responde, la corrida termina, queda en el log y la siguiente reintenta.
-- El mismo resumen de T05 trae el uso del tutor por cantidad de interacciones: cuando el PO defina qué es «Uso del
-  tutor IA» y su denominador, esa es la fuente (hoy la métrica sigue sin proveedor).
 
 **Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`): vienen del resumen de encuesta cerrada que publica Cursos
@@ -550,7 +557,9 @@ los mismos nombres y reglas que `/reports/run`:
 |---|---|---|---|---|
 | GET | `/reports/courses/{courseId}/teacher` | `ADMIN_PROFESSOR_OR_GESTOR` | — | `TeacherPanelResponseDto` |
 | GET | `/reports/courses/{courseId}/kpis` | `ADMIN_OR_PROFESSOR` | — | `CsatKpiDto` |
-| GET | `/reports/platform` | `ADMIN` | — | `List<CsatKpiDto>` |
+| GET | `/reports/platform` | `ADMIN` (`backoffice.csat-platform.read`) | — | `List<CsatKpiDto>`: consolidado `ALL` y luego **todos** los cursos, sin paginar |
+| GET | `/reports/platform/kpis` | `ADMIN` (`backoffice.csat-platform.read`) | — | `CsatKpiDto`: solo el consolidado (`course_id` `ALL`) |
+| POST | `/reports/platform/courses/query` | `ADMIN` (`backoffice.csat-platform.read`) | body `CourseKpiPageRequestDto` (obligatorio; mínimo `{}`) | `PageDto<CsatKpiDto>`: una página de cursos, sin el consolidado |
 | GET | `/reports/platform/overview` | `ADMIN` | — | `PlatformOverviewDto` |
 | GET | `/reports/platform/teacher` | `ADMIN` (`backoffice.org-reports.read`) | — | `TeacherPanelResponseDto` |
 | GET | `/reports/courses/{courseId}/kpis/export` | `ADMIN_OR_PROFESSOR` | `format` (`csv` por defecto, `pdf`, `xlsx`) | archivo |
@@ -578,6 +587,39 @@ exige `backoffice.org-reports.read`.
 `passives_pct`, `detractors_pct`, `responses`, `distribution`), `targets` (`satisfied_pct`,
 `detractor_pct`) y `freshness`. `participation` y `nps` son `null` mientras estén ocultos o sin
 datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos agregados.
+
+**KPIs de la plataforma paginados (#440, #443).** `GET /reports/platform` sigue devolviendo la lista
+completa (consolidado y todos los cursos), así que las pantallas que muestran una tabla usan estas dos rutas:
+
+- `GET /reports/platform/kpis` devuelve solo el consolidado, el mismo que la primera entrada de
+  `/reports/platform`. Sirve a la pestaña General, que no necesita la lista de cursos.
+- `POST /reports/platform/courses/query` devuelve una página de los cursos, sin el consolidado. Es `POST`
+  porque la pantalla puede enviar miles de identificadores, que no caben en una query string; solo lee y
+  no guarda nada. Responde `PageDto<CsatKpiDto>` (`content`, `page`, `size`, `total_elements`,
+  `total_pages`). El filtro y el orden se aplican **antes** de cortar la página, así que `total_elements`
+  cuenta todos los cursos que cumplen y no solo los de la página.
+
+`CourseKpiPageRequestDto` (cuerpo en `snake_case`). El cuerpo es **obligatorio**: lo que es opcional son sus
+campos, así que para pedir la primera página de todos los cursos hay que enviar `{}`. Sin cuerpo responde 400.
+
+| Campo | Valores | Efecto |
+|---|---|---|
+| `course_ids` | hasta 5000 ids de curso, cada uno de hasta 64 caracteres y no vacío | Los cursos a listar, en el orden en que se muestran cuando no hay `sort`. Ausente lista todos los cursos de la organización; vacío no lista ninguno. Los espacios se recortan y, si un id se repite, vale su primera posición. Un id que no es de la organización no aparece |
+| `status` | `AVAILABLE`, `INSUFFICIENT_SAMPLE`, `AVAILABLE_AFTER_COURSE_CLOSE` o `NO_DATA`, sin distinguir mayúsculas de minúsculas | Solo los cursos con ese estado. Ausente o vacío no filtra |
+| `sort` | `course_id`, `satisfied_pct`, `detractor_pct`, `responses`, `abstentions`, `nps`, `participation` o `status`, con `,asc` o `,desc` | Orden de las filas. Un valor oculto (`null`) queda al final en ambas direcciones y los empates conservan el orden de `course_ids` (o el de `course_id` si falta). `status` ordena por el orden del enum, no alfabéticamente: `AVAILABLE`, `INSUFFICIENT_SAMPLE`, `AVAILABLE_AFTER_COURSE_CLOSE`, `NO_DATA`; con `,desc` queda al revés. Ausente conserva el orden de `course_ids`, o el de `course_id` si falta |
+| `page` | 0 a 1.000.000 (default 0) | Página, base cero |
+| `size` | 1 a 100 (default 20) | Filas por página |
+
+Los nombres y las fechas de los cursos viven en Cursos: la pantalla resuelve su búsqueda por nombre allá y
+envía en `course_ids` los identificadores que coinciden, en el orden que quiere cuando ordena por nombre.
+Un `page` o un `size` fuera de rango, un `status` o un `sort` no permitido, o un `course_ids` con un valor vacío
+o con más de 5000 entradas, responde 400. Sin contexto de organización confiable responde 404, y sin rol `ADMIN`, 403.
+Los valores de cada curso siguen las mismas reglas de visibilidad que la vista del curso (PAR-18 y encuesta
+cerrada).
+
+Una `page` más allá del final no da error: devuelve `content` vacío con los totales reales. La paginación acota
+lo que viaja por la red, no el costo de cálculo: cada llamada calcula los KPIs de todos los cursos y recién
+después filtra, ordena y corta la página, todo en memoria.
 
 ## Alertas
 

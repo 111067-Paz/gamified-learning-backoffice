@@ -66,7 +66,7 @@ class SecurityConfigTest {
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
                 () -> securityConfig.securityFilterChain(http, objectMapper, PUBLIC_PATH));
 
-        assertEquals("No se pudo construir la cadena de filtros de seguridad", thrown.getMessage());
+        assertEquals("Could not build the security filter chain", thrown.getMessage());
         assertSame(buildFailure, thrown.getCause());
     }
 }

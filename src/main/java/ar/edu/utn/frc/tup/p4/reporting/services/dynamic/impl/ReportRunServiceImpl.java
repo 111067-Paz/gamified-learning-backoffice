@@ -100,8 +100,11 @@ public class ReportRunServiceImpl implements ReportRunService {
                 definition.period());
         // Always called, even with nothing to execute: the 403 comes first.
         ReportScope scope = scopeGuard.resolve(config.getCourseId());
+        // A sort or filter on a key out of the report fails before the run.
+        ReportResultQuery selection = ReportResultQuery.of(request, config.getMetrics(), config.getGroupBy());
         int minimumSample = minimumSampleOf(executable);
-        List<ReportRowDto> rows = runner.run(plan, scope, minimumSample);
+        List<ReportRowDto> computed = runner.run(plan, scope, minimumSample);
+        List<ReportRowDto> rows = selection.select(computed);
         DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics(), scope);
         return ReportRunResponseDto.builder()
                 .metrics(executable)
@@ -111,6 +114,7 @@ public class ReportRunServiceImpl implements ReportRunService {
                 .page(request.getPage())
                 .size(request.getSize())
                 .totalElements(rows.size())
+                .unfilteredElements(computed.size())
                 .freshness(freshness)
                 .build();
     }

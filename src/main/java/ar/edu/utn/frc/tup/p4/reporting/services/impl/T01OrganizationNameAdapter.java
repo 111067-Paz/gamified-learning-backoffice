@@ -14,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -105,8 +106,8 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
             return Optional.ofNullable(entry.getLogoDataUrl());
         }
         if (entry.getProfile() == null
-                && isBlank(entry.getSlug())
-                && isBlank(entry.getRawLogoUrl())) {
+                && !StringUtils.hasText(entry.getSlug())
+                && !StringUtils.hasText(entry.getRawLogoUrl())) {
             cache.put(organizationId, entry.withLogo(null, entry.getOrgExpiresAt()));
             return Optional.empty();
         }
@@ -218,10 +219,6 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
         log.warn("Discarding oversized T01 logo_url ({} chars) for organization {}",
                 value.length(), organizationId);
         return null;
-    }
-
-    private static boolean isBlank(final String value) {
-        return value == null || value.isBlank();
     }
 
     /** Cached organization profile and lazily resolved logo bytes. */

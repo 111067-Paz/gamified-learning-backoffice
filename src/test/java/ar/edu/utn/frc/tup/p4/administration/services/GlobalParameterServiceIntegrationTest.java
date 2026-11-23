@@ -13,7 +13,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterReposito
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
-import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterCatalogQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -154,7 +154,7 @@ class GlobalParameterServiceIntegrationTest {
         // GIVEN the Flyway seed ran on the PostgreSQL container
 
         // WHEN
-        PageDto<ParameterResponseDto> page = parameterService.findAll(new PageQueryDto());
+        PageDto<ParameterResponseDto> page = parameterService.findAll(new ParameterCatalogQueryDto());
         List<ParameterResponseDto> catalog = page.getContent();
 
         // THEN

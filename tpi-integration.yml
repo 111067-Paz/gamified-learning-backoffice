@@ -12,3 +12,5 @@ backoffice-service:
   # Names in the exports (#254): students and authors, and the course of a cohort.
   - users.directory.by-ids
   - course.cohorts.read
+  # Late submissions of the dynamic reports: the attempt summary of each course (tpi-system-compose#387).
+  - practical-challenge.course-attempt-summaries.read

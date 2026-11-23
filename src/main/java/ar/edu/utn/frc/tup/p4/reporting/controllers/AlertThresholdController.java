@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
@@ -43,9 +44,6 @@ import java.util.UUID;
 @Tag(name = "Alert Thresholds", description = "CRUD management of organization-scoped alert thresholds (ADMIN only)")
 public class AlertThresholdController {
 
-    /** Legacy administrator role used by the authorization advisor. */
-    private static final String ADMIN_ROLE = "ADMIN";
-
     /** HTTP 200 status code string. */
     private static final String STATUS_OK = "200";
     /** HTTP 201 status code string. */
@@ -84,7 +82,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public ResponseEntity<AlertThresholdResponseDto> createThreshold(
             @Valid @RequestBody final AlertThresholdRequestDto request) {
@@ -109,7 +107,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
-    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public List<AlertThresholdResponseDto> getThresholds(
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return alertThresholdService.getThresholds(courseId);
@@ -133,7 +131,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public AlertThresholdResponseDto getThresholdById(@PathVariable final UUID id) {
         return alertThresholdService.getThresholdById(id);
     }
@@ -161,7 +159,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PutMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public AlertThresholdResponseDto updateThreshold(
             @PathVariable final UUID id,
@@ -186,7 +184,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public ResponseEntity<Void> deleteThreshold(@PathVariable final UUID id) {
         alertThresholdService.deleteThreshold(id);

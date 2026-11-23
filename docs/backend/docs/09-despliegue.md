@@ -137,7 +137,7 @@ tienen default en el código.
 | `INGESTION_T05_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Eventos de T05 por `challenges.events` (tpi-practical-challenge#337) |
 | `INGESTION_T05_EVENT_TYPES` | vacío (en el perfil `prod`: `ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED`) | Lista blanca de T05; `CHALLENGE_GRADE_RECTIFIED` queda afuera |
 | `INGESTION_T02_COHORT_ARCHIVED_ENABLED` | `false` (`true` en el perfil `prod`) | Conteos de estado académico final de `COURSE_COHORT_ARCHIVED` de T02 (tpi-course#289); sin ella, las tasas de promoción y de abandono del constructor salen vacías. Apagada, el evento se ignora sin registrarlo ni contarlo, así que prenderla **antes** de que Cursos despliegue el campo evita perder cohortes archivadas |
-| `REPORTING_PRACTICE_SYNC_ENABLED` | `false` en todos los perfiles | Refresco de los conteos de intentos de cada curso desde `GET /api/practical-challenge/courses/{courseId}/attempts/summary` de T05 (tpi-practical-challenge#293) cada 30 minutos (`REPORTING_PRACTICE_SYNC_CRON`); alimenta «Entregas tardías» del constructor, que sin él sale vacía; prenderla sola no muestra la métrica, porque el catálogo la ofrece recién cuando una migración marque el contrato de T05 como acordado (ver «05-endpoints»). Otras variables: `REPORTING_PRACTICE_SYNC_LOCK_AT_MOST_FOR` (`PT20M`, debe superar lo que dura la corrida más lenta, que el log informa) y `REPORTING_PRACTICE_FRESHNESS_THRESHOLD_MINUTES` (`90`, minutos tras los cuales los conteos figuran como `stale`). Arrancar con ella prendida exige el cliente de servicio aprovisionado (`app.integration.service-client.*`) y que T05 acepte el token (`T05_SUMMARY_SCOPE`, por defecto `practical-challenge.course-attempt-summary.read`, el alcance que ofrece T05: tpi-practical-challenge#529); si T05 contesta 401/403 o no responde, la corrida termina y reintenta a la siguiente, y queda en el log |
+| `REPORTING_PRACTICE_SYNC_ENABLED` | `false` en todos los perfiles | Refresco de los conteos de intentos de cada curso desde `GET /api/practical-challenge/courses/{courseId}/attempts/summary` de T05 (tpi-practical-challenge#293) cada 30 minutos (`REPORTING_PRACTICE_SYNC_CRON`); alimenta «Entregas tardías» del constructor, que sin él sale vacía; prenderla sola no muestra la métrica, porque el catálogo la ofrece recién cuando una migración marque el contrato de T05 como acordado (ver «05-endpoints»). Otras variables: `REPORTING_PRACTICE_SYNC_LOCK_AT_MOST_FOR` (`PT20M`, debe superar lo que dura la corrida más lenta, que el log informa) y `REPORTING_PRACTICE_FRESHNESS_THRESHOLD_MINUTES` (`90`, minutos tras los cuales los conteos figuran como `stale`). Arrancar con ella prendida exige el cliente de servicio aprovisionado (`app.integration.service-client.*`) y que T05 acepte el token (`T05_SUMMARY_SCOPE`, por defecto `practical-challenge.course-attempt-summaries.read`, el alcance de servicio de T05, distinto del permiso de persona: tpi-system-compose#387); si T05 contesta 401/403 o no responde, la corrida termina y reintenta a la siguiente, y queda en el log |
 | `INGESTION_T02_SURVEY_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02 en `courses.events`; sin ella, las cuatro métricas de encuesta del constructor de reportes salen vacías. Apagada, esos eventos se ignoran sin registrarlos ni contarlos (ver «Reingestar») |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
 | `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
@@ -183,6 +183,7 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
 | `REPORTING_EXPORT_NAMES_ENABLED` | `false` | Nombres de alumnos, autores y cursos en los exports y en la proyección histórica de auditoría de cursos desde Usuarios y Cursos (#254); necesita `users.directory.by-ids` y `course.cohorts.read` |
 | `AUDIT_COURSE_EVENTS_ENABLED` | `true` | Proyecta en `administration.audit_entry` los cinco eventos de gobierno de cursos de `courses.events` |
+| `AUDIT_LLM_CREDENTIAL_EVENTS_ENABLED` | `true` | Proyecta en `administration.audit_entry` los seis eventos `PROVIDER_CREDENTIAL_*` de T07 en `llm.events` (requiere `INGESTION_T07_ENABLED=true`). A diferencia de cursos, estos eventos no se guardan en `ingested_event`: apagado se consumen y descartan sin recuperación local al reactivarlo |
 | `REPORTING_ORGANIZATION_SUMMARY_COURSE_VERIFICATION` | `enforce` | Verifica en Cursos que cada curso del PDF de resumen de organización sea de la organización (sesión de organización y de plataforma): 404 o id no UUID da 403 `ORGANIZATION_MISMATCH`; Cursos caído, 5xx o sin token da 503. No depende de `REPORTING_EXPORT_NAMES_ENABLED`. Necesita el scope `course.cohorts.read` en las necesidades de `backoffice-service` del registro de tpi-system-compose y el secreto de servicio. `off` solo aplica a sesiones de organización (no llama a Cursos, registra un WARN y el PDF indica que los cursos no están verificados); para sesiones de plataforma `UnverifiedCourseOrganizationVerifier` responde siempre 503, por lo que `off` **no** mitiga la ausencia de `tpi-course#359` |
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
@@ -526,3 +527,53 @@ Por lo tanto, el plan de recuperación ante un fallo crítico tras actualizar a 
 detener `backoffice-service`, **restaurar el snapshot previo de `backoffice-db`** tomado en el paso 4
 y volver a levantar la imagen `3.0.0`.
 
+## Despliegue de 3.2.0
+
+Release de `develop` a `main` con los cambios del 21 al 23/11. **No hay migraciones nuevas** (la última
+sigue siendo `V181`), no hay variables de entorno obligatorias nuevas y los cambios de contrato son
+aditivos: un frontend que no use lo nuevo sigue funcionando igual.
+
+### Qué cambia
+
+- **Catálogo de parámetros (#439):** `GET /api/backoffice/parameters` con `page` o `size` acepta `type`
+  (`COURSE` o `SYSTEM`), `status`, `q` y `sort`. Hasta 3.1.0 ignoraba `type`, así que las pestañas Cursos
+  y Sistema del front mostraban todos los parámetros juntos. Un valor fuera de contrato responde `400`;
+  sin `page` ni `size` el arreglo completo sigue igual e ignora los filtros.
+- **KPIs CSAT (#440, #443):** `POST /api/backoffice/reports/platform/courses/query` devuelve una página de
+  cursos filtrada y ordenada, y `GET /api/backoffice/reports/platform/kpis` solo el consolidado.
+  `GET /api/backoffice/reports/platform` no cambia.
+- **Reportes dinámicos (#441):** `POST /api/backoffice/reports/run` acepta `sort`, `order`, `include`,
+  `include_any`, `exclude` y `ranges`, y responde `unfiltered_elements`. Sin los campos nuevos todo sigue
+  igual.
+- **Tutor de IA (#434):** la métrica deja de ofrecerse en el catálogo de métricas; el valor del enum se
+  conserva para no romper lo guardado.
+- **Entregas tardías (#436):** el alcance del token de servicio hacia Prácticos pasa a
+  `practical-challenge.course-attempt-summaries.read` (`T05_SUMMARY_SCOPE`). Con
+  `REPORTING_PRACTICE_SYNC_ENABLED=false`, que es el valor por defecto, no tiene efecto.
+- **Auditoría de credenciales de IA (#437):** proyecta en `administration.audit_entry` los seis eventos
+  `PROVIDER_CREDENTIAL_*` que T07 publica en `llm.events`. La bandera
+  `AUDIT_LLM_CREDENTIAL_EVENTS_ENABLED` vale `true` por defecto y requiere `INGESTION_T07_ENABLED=true`;
+  apagada, los eventos se descartan sin recuperación. No hay migraciones. Los eventos llegan cuando T07
+  habilita `LLM_CREDENTIALS_AUDIT_EVENTS_ENABLED=true`.
+- **Calidad (#448):** limpieza de código muerto y duplicado (métodos de repositorio sin uso y constantes
+  de roles centralizadas en `LegacyRoles`). No cambia contratos HTTP ni Kafka, y no hay migraciones.
+- **Pruebas y documentación (#442, #447):** dos pruebas inestables del gate y la documentación de los
+  endpoints de KPIs paginados.
+
+### Orden de despliegue
+
+1. **Merge de `release/3.2.0` a `main`:** el workflow publica la imagen con las etiquetas `3.2.0`, el SHA
+   corto y `latest`. La etiqueta `3.1.0` no se pisa porque la versión subió.
+2. **Recrear `backoffice-service` con la imagen `3.2.0`:** publicar la imagen no despliega por sí solo.
+   No hay prerrequisitos en otros servicios ni snapshot obligatorio, porque no hay migraciones.
+3. **Verificación posterior:** en Parámetros, la pestaña Cursos lista solo los de curso y la pestaña
+   Sistema solo los de sistema; el tablero de KPIs carga sin errores.
+4. **Cierre GitFlow:** crear el tag `v3.2.0` sobre `main` y hacer el back-merge de `main` hacia `develop`.
+
+### Reversión
+
+Como no hay migraciones desde 3.1.0, volver la imagen a `3.1.0` es compatible con la base actual y no
+exige restaurar ningún snapshot. Se pierden los filtros del catálogo, los endpoints de KPIs paginados y los
+campos nuevos de `/reports/run`, y deja de proyectarse la auditoría de
+credenciales de IA. Las filas que ya se hayan guardado en `audit_entry` quedan en la base y `3.1.0` las muestra
+con el código del evento hecho legible.

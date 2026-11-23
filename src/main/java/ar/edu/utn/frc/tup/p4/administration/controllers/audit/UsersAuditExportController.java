@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.dtos.BackofficeProblemSchema;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.UsersAuditPdfRequestDto;
@@ -67,7 +68,7 @@ public class UsersAuditExportController {
                     content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                             schema = @Schema(implementation = BackofficeProblemSchema.class)))
     })
-    @RequirePermission(value = BackofficePermissions.AUDIT_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.AUDIT_READ, legacyRoles = {LegacyRoles.ADMIN})
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @ResolveAuditActor
     @PostMapping("/export")

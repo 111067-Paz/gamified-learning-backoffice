@@ -68,6 +68,10 @@ class PermissionSplitTest {
                 rolesOf(CsatKpiController.class, "getCourseKpis", BackofficePermissions.CSAT_READ));
         assertEquals(Set.of("ADMIN"),
                 rolesOf(CsatKpiController.class, "getPlatformKpis", BackofficePermissions.CSAT_PLATFORM_READ));
+        assertEquals(Set.of("ADMIN"), rolesOf(CsatKpiController.class, "getPlatformCoursePage",
+                BackofficePermissions.CSAT_PLATFORM_READ));
+        assertEquals(Set.of("ADMIN"), rolesOf(CsatKpiController.class, "getPlatformConsolidated",
+                BackofficePermissions.CSAT_PLATFORM_READ));
     }
 
     @Test

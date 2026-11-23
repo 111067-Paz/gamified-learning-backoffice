@@ -19,6 +19,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -81,7 +82,7 @@ class MetricRulesCatalogCoherenceTest {
         Map<ReportMetric, List<String>> differences = new EnumMap<>(ReportMetric.class);
 
         // WHEN
-        for (ReportMetric metric : ReportMetric.values()) {
+        for (ReportMetric metric : entries.keySet()) {
             String engineTeam = MetricRules.ruleOf(metric).sourceTeam();
             String catalogTeam = entries.get(metric).getSourceTeam();
             if (!engineTeam.equals(catalogTeam)) {
@@ -138,18 +139,16 @@ class MetricRulesCatalogCoherenceTest {
     }
 
     @Test
-    @DisplayName("a metric the source does not provide is never available in the engine either")
-    void availability_notProvidedByTheSource_isNotAvailableInTheEngine() {
+    @DisplayName("the retired AI tutor usage is not offered by the catalog and the engine cannot compute it")
+    void availability_retiredMetric_isNotOfferedNorComputed() {
         // GIVEN
         Map<ReportMetric, ReportMetricInfoDto> entries = catalog(contracts(ContractStatus.AGREED));
 
         // WHEN
-        List<ReportMetric> notProvided = entries.values().stream()
-                .filter(info -> info.getAvailability() == MetricAvailability.NOT_PROVIDED)
-                .map(ReportMetricInfoDto::getMetric).toList();
+        boolean offered = entries.containsKey(ReportMetric.AI_TUTOR_USAGE);
 
         // THEN
-        assertEquals(List.of(ReportMetric.AI_TUTOR_USAGE), notProvided);
-        assertTrue(notProvided.stream().noneMatch(metric -> MetricRules.ruleOf(metric).available()));
+        assertFalse(offered);
+        assertFalse(MetricRules.ruleOf(ReportMetric.AI_TUTOR_USAGE).available());
     }
 }

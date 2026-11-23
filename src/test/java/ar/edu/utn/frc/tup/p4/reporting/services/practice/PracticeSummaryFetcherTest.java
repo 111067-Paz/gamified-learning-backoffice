@@ -44,7 +44,7 @@ class PracticeSummaryFetcherTest {
 
     private static final String SUMMARY_URL = BASE + "/courses/" + COURSE + "/attempts/summary";
 
-    private static final String SCOPE = "practical-challenge.course-attempt-summary.read";
+    private static final String SCOPE = "practical-challenge.course-attempt-summaries.read";
 
     @Mock
     private ServiceTokenProvider tokens;
@@ -69,8 +69,8 @@ class PracticeSummaryFetcherTest {
     }
 
     @Test
-    @DisplayName("the default scope of the token is the one Practicals offers for the course summary")
-    void summaryScope_default_isTheScopeOfferedByPracticals() {
+    @DisplayName("the default scope of the token is the plural service scope, not the person permission")
+    void summaryScope_default_isThePluralServiceScope() {
         // GIVEN
         T05ClientProperties defaults = new T05ClientProperties();
 

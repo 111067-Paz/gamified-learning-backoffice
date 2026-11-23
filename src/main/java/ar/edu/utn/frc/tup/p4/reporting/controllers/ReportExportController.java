@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
@@ -141,7 +142,7 @@ public class ReportExportController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"},
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR},
             sensitive = true)
     @ResolveAuditActor
     public ResponseEntity<ExportJobResponseDto> requestExport(
@@ -180,7 +181,7 @@ public class ReportExportController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR})
     public ResponseEntity<ExportJobResponseDto> getExportJob(
             @Parameter(description = "Export job UUID", required = true)
             @PathVariable("id") final UUID id) {
@@ -225,7 +226,7 @@ public class ReportExportController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}/download")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"},
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR},
             sensitive = true)
     public ResponseEntity<byte[]> downloadExport(
             @Parameter(description = "Export job UUID", required = true)

@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestContextHolder;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -59,6 +60,9 @@ class IngestionFreshnessScenariosTest {
 
     /** Freshness threshold configured in PAR-23 for these scenarios. */
     private static final int THRESHOLD_MINUTES = 15;
+
+    /** Margin under the minute asked for, so the whole minutes read stay the same. */
+    private static final Duration CLOCK_MARGIN = Duration.ofSeconds(30);
 
     /** Team every scenario reads, unless it lists several teams. */
     private static final String TEAM = "T03";
@@ -102,7 +106,10 @@ class IngestionFreshnessScenariosTest {
     private void givenLastEventMinutesAgo(String sourceTeam, long minutesAgo) {
         IngestionCounter counter = IngestionCounter.emptyFor(sourceTeam);
         counter.setEventsProcessed(1);
-        counter.setLastEventAt(OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(minutesAgo));
+        // Half a minute of margin: a rounding of the stored time or a small clock
+        // adjustment during a long run must not read one whole minute short.
+        counter.setLastEventAt(OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(minutesAgo)
+                .minus(CLOCK_MARGIN));
         ingestionCounterRepository.saveAndFlush(counter);
     }
 

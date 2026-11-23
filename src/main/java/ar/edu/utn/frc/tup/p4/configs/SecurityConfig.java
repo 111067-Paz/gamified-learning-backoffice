@@ -63,7 +63,7 @@ public class SecurityConfig {
                             UsernamePasswordAuthenticationFilter.class);
             return http.build();
         } catch (Exception buildException) {
-            throw new IllegalStateException("No se pudo construir la cadena de filtros de seguridad", buildException);
+            throw new IllegalStateException("Could not build the security filter chain", buildException);
         }
     }
 }
