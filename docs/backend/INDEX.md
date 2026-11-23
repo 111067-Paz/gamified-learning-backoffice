@@ -68,6 +68,13 @@ deduplicación (`courses-audit-consumer` y clave única de origen), reintentos y
 Los límites del historial y la consulta previa al despliegue están en el
 [plan de auditoría, Fase 3](../Task/plan-auditoria-admin.md#fase-3--cursos-camino-b-lo-que-ya-llega-por-coursesevents-m).
 
+## Proyección de auditoría de credenciales LLM
+
+`LlmEventConsumer` proyecta los seis eventos `PROVIDER_CREDENTIAL_*` de T07 (`llm.events`, contrato
+`tpi-llm#511` / `#536`) hacia `audit_entry` con `audit.llm-credential-events.enabled=true` por
+defecto. Estos eventos no se almacenan en `ingested_event`: apagar el flag los descarta sin
+recuperación local. Ver [08 — Eventos con Kafka](docs/08-eventos-kafka.md#proyección-de-auditoría-de-credenciales-llm).
+
 ## Planes vivos (fuera de `docs/backend/`)
 
 | Documento | Qué contiene |

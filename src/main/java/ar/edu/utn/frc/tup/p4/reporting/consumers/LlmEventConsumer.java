@@ -5,7 +5,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Set;
 
@@ -36,16 +36,28 @@ public class LlmEventConsumer {
     /** Shared envelope-only ingestion. */
     private final RawEnvelopeIngestor rawEnvelopeIngestor;
 
+    /** Handler for T07 provider credential audit events on {@code llm.events}. */
+    private final LlmCredentialAuditIngestionHandler credentialAuditIngestionHandler;
+
+    /** Transaction of the score ingestion; the credential handler opens its own. */
+    private final TransactionTemplate transactionTemplate;
+
+    // Not transactional on purpose: a credential event resolves the actor
+    // name (directory I/O) before its own write transaction, so no database
+    // connection is held while the directory answers.
     /**
      * Handles a raw Kafka record from {@code llm.events}.
      *
-     * @param record the Kafka record (key = attemptId, value = envelope)
+     * @param record Kafka record (key = attemptId or credentialId)
      */
     @KafkaListener(
             topics = "${ingestion.topics.llm-events}",
             groupId = "${ingestion.consumer.group-id}")
-    @Transactional
     public void onLlmEvent(ConsumerRecord<String, String> record) {
-        rawEnvelopeIngestor.ingest(record, SOURCE_TEAM, CONSUMER_NAME, SCORE_EVENT_TYPES);
+        if (credentialAuditIngestionHandler.handleIfCredentialAudit(record)) {
+            return;
+        }
+        transactionTemplate.executeWithoutResult(status ->
+                rawEnvelopeIngestor.ingest(record, SOURCE_TEAM, CONSUMER_NAME, SCORE_EVENT_TYPES));
     }
 }
