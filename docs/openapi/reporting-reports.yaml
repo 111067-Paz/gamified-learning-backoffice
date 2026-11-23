@@ -129,9 +129,12 @@ paths:
         do not fit a query string; it only reads. The names and dates of the courses live in Courses: the
         screen sends in `course_ids` the ids that match its search, in the order it wants them when it sorts by
         name. A course id that is not of the organization is not listed. Each course follows the same
-        visibility rules as the course view.
+        visibility rules as the course view. The body is required: every field in it is optional, so send
+        `{}` to take the defaults. A `page` past the end is not an error: it returns an empty `content` with the
+        real totals. Each call computes the KPIs of every course and only then filters, sorts and pages, so the
+        page bounds what travels, not the cost.
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -144,7 +147,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CsatKpiPage'
         '400':
-          description: Invalid `course_ids`, `status`, `sort`, `page` or `size`.
+          description: Invalid `course_ids`, `status`, `sort`, `page` or `size`, or a missing or malformed body.
           content:
             application/json:
               schema:
@@ -625,8 +628,11 @@ components:
           description: >-
             One of `course_id`, `satisfied_pct`, `detractor_pct`, `responses`, `abstentions`, `nps`,
             `participation` or `status`, optionally followed by `,asc` or `,desc`. A hidden value goes last in
-            both directions and ties keep the order of the request. Absent keeps the order of `course_ids`, or
-            the course id when `course_ids` is absent.
+            both directions and ties keep the order of `course_ids`, or the course id when it is absent. `status`
+            sorts by the order of the enum (`AVAILABLE`, `INSUFFICIENT_SAMPLE`, `AVAILABLE_AFTER_COURSE_CLOSE`,
+            `NO_DATA`), not alphabetically, and `,desc` reverses it. Absent keeps the order of `course_ids`, or
+            the course id when `course_ids` is absent. The server accepts any case; the canonical form is lower case.
+          pattern: '^(course_id|satisfied_pct|detractor_pct|responses|abstentions|nps|participation|status)(,(asc|desc))?$'
           example: satisfied_pct,desc
         page: { type: integer, minimum: 0, maximum: 1000000, default: 0, description: Zero-based page index. }
         size: { type: integer, minimum: 1, maximum: 100, default: 20, description: Items per page. }
