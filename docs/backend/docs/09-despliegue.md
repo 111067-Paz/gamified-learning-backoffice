@@ -549,6 +549,8 @@ aditivos: un frontend que no use lo nuevo sigue funcionando igual.
 - **Entregas tardías (#436):** el alcance del token de servicio hacia Prácticos pasa a
   `practical-challenge.course-attempt-summaries.read` (`T05_SUMMARY_SCOPE`). Con
   `REPORTING_PRACTICE_SYNC_ENABLED=false`, que es el valor por defecto, no tiene efecto.
+- **Calidad (#448):** limpieza de código muerto y duplicado (métodos de repositorio sin uso y constantes
+  de roles centralizadas en `LegacyRoles`). No cambia contratos HTTP ni Kafka, y no hay migraciones.
 - **Pruebas y documentación (#442, #447):** dos pruebas inestables del gate y la documentación de los
   endpoints de KPIs paginados.
 
