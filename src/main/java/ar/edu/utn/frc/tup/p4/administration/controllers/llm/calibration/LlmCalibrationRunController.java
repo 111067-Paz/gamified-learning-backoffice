@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrat
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +48,7 @@ public class LlmCalibrationRunController {
      */
     @GetMapping("/golden-set/runs")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<PageDto<Map<String, Object>>> listRuns(@Valid @ParameterObject PageQueryDto query) {
         return ResponseEntity.ok(calibrationService.getRuns(query));
     }
@@ -61,7 +62,7 @@ public class LlmCalibrationRunController {
      */
     @PostMapping("/golden-set/runs")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<Map<String, Object>> startRun(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         return ResponseEntity.accepted().body(calibrationService.startRun(idempotencyKey));
@@ -75,7 +76,7 @@ public class LlmCalibrationRunController {
      */
     @GetMapping("/golden-set/runs/{runId}")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<Map<String, Object>> getRun(@PathVariable("runId") UUID runId) {
         return ResponseEntity.ok(calibrationService.getRun(runId));
     }

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.PlatformTeacherPanelService;
@@ -61,7 +62,7 @@ public class PlatformTeacherPanelController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/platform/teacher")
-    @RequirePermission(value = BackofficePermissions.ORGANIZATION_REPORTS_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ORGANIZATION_REPORTS_READ, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<TeacherPanelResponseDto> getPlatformTeacherPanel() {
         return ResponseEntity.ok(platformTeacherPanelService.getPlatformPanel());
     }

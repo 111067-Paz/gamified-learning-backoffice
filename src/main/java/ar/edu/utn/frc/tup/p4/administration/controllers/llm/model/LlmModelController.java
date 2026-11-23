@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -45,9 +46,6 @@ public class LlmModelController {
 
     /** Shared method-security rule that excludes service principals. */
     private static final String HUMAN_PRINCIPAL_ONLY = SecurityExpressions.PERSONS_ONLY;
-
-    /** Legacy role permitted to manage LLM models. */
-    private static final String ADMIN_ROLE = "ADMIN";
 
     /** OpenAPI description for model not found response. */
     private static final String NOT_FOUND_DESC = "Model not found";
@@ -88,7 +86,7 @@ public class LlmModelController {
     })
     @GetMapping("/models")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<PageDto<LlmModelDto>> listModels(@Valid @ParameterObject PageQueryDto query) {
         return ResponseEntity.ok(modelService.getModels(query));
     }
@@ -124,7 +122,7 @@ public class LlmModelController {
     })
     @GetMapping("/models/active")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<LlmModelDto> getActiveModel() {
         return modelService.getActiveModel()
                 .map(ResponseEntity::ok)
@@ -169,7 +167,7 @@ public class LlmModelController {
     })
     @PostMapping("/models")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public ResponseEntity<LlmModelDto> deployModel(@Valid @RequestBody DeployModelRequestDto request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(modelService.deployModel(request));
@@ -213,7 +211,7 @@ public class LlmModelController {
     })
     @PostMapping("/models/{id}/activate")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public ResponseEntity<LlmModelDto> activateModel(
             @Parameter(description = "Model identifier UUID") @PathVariable("id") UUID id) {
@@ -253,7 +251,7 @@ public class LlmModelController {
     })
     @DeleteMapping("/models/{id}")
     @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public ResponseEntity<Void> deleteModel(
             @Parameter(description = "Model identifier UUID") @PathVariable("id") UUID id) {

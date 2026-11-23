@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
@@ -90,7 +91,7 @@ public class PlatformOrganizationSummaryExportController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @RequirePermission(value = BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ, legacyRoles = {"ADMIN"},
+    @RequirePermission(value = BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ, legacyRoles = {LegacyRoles.ADMIN},
             sensitive = true)
     public ResponseEntity<ExportJobResponseDto> requestExport(
             @Parameter(description = ORGANIZATION_DESCRIPTION, required = true)
@@ -122,7 +123,7 @@ public class PlatformOrganizationSummaryExportController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{jobId}")
-    @RequirePermission(value = BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<ExportJobResponseDto> getExportJob(
             @Parameter(description = ORGANIZATION_DESCRIPTION, required = true)
             @PathVariable("organizationId") final UUID organizationId,
@@ -154,7 +155,7 @@ public class PlatformOrganizationSummaryExportController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{jobId}/download")
-    @RequirePermission(value = BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ, legacyRoles = {"ADMIN"},
+    @RequirePermission(value = BackofficePermissions.PLATFORM_ORGANIZATION_REPORTS_READ, legacyRoles = {LegacyRoles.ADMIN},
             sensitive = true)
     public ResponseEntity<byte[]> downloadExport(
             @Parameter(description = ORGANIZATION_DESCRIPTION, required = true)

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.contracts;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.contracts.ReadContractResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.contracts.ReadContractService;
@@ -53,7 +54,7 @@ public class ReadContractController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.REPORT_CONTRACTS_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.REPORT_CONTRACTS_READ, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping("/contracts")
     public List<ReadContractResponseDto> findAll() {
         return readContractService.findAll();

@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -77,9 +78,6 @@ public class ParameterController {
 
     /** Read access of the catalog: people with a role or services with the read scope. */
     private static final String PARAMETER_READ = "@parameterReadAuthorization.allowed()";
-
-    /** Legacy role still accepted where the parameters write permission is required. */
-    private static final String LEGACY_ADMIN = "ADMIN";
 
     /** Description of forbidden access. */
     private static final String FORBIDDEN_DESCRIPTION = "Forbidden: insufficient permissions";
@@ -242,7 +240,7 @@ public class ParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LEGACY_ADMIN})
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     @PutMapping("/{key}")
     public ParameterResponseDto update(
@@ -287,7 +285,7 @@ public class ParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LEGACY_ADMIN})
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping(value = "/{key}/history", params = {"!page", "!size"})
     public List<ParameterHistoryResponseDto> findHistoryByKey(
             @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
@@ -329,7 +327,7 @@ public class ParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LEGACY_ADMIN})
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping("/{key}/history")
     public PageDto<ParameterHistoryResponseDto> findHistoryPage(
             @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
@@ -371,7 +369,7 @@ public class ParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LEGACY_ADMIN})
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     @DeleteMapping("/{key}")
     public ParameterResponseDto deleteByKey(

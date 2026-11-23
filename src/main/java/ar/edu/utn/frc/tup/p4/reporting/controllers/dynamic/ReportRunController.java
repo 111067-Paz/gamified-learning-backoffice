@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
@@ -89,7 +90,8 @@ public class ReportRunController {
     })
     @PostMapping("/run")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR", "GESTOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ,
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR, LegacyRoles.GESTOR})
     public ResponseEntity<ReportRunResponseDto> run(@Valid @RequestBody ReportRunRequestDto request) {
         return ResponseEntity.ok(reportRunService.run(request));
     }

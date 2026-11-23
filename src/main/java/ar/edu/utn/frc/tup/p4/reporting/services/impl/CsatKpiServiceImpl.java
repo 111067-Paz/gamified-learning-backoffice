@@ -1,8 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
-import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CourseKpiPageRequestDto;
@@ -10,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.CsatKpiMapper;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.SurveySummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CourseCsatKpi;
@@ -19,7 +17,6 @@ import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.PlatformCsatAggregator;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.PlatformCsatResult;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -35,16 +32,9 @@ import java.util.Optional;
  * Implementation of {@link CsatKpiService}: reads the counts inside the scope
  * of the caller, applies PAR-18 and maps the result to the frozen DTO.
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CsatKpiServiceImpl implements CsatKpiService {
-
-    /** Key of the minimum sample of a survey. */
-    static final String MINIMUM_SAMPLE_PARAMETER_KEY = "PAR-18";
-
-    /** Minimum sample used when PAR-18 is missing or invalid. */
-    static final int DEFAULT_MINIMUM_SAMPLE = 5;
 
     /** Source theme of the survey summaries: T02 delivers them. */
     static final List<String> SOURCE_TEAMS = List.of("T02");
@@ -52,8 +42,8 @@ public class CsatKpiServiceImpl implements CsatKpiService {
     /** Counts of the surveys, read inside the scope of the caller. */
     private final SurveySummaryQuery surveySummaryQuery;
 
-    /** Registry of the global parameters, where PAR-18 lives. */
-    private final GlobalParameterService globalParameterService;
+    /** Minimum sample of a survey (PAR-18), with its default of 5. */
+    private final MinimumSampleProvider minimumSampleProvider;
 
     /** Freshness of the data behind each report (HU10). */
     private final DataFreshnessProvider dataFreshnessProvider;
@@ -121,17 +111,6 @@ public class CsatKpiServiceImpl implements CsatKpiService {
      * @return the minimum number of answers to show the values
      */
     private int minimumSample() {
-        ParameterResponseDto parameter;
-        try {
-            parameter = globalParameterService.findByKey(MINIMUM_SAMPLE_PARAMETER_KEY);
-        } catch (ParameterNotFoundException e) {
-            return DEFAULT_MINIMUM_SAMPLE;
-        }
-        if (parameter.getValue() instanceof Number minimum && minimum.intValue() > 0) {
-            return minimum.intValue();
-        }
-        log.warn("{} holds an invalid minimum sample '{}', using {}", MINIMUM_SAMPLE_PARAMETER_KEY,
-                parameter.getValue(), DEFAULT_MINIMUM_SAMPLE);
-        return DEFAULT_MINIMUM_SAMPLE;
+        return minimumSampleProvider.getMinimumSample();
     }
 }

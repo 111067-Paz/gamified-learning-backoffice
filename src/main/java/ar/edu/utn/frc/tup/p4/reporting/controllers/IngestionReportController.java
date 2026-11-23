@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
@@ -77,7 +78,7 @@ public class IngestionReportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping("/health/freshness")
     public List<SourceIngestionStatsDto> findFreshness() {
         return ingestionStatsQuery.findAllSourceStats();
@@ -114,7 +115,7 @@ public class IngestionReportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping("/ingestion/events")
     public List<IngestedEventDto> findLatestEvents(
             @Parameter(description = "Source team filter; omit to return all teams", example = "T03")

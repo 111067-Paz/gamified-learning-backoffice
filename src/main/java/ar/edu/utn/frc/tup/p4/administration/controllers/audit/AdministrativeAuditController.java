@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -70,7 +71,7 @@ public class AdministrativeAuditController {
                     description = "Role without permission",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @RequirePermission(value = BackofficePermissions.AUDIT_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.AUDIT_READ, legacyRoles = {LegacyRoles.ADMIN})
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
     public AuditPageDto findAuditEvents(@Valid @ParameterObject AuditQueryDto query) {

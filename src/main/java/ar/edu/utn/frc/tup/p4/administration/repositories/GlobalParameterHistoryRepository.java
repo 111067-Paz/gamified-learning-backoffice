@@ -5,11 +5,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,26 +45,4 @@ public interface GlobalParameterHistoryRepository extends JpaRepository<GlobalPa
      */
     Optional<GlobalParameterHistory> findTopByParamKeyAndVersionLessThanOrderByVersionDesc(
             String paramKey, Integer version);
-
-    /**
-     * Retrieves the entire change history, newest first, with a stable order
-     * for rows that share the same updated date.
-     *
-     * @return complete list ordered by date desc, then key asc, then version desc
-     */
-    List<GlobalParameterHistory> findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
-
-    /**
-     * Reads the version right before each given row: the highest one below
-     * it, of the same parameter. One query for a whole audit page, and it
-     * grows with the page, not with the history of each parameter.
-     *
-     * @param rowIds ids of the history rows of one page
-     * @return the previous version of each row that has one
-     */
-    @Query("SELECT DISTINCT prior FROM GlobalParameterHistory prior, GlobalParameterHistory changed "
-            + "WHERE changed.id IN :rowIds AND prior.paramKey = changed.paramKey "
-            + "AND prior.version = (SELECT MAX(earlier.version) FROM GlobalParameterHistory earlier "
-            + "WHERE earlier.paramKey = changed.paramKey AND earlier.version < changed.version)")
-    List<GlobalParameterHistory> findPreviousVersionsOf(@Param("rowIds") Collection<UUID> rowIds);
 }

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
@@ -83,7 +84,7 @@ public class ParameterExportController {
     })
     @GetMapping("/export")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.PARAMETERS_READ, legacyRoles = {"ADMIN"}, sensitive = true)
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_READ, legacyRoles = {LegacyRoles.ADMIN}, sensitive = true)
     @ResolveAuditActor
     public ResponseEntity<byte[]> exportParameters(
             @Parameter(description = "Catalog tab: SYSTEM or COURSE", required = true)

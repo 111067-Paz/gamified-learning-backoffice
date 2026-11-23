@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationRe
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryReportAssembler.ExternalContext;
+import org.springframework.util.StringUtils;
 
 import java.text.MessageFormat;
 import java.time.LocalDate;
@@ -153,8 +154,8 @@ final class OrganizationSummarySecondaryKpis {
         if (git == null) {
             return texts.get("kpi.git_not_configured");
         }
-        final boolean hasOrg = !isBlank(git.getOrganization());
-        final boolean hasProvider = !isBlank(git.getProvider());
+        final boolean hasOrg = StringUtils.hasText(git.getOrganization());
+        final boolean hasProvider = StringUtils.hasText(git.getProvider());
         if (!hasOrg && !hasProvider) {
             return texts.get("kpi.git_not_configured");
         }
@@ -179,10 +180,6 @@ final class OrganizationSummarySecondaryKpis {
         if (count > 0) {
             parts.add(count + " " + label);
         }
-    }
-
-    private static boolean isBlank(final String value) {
-        return value == null || value.isBlank();
     }
 
     private static String trim(final String value) {

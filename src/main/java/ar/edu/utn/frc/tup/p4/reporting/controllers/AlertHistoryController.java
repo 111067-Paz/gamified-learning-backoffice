@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertHistoryPageQueryDto;
@@ -24,9 +25,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 @RequiredArgsConstructor
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alerts", "/api/reports/alerts"})
 public class AlertHistoryController {
-    /** Legacy administrator role kept for the authorization advisor's fallback. */
-    private static final String ADMIN_ROLE = "ADMIN";
-
     /** Scoped, read-only history queries. */
     private final AlertHistoryService history;
 
@@ -37,7 +35,7 @@ public class AlertHistoryController {
      */
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/page")
-    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {LegacyRoles.ADMIN})
     @Operation(summary = "Page alert history (backoffice.alert-history.read)",
             description = "Whole-history window of the threshold alerts. sort is indicator, status, "
                     + "current_value, triggered_at or notified_at with an optional ,asc or ,desc, case "
@@ -58,7 +56,7 @@ public class AlertHistoryController {
      */
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/manual/page")
-    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {LegacyRoles.ADMIN})
     @Operation(summary = "Page manual alert history (backoffice.alert-history.read)",
             description = "Whole-history window of the manual alerts. sort is title, notices_count or "
                     + "created_at with an optional ,asc or ,desc, case ignored; it orders the whole result "
@@ -74,7 +72,7 @@ public class AlertHistoryController {
      */
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/summary")
-    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {LegacyRoles.ADMIN})
     @Operation(summary = "Count alert panel badges (backoffice.alert-history.read)")
     public AlertSummaryDto summary() {
         return history.summary();

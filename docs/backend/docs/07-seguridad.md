@@ -135,7 +135,8 @@ se cerró sin mergear y su alcance se integró por otras vías):
   header y el query no coinciden, o falta el dato, responde `404` genérico.
 - **Permisos.** Los endpoints adoptados llevan `@RequirePermission` (del `authz-starter`, versionado
   en `.mvn/tpi-libs`) con códigos `backoffice.*` declarados en `BackofficePermissions`, y un
-  `legacyRoles` que conserva el rol anterior mientras dura la migración. Los 18 códigos cubren
+  `legacyRoles` que conserva el rol anterior mientras dura la migración. Los nombres de esos roles
+  salen de `LegacyRoles` (`ADMIN`, `PROFESSOR`, `GESTOR`), nunca de un literal. Los 18 códigos cubren
   reportes, alertas, CSAT, contratos, ingesta, auditoría, parámetros, settings, LLM y Git. 27 de los
   30 controllers lo usan; quedan afuera `PingController`, `GitIntegrationCallbackController`
   (público, autorizado por `state`) y `CourseParameterController`.

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.audit;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.AuditActorNameLookup;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -13,6 +14,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Resolves historic audit names through existing best-effort adapters. */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class CourseAuditNameResolver {
@@ -52,6 +54,9 @@ public class CourseAuditNameResolver {
             Map<String, String> names = actorNameLookup.namesOf(ids, organizationId);
             return names == null ? Map.of() : names;
         } catch (Exception exception) {
+            // Only the type: a client message may carry the names it failed to read.
+            String cause = exception.getClass().getSimpleName();
+            log.debug("Audit person names unavailable for organization {}: {}", organizationId, cause);
             return Map.of();
         }
     }
@@ -75,6 +80,8 @@ public class CourseAuditNameResolver {
                     .filter(StringUtils::hasText)
                     .orElse(null);
         } catch (Exception exception) {
+            String cause = exception.getClass().getSimpleName();
+            log.debug("Audit course name unavailable for organization {}: {}", organizationId, cause);
             return null;
         }
     }

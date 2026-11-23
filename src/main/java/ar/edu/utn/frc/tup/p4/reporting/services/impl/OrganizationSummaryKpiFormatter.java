@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.OrganizationSummaryFiltersDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.organization.OrganizationReportProfile;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.OrganizationSummaryReportAssembler.ExternalContext;
+import org.springframework.util.StringUtils;
 
 import java.text.MessageFormat;
 import java.time.OffsetDateTime;
@@ -112,11 +113,11 @@ final class OrganizationSummaryKpiFormatter {
 
     private static String formatOrgIdentity(
             final OrganizationReportProfile profile) {
-        if (profile == null || isBlank(profile.getSlug())) {
+        if (profile == null || !StringUtils.hasText(profile.getSlug())) {
             return EM_DASH;
         }
         final String slug = profile.getSlug().trim();
-        if (isBlank(profile.getStatus())) {
+        if (!StringUtils.hasText(profile.getStatus())) {
             return slug;
         }
         return slug + " (" + profile.getStatus().trim() + ")";
@@ -203,10 +204,6 @@ final class OrganizationSummaryKpiFormatter {
         if (count > 0) {
             parts.add(count + " " + label);
         }
-    }
-
-    private static boolean isBlank(final String value) {
-        return value == null || value.isBlank();
     }
 
     private static String upper(final String value) {

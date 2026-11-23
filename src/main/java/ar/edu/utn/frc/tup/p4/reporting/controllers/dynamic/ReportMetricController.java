@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetricInfoDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportMetricCatalogService;
@@ -63,7 +64,8 @@ public class ReportMetricController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/metrics")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR", "GESTOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ,
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR, LegacyRoles.GESTOR})
     public ResponseEntity<List<ReportMetricInfoDto>> listMetrics() {
         return ResponseEntity.ok(reportMetricCatalogService.listMetrics());
     }
