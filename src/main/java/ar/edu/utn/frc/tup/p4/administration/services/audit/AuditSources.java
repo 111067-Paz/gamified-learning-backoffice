@@ -6,6 +6,9 @@ public final class AuditSources {
     /** Governance events published by Courses (T02). */
     public static final String COURSE_SERVICE = "course-service";
 
+    /** Provider credential audit events published by LLM (T07). */
+    public static final String LLM_SERVICE = "llm-service";
+
     /** Prevents instantiation of the source vocabulary. */
     private AuditSources() {
     }
