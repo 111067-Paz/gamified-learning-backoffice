@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CourseKpiPageRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
@@ -44,9 +45,6 @@ import static ar.edu.utn.frc.tup.p4.configs.OpenApiResponses.HTTP_SERVER_ERROR;
 @RequiredArgsConstructor
 @Tag(name = "KPIs", description = "HU13 - CSAT KPIs")
 public class CsatKpiController {
-
-    /** Role allowed by the legacy rule of every route here. */
-    private static final String ADMIN = "ADMIN";
 
     /** Description of the 500 answer of every route here. */
     private static final String SERVER_ERROR = "Internal Server Error";
@@ -91,7 +89,7 @@ public class CsatKpiController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/courses/{courseId}/kpis")
-    @RequirePermission(value = BackofficePermissions.CSAT_READ, legacyRoles = {ADMIN, "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.CSAT_READ, legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR})
     public ResponseEntity<CsatKpiDto> getCourseKpis(
             @Parameter(description = "Course identifier", required = true)
             @PathVariable("courseId") final String courseId) {
@@ -132,7 +130,7 @@ public class CsatKpiController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/platform")
-    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {ADMIN})
+    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<List<CsatKpiDto>> getPlatformKpis() {
         return ResponseEntity.ok(csatKpiService.getPlatformKpis());
     }
@@ -167,7 +165,7 @@ public class CsatKpiController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/platform/kpis")
-    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {ADMIN})
+    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<CsatKpiDto> getPlatformConsolidated() {
         return ResponseEntity.ok(csatKpiService.getPlatformConsolidated());
     }
@@ -211,7 +209,7 @@ public class CsatKpiController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/platform/courses/query")
-    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {ADMIN})
+    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<PageDto<CsatKpiDto>> getPlatformCoursePage(
             @Valid @RequestBody final CourseKpiPageRequestDto request) {
         return ResponseEntity.ok(csatKpiService.getPlatformCoursePage(request));

@@ -114,7 +114,7 @@ public class IdempotencyKeyGuard {
         try {
             return objectMapper.writeValueAsString(response);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("No se pudo serializar la respuesta para la Idempotency-Key", e);
+            throw new IllegalStateException("Could not serialize the response for the Idempotency-Key", e);
         }
     }
 
@@ -122,7 +122,7 @@ public class IdempotencyKeyGuard {
         try {
             return objectMapper.readValue(responseBody, ParameterResponseDto.class);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("No se pudo leer la respuesta cacheada de la Idempotency-Key", e);
+            throw new IllegalStateException("Could not read the cached response of the Idempotency-Key", e);
         }
     }
 }

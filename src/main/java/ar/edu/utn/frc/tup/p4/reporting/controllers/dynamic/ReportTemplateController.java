@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateFavoriteRequestDto;
@@ -45,15 +46,6 @@ import java.util.List;
 @Tag(name = "Dynamic reports", description = "US-15 - metric catalog and saved templates")
 public class ReportTemplateController {
 
-    /** Legacy administrator role used by the authorization advisor. */
-    private static final String ADMIN_ROLE = "ADMIN";
-
-    /** Legacy professor role used by the authorization advisor. */
-    private static final String PROFESSOR_ROLE = "PROFESSOR";
-
-    /** Legacy manager role; course management is checked by the report scope resolver. */
-    private static final String GESTOR_ROLE = "GESTOR";
-
     /** Response code of a caller without the role or without access to the course. */
     private static final String FORBIDDEN = "403";
 
@@ -85,7 +77,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/templates")
     @RequirePermission(value = BackofficePermissions.REPORTS_READ,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR, LegacyRoles.GESTOR})
     public ResponseEntity<List<ReportTemplateDto>> list(@Parameter(hidden = true) final Principal principal) {
         return ResponseEntity.ok(reportTemplateService.list(principal.getName()));
     }
@@ -121,7 +113,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/templates")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR, LegacyRoles.GESTOR})
     public ResponseEntity<ReportTemplateDto> create(
             @Valid @RequestBody final ReportTemplateDto request,
             @Parameter(hidden = true) final Principal principal,
@@ -164,7 +156,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PutMapping("/templates/{id}")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR, LegacyRoles.GESTOR})
     public ResponseEntity<ReportTemplateDto> update(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateDto request,
@@ -198,7 +190,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/templates/{id}")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR, LegacyRoles.GESTOR})
     public ResponseEntity<Void> delete(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Parameter(hidden = true) final Principal principal) {
@@ -240,7 +232,7 @@ public class ReportTemplateController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PatchMapping("/templates/{id}/favorite")
     @RequirePermission(value = BackofficePermissions.REPORTS_READ,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, GESTOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR, LegacyRoles.GESTOR})
     public ResponseEntity<ReportTemplateDto> updateFavorite(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateFavoriteRequestDto request,

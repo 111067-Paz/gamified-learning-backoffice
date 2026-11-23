@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
@@ -44,12 +45,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Tag(name = "Alerts", description = "Organization-scoped Backoffice alert operations")
 public class AlertController {
-
-    /** Legacy administrator role used by the authorization advisor. */
-    private static final String ADMIN_ROLE = "ADMIN";
-
-    /** Legacy professor role used by the authorization advisor. */
-    private static final String PROFESSOR_ROLE = "PROFESSOR";
 
     /** HTTP 200 status code string. */
     private static final String STATUS_OK = "200";
@@ -92,7 +87,7 @@ public class AlertController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
     @RequirePermission(value = BackofficePermissions.ALERTS_READ,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR})
     public List<AlertResponseDto> getAlerts(
             @RequestParam(value = "status", required = false) final AlertStatus status,
             @RequestParam(value = "courseId", required = false) final String courseId) {
@@ -117,7 +112,7 @@ public class AlertController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/paged")
     @RequirePermission(value = BackofficePermissions.ALERTS_READ,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR})
     public AlertPageDto<AlertResponseDto> getAlertsPage(@Valid @ParameterObject final AlertQueryDto query) {
         final Pageable pageable = PageRequest.of(query.getPage(), query.getSize());
         return alertEvaluatorService.getAlertsPage(query.getStatus(), query.getCourseId(), pageable);
@@ -141,7 +136,7 @@ public class AlertController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/evaluate")
-    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public List<AlertResponseDto> evaluateThresholds() {
         return alertEvaluatorService.evaluateOrganization();
     }
@@ -166,7 +161,7 @@ public class AlertController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/{id}/resolve")
-    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public AlertResponseDto resolveAlert(@PathVariable final UUID id) {
         return alertEvaluatorService.resolveAlert(id);
@@ -200,7 +195,7 @@ public class AlertController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/{id}/notify")
     @RequirePermission(value = BackofficePermissions.ALERTS_WRITE,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR})
     public AlertResponseDto notifyAlert(
             @PathVariable final UUID id,
             @Valid @RequestBody(required = false) final AlertNotificationRequestDto request) {

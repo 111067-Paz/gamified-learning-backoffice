@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
 import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -48,9 +49,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmProviderController {
-
-    /** Legacy role permitted to manage LLM providers. */
-    private static final String ADMIN_ROLE = "ADMIN";
 
     /** OpenAPI description for not found response. */
     private static final String NOT_FOUND_DESC = "Credential not found";
@@ -92,7 +90,7 @@ public class LlmProviderController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/providers")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<PageDto<ProviderSummaryDto>> listProviders(@Valid @ParameterObject PageQueryDto query) {
         PageDto<ProviderSummaryDto> providers = providerService.getProviders(query);
         return ResponseEntity.ok(providers);
@@ -131,7 +129,7 @@ public class LlmProviderController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/provider-credentials")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<PageDto<ProviderCredentialSummaryDto>> listCredentials(
             @Valid @ParameterObject PageQueryDto query) {
         PageDto<ProviderCredentialSummaryDto> credentials = providerService.getCredentials(query);
@@ -174,7 +172,7 @@ public class LlmProviderController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/provider-credentials")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public ResponseEntity<ProviderCredentialSummaryDto> createCredential(
             @Valid @RequestBody CreateProviderCredentialRequestDto request) {
@@ -216,7 +214,7 @@ public class LlmProviderController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/provider-credentials/{credentialId}")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public ResponseEntity<Void> disableCredential(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
@@ -258,7 +256,7 @@ public class LlmProviderController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/provider-credentials/{credentialId}/discover-models")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<List<DiscoveredModelDto>> discoverModels(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         List<DiscoveredModelDto> models = providerService.discoverModels(credentialId);
@@ -300,7 +298,7 @@ public class LlmProviderController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/provider-credentials/{credentialId}/test-model")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<TestModelResponseDto> testModel(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId,
             @Valid @RequestBody TestModelRequestDto request) {
