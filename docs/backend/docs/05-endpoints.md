@@ -557,7 +557,9 @@ los mismos nombres y reglas que `/reports/run`:
 |---|---|---|---|---|
 | GET | `/reports/courses/{courseId}/teacher` | `ADMIN_PROFESSOR_OR_GESTOR` | — | `TeacherPanelResponseDto` |
 | GET | `/reports/courses/{courseId}/kpis` | `ADMIN_OR_PROFESSOR` | — | `CsatKpiDto` |
-| GET | `/reports/platform` | `ADMIN` | — | `List<CsatKpiDto>` |
+| GET | `/reports/platform` | `ADMIN` | — | `List<CsatKpiDto>`: consolidado `ALL` y luego **todos** los cursos, sin paginar |
+| GET | `/reports/platform/kpis` | `ADMIN` | — | `CsatKpiDto`: solo el consolidado (`course_id` `ALL`) |
+| POST | `/reports/platform/courses/query` | `ADMIN` | body `CourseKpiPageRequestDto` | `PageDto<CsatKpiDto>`: una página de cursos, sin el consolidado |
 | GET | `/reports/platform/overview` | `ADMIN` | — | `PlatformOverviewDto` |
 | GET | `/reports/platform/teacher` | `ADMIN` (`backoffice.org-reports.read`) | — | `TeacherPanelResponseDto` |
 | GET | `/reports/courses/{courseId}/kpis/export` | `ADMIN_OR_PROFESSOR` | `format` (`csv` por defecto, `pdf`, `xlsx`) | archivo |
@@ -585,6 +587,34 @@ exige `backoffice.org-reports.read`.
 `passives_pct`, `detractors_pct`, `responses`, `distribution`), `targets` (`satisfied_pct`,
 `detractor_pct`) y `freshness`. `participation` y `nps` son `null` mientras estén ocultos o sin
 datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos agregados.
+
+**KPIs de la plataforma paginados (#440, #443).** `GET /reports/platform` sigue devolviendo la lista
+completa (consolidado y todos los cursos), así que las pantallas que muestran una tabla usan estas dos rutas:
+
+- `GET /reports/platform/kpis` devuelve solo el consolidado, el mismo que la primera entrada de
+  `/reports/platform`. Sirve a la pestaña General, que no necesita la lista de cursos.
+- `POST /reports/platform/courses/query` devuelve una página de los cursos, sin el consolidado. Es `POST`
+  porque la pantalla puede enviar miles de identificadores, que no caben en una query string; solo lee y
+  no guarda nada. Responde `PageDto<CsatKpiDto>` (`content`, `page`, `size`, `total_elements`,
+  `total_pages`). El filtro y el orden se aplican **antes** de cortar la página, así que `total_elements`
+  cuenta todos los cursos que cumplen y no solo los de la página.
+
+`CourseKpiPageRequestDto` (cuerpo en `snake_case`; todos los campos son opcionales):
+
+| Campo | Valores | Efecto |
+|---|---|---|
+| `course_ids` | hasta 5000 ids de curso, cada uno de hasta 64 caracteres y no vacío | Los cursos a listar, en el orden en que se muestran cuando no hay `sort`. Ausente lista todos los cursos de la organización; vacío no lista ninguno. Un id que no es de la organización no aparece |
+| `status` | `AVAILABLE`, `INSUFFICIENT_SAMPLE`, `AVAILABLE_AFTER_COURSE_CLOSE` o `NO_DATA`, en cualquier caso | Solo los cursos con ese estado. Ausente o vacío no filtra |
+| `sort` | `course_id`, `satisfied_pct`, `detractor_pct`, `responses`, `abstentions`, `nps`, `participation` o `status`, con `,asc` o `,desc` | Orden de las filas. Un valor oculto (`null`) queda al final en ambas direcciones y los empates conservan el orden del pedido. Ausente conserva el orden de `course_ids`, o el de `course_id` si falta |
+| `page` | 0 a 1.000.000 (default 0) | Página, base cero |
+| `size` | 1 a 100 (default 20) | Filas por página |
+
+Los nombres y las fechas de los cursos viven en Cursos: la pantalla resuelve su búsqueda por nombre allá y
+envía en `course_ids` los identificadores que coinciden, en el orden que quiere cuando ordena por nombre.
+Un `status`, un `sort`, un `page` o un `size` fuera de rango, o un `course_ids` con un valor vacío o con más
+de 5000 entradas, responde 400. Sin contexto de organización confiable responde 404, y sin rol `ADMIN`, 403.
+Los valores de cada curso siguen las mismas reglas de visibilidad que la vista del curso (PAR-18 y encuesta
+cerrada).
 
 ## Alertas
 
