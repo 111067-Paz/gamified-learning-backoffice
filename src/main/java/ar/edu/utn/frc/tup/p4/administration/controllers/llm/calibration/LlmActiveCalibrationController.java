@@ -5,6 +5,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.calibration.ActiveModelCalibrationDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmActiveCalibrationService;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -33,7 +34,7 @@ public class LlmActiveCalibrationController {
      */
     @GetMapping("/models/active/calibration")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     public ResponseEntity<ActiveModelCalibrationDto> getActiveModelCalibration() {
         return activeCalibrationService.getActiveModelCalibration()
                 .map(ResponseEntity::ok)

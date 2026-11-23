@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -55,7 +56,7 @@ public class GitIntegrationController {
                     + "The optional body accepts only a relative return_path under the strict allowlist; "
                     + "the legacy organization is ignored and the tenant comes only from the Gateway context.")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @PostMapping("/installations")
     @ResponseStatus(HttpStatus.CREATED)
     public StartInstallationResponseDto startInstallation(
@@ -73,7 +74,7 @@ public class GitIntegrationController {
     @Operation(summary = "Read the organization Git integration",
             description = "Role: ADMIN. 404 if the organization never configured it or has no organization context.")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping
     public GitIntegrationResponseDto find() {
         return gitIntegrationService.find(OrganizationContext.requireOrganizationId());
@@ -90,7 +91,7 @@ public class GitIntegrationController {
             description = "Role: ADMIN. Only enabled can change. The same Idempotency-Key with another body "
                     + "inside the same organization is a 409; another organization never shares the key.")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     @PutMapping
     public GitIntegrationResponseDto update(

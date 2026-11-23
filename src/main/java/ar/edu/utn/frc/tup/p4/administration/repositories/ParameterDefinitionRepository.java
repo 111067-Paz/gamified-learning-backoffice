@@ -13,14 +13,6 @@ import java.util.List;
 public interface ParameterDefinitionRepository extends JpaRepository<ParameterDefinition, String> {
 
     /**
-     * Finds definitions filtered by classification (COURSE or SYSTEM).
-     *
-     * @param parameterType classification to filter by
-     * @return list of matching parameter definitions
-     */
-    List<ParameterDefinition> findByParameterType(String parameterType);
-
-    /**
      * Finds definitions by classification, ordered by key.
      *
      * @param parameterType classification to filter by
@@ -36,14 +28,6 @@ public interface ParameterDefinitionRepository extends JpaRepository<ParameterDe
      * @return list of matching parameter definitions ordered by key
      */
     List<ParameterDefinition> findByParameterTypeAndStatusOrderByParamKeyAsc(String parameterType, String status);
-
-    /**
-     * Finds definitions filtered by owning microservice.
-     *
-     * @param ownerMicroservice microservice code (e.g. T03_CHALLENGES)
-     * @return list of matching parameter definitions
-     */
-    List<ParameterDefinition> findByOwnerMicroservice(String ownerMicroservice);
 
     /**
      * Finds definitions filtered by status (ACTIVE or DEPRECATED).

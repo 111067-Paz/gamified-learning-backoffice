@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDetailDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
@@ -48,9 +49,6 @@ public class IngestionMonitorController {
     /** Response code of a caller without backoffice.ingestion.read. */
     private static final String FORBIDDEN = "403";
 
-    /** Legacy role that keeps reading the monitor while AUTHZ_MODE is off. */
-    private static final String ADMIN_ROLE = "ADMIN";
-
     /** Permission note shared by the descriptions of every route. */
     private static final String PERMISSION_NOTE = "Permiso: backoffice.ingestion.read (ADMIN en modo legacy).";
 
@@ -87,7 +85,7 @@ public class IngestionMonitorController {
             @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION)
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping("/overview")
     public IngestionOverviewDto overview(@Valid @ParameterObject IngestionPeriodQueryDto query) {
         return ingestionMonitorQuery.overview(query);
@@ -113,7 +111,7 @@ public class IngestionMonitorController {
             @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION)
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping("/failures")
     public IngestionPageDto<IngestionFailureDto> failures(@Valid @ParameterObject IngestionFailureQueryDto query) {
         return ingestionMonitorQuery.failures(query);
@@ -137,7 +135,7 @@ public class IngestionMonitorController {
             @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION)
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping("/history")
     public IngestionPageDto<IngestedEventDto> history(@Valid @ParameterObject IngestionHistoryQueryDto query) {
         return ingestionMonitorQuery.history(query);
@@ -160,7 +158,7 @@ public class IngestionMonitorController {
             @ApiResponse(responseCode = "404", description = "No existe el evento o es de otra organizacion")
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {LegacyRoles.ADMIN})
     @GetMapping("/history/{id}")
     public IngestedEventDetailDto event(@PathVariable UUID id) {
         return ingestionMonitorQuery.event(id);

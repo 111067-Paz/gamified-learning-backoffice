@@ -74,15 +74,6 @@ public interface StudentActivitySummaryRepository extends JpaRepository<StudentA
     boolean existsByCourseIdAndRiskLevelIn(String courseId, Collection<RiskLevel> riskLevels);
 
     /**
-     * Counts students in a course matching a specific risk level.
-     *
-     * @param courseId course identifier
-     * @param riskLevel academic risk level
-     * @return total count of students with that risk level
-     */
-    long countByCourseIdAndRiskLevel(String courseId, RiskLevel riskLevel);
-
-    /**
      * Counts total student summaries recorded in a given course/cohort.
      *
      * @param courseId course identifier

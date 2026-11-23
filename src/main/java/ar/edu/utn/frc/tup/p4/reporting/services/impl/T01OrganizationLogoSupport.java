@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriBuilder;
@@ -67,10 +68,10 @@ final class T01OrganizationLogoSupport {
     String resolveLogoDataUrl(
             final UUID organizationId, final String slug, final String rawLogoUrl) {
         String candidate = rawLogoUrl;
-        if (isBlank(candidate) && !isBlank(slug)) {
+        if (!StringUtils.hasText(candidate) && StringUtils.hasText(slug)) {
             candidate = fetchPublicLogoUrl(slug, organizationId);
         }
-        if (isBlank(candidate)) {
+        if (!StringUtils.hasText(candidate)) {
             return null;
         }
         final String trimmed = candidate.trim();
@@ -88,7 +89,7 @@ final class T01OrganizationLogoSupport {
                     .uri(PUBLIC_ORGANIZATION_PATH, slug)
                     .retrieve()
                     .body(T01OrganizationDto.class);
-            return dto == null || isBlank(dto.getLogoUrl()) ? null : dto.getLogoUrl().trim();
+            return dto == null || !StringUtils.hasText(dto.getLogoUrl()) ? null : dto.getLogoUrl().trim();
         } catch (RestClientException unavailable) {
             log.warn("T01 public org lookup failed for {} ({}): {}",
                     organizationId, slug, unavailable.getMessage());
@@ -177,10 +178,6 @@ final class T01OrganizationLogoSupport {
             read = body.read(buffer);
         }
         return out.toByteArray();
-    }
-
-    private static boolean isBlank(final String value) {
-        return value == null || value.isBlank();
     }
 
     /** Outcome of a single bounded logo download attempt. */

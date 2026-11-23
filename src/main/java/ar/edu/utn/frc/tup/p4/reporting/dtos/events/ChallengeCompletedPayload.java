@@ -90,15 +90,6 @@ public record ChallengeCompletedPayload(
     }
 
     /**
-     * Resolves attempt identifier from id_attempt.
-     *
-     * @return attempt identifier
-     */
-    public String intentoId() {
-        return idAttempt;
-    }
-
-    /**
      * Resolves challenge identifier from challenge_id.
      *
      * @return challenge identifier

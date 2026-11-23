@@ -71,8 +71,8 @@ class CsatKpiServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new CsatKpiServiceImpl(surveySummaryQuery, globalParameterService, dataFreshnessProvider,
-                new CsatKpiMapper());
+        service = new CsatKpiServiceImpl(surveySummaryQuery, new MinimumSampleProviderImpl(globalParameterService),
+                dataFreshnessProvider, new CsatKpiMapper());
     }
 
     private void givenMinimum(Object value) {

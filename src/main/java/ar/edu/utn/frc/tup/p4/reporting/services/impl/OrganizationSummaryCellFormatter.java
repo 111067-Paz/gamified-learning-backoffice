@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.CourseSummaryItemDto;
+import org.springframework.util.StringUtils;
 
 import java.text.MessageFormat;
 import java.time.LocalDate;
@@ -81,14 +82,14 @@ final class OrganizationSummaryCellFormatter {
     }
 
     private static String subjectText(final CourseSummaryItemDto course) {
-        if (!isBlank(course.getSubjectName())) {
+        if (StringUtils.hasText(course.getSubjectName())) {
             return course.getSubjectName().trim();
         }
         return orDash(course.getName());
     }
 
     private static String cohortText(final CourseSummaryItemDto course) {
-        if (!isBlank(course.getCohortLabel())) {
+        if (StringUtils.hasText(course.getCohortLabel())) {
             return course.getCohortLabel().trim();
         }
         return orDash(course.getCohort());
@@ -96,7 +97,7 @@ final class OrganizationSummaryCellFormatter {
 
     private static String statusLabel(final String status,
                                       final ReportTexts texts) {
-        if (isBlank(status)) {
+        if (!StringUtils.hasText(status)) {
             return EM_DASH;
         }
         final String key = STATUS_KEYS.get(upper(status));
@@ -106,7 +107,7 @@ final class OrganizationSummaryCellFormatter {
     private static String lookupOrTrimmed(final String raw,
                                           final Map<String, String> keyMapping,
                                           final ReportTexts texts) {
-        if (isBlank(raw)) {
+        if (!StringUtils.hasText(raw)) {
             return EM_DASH;
         }
         final String key = keyMapping.get(upper(raw));
@@ -186,7 +187,7 @@ final class OrganizationSummaryCellFormatter {
         }
         final String prefix = texts.get("cell.ai.active_prefix") + " · ";
         final String status = course.getCalibrationStatus();
-        if (isBlank(status)) {
+        if (!StringUtils.hasText(status)) {
             return prefix + texts.get("cell.calibration.uncalibrated");
         }
         final String key = CALIBRATION_KEYS.get(upper(status));
@@ -194,11 +195,7 @@ final class OrganizationSummaryCellFormatter {
     }
 
     private static String orDash(final String value) {
-        return isBlank(value) ? EM_DASH : value.trim();
-    }
-
-    private static boolean isBlank(final String value) {
-        return value == null || value.isBlank();
+        return StringUtils.hasText(value) ? value.trim() : EM_DASH;
     }
 
     private static String upper(final String value) {

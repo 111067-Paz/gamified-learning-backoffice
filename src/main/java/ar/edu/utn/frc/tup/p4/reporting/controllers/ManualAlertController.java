@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
@@ -46,12 +47,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Tag(name = "Manual alerts", description = "Alerts a teacher or ADMIN sends to students of one course (HU23)")
 public class ManualAlertController {
-
-    /** Legacy administrator role used by the authorization advisor. */
-    private static final String ADMIN_ROLE = "ADMIN";
-
-    /** Legacy professor role used by the authorization advisor. */
-    private static final String PROFESSOR_ROLE = "PROFESSOR";
 
     /** HTTP 400 status code string. */
     private static final String STATUS_BAD_REQUEST = "400";
@@ -97,7 +92,7 @@ public class ManualAlertController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
     @RequirePermission(value = BackofficePermissions.ALERTS_WRITE,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR})
     @ResolveAuditActor
     public ResponseEntity<ManualAlertResponseDto> createManualAlert(
             @RequestHeader("Idempotency-Key") final String idempotencyKey,
@@ -128,7 +123,7 @@ public class ManualAlertController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
     @RequirePermission(value = BackofficePermissions.ALERTS_READ,
-            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+            legacyRoles = {LegacyRoles.ADMIN, LegacyRoles.PROFESSOR})
     public List<ManualAlertResponseDto> getManualAlerts(
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return manualAlertService.list(courseId);
@@ -154,7 +149,7 @@ public class ManualAlertController {
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     public void deleteManualAlert(@PathVariable final UUID id) {
         manualAlertService.delete(id);

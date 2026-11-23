@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.ResolveAuditActor;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.LegacyRoles;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -111,7 +112,7 @@ public class SystemSettingController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.SETTINGS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.SETTINGS_WRITE, legacyRoles = {LegacyRoles.ADMIN})
     @ResolveAuditActor
     @PutMapping("/{key}")
     public SystemSettingResponseDto update(

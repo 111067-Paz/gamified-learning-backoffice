@@ -18,13 +18,6 @@ import java.util.UUID;
 public interface AlertThresholdRepository extends JpaRepository<AlertThreshold, UUID> {
 
     /**
-     * Finds all active thresholds configured in the system.
-     *
-     * @return list of enabled thresholds
-     */
-    List<AlertThreshold> findByEnabledTrue();
-
-    /**
      * Finds all active non-deleted thresholds configured in the system.
      *
      * @return list of enabled non-deleted thresholds
@@ -58,15 +51,6 @@ public interface AlertThresholdRepository extends JpaRepository<AlertThreshold, 
               and t.deletedAt is null
             """)
     List<AlertThreshold> findByCourseIdAndDeletedAtIsNull(@Param("courseId") String courseId);
-
-    /**
-     * Finds thresholds matching indicator and course.
-     *
-     * @param indicator indicator type
-     * @param courseId course identifier
-     * @return optional threshold
-     */
-    Optional<AlertThreshold> findByIndicatorAndCourseId(AlertIndicator indicator, String courseId);
 
     /**
      * Finds non-deleted thresholds matching indicator and course.
