@@ -86,7 +86,9 @@ jobs:
       # DISCORD CHANGELOG
       # ============================
       - name: Send Discord changelog (embed)
-        if: success()
+        if: success() && env.DISCORD_WEBHOOK != ''
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: |
           VERSION="${{ steps.get_version.outputs.version }}"
           REPO_LOWER="${{ steps.repo_lower.outputs.repo }}"
@@ -109,5 +111,5 @@ jobs:
                 }
               ]
             }" \
-            "${{ secrets.DISCORD_WEBHOOK }}"
+            "$DISCORD_WEBHOOK"
 
