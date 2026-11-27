@@ -2,6 +2,7 @@
 
 > **Portfolio Edition (Sanitized Team Repository)**  
 > **Role:** Full-Stack Developer & Technical Lead (de facto) — **Luciano Paz**  
+> **Companion Frontend Repository:** 👉 **[`gamified-learning-backoffice-fe`](https://github.com/111067-Paz/gamified-learning-backoffice-fe)** *(Angular 22 · Standalone · Signals · Vertical Slices)*  
 > **Stack:** `Java 21` · `Spring Boot 4.0.0` · `PostgreSQL 16 (Multi-Schema + RLS)` · `Flyway` · `Apache Kafka (Transactional Outbox)` · `Spring Security` · `OpenAPI 3` · `Testcontainers` · `WireMock` · `Docker Distroless` · `JaCoCo ≥ 90%`  
 > **Releases:** `v1.0.0` → `v3.2.0` (Septiembre – Noviembre 2026)
 
@@ -108,8 +109,9 @@ docker compose up -d postgres kafka
 
 ---
 
-## 4. Documentación Técnica Incluida
+## 4. Ecosistema Full-Stack y Documentación Técnica
 
+- **Frontend Angular 22 (módulo Backoffice extraído):** 👉 **[`111067-Paz/gamified-learning-backoffice-fe`](https://github.com/111067-Paz/gamified-learning-backoffice-fe)**
 - **[`MY_CONTRIBUTIONS.md`](./MY_CONTRIBUTIONS.md):** Informe detallado y trazable de mi labor como Desarrollador Full-Stack y Referente Técnico a lo largo de las 5 etapas del proyecto.
 - **[`DEVELOPMENT.md`](./DEVELOPMENT.md):** Guía técnica de ejecución, perfiles, variables de entorno y arquitectura operativa.
 - **[`COMMANDS.md`](./COMMANDS.md):** Comandos de verificación, pruebas y reportes de calidad.

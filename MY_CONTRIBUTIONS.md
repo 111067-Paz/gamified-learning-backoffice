@@ -1,7 +1,7 @@
 # Informe Detallado de Contribuciones — Luciano Paz
 
 > **Autor:** Luciano Paz (`111067-Paz`)  
-> **Rol desempeñado:** Desarrollador Full-Stack (Java 21 / Spring Boot 4 + Angular 21), Referente Técnico de facto, Release Manager y Principal Revisor de Código  
+> **Rol desempeñado:** Desarrollador Full-Stack (Java 21 / Spring Boot 4 + Angular 22), Referente Técnico de facto, Release Manager y Principal Revisor de Código  
 > **Contexto:** Proyecto Integrador de plataforma distribuida de aprendizaje gamificado (12 equipos de microservicios; equipo de 9 personas a cargo del microservicio **Backoffice**).  
 > **Período:** 19/09/2026 → 23/11/2026 · **Releases alcanzadas:** `v1.0.0` → `v3.2.0`
 
@@ -9,11 +9,11 @@
 
 ## 1. Resumen Ejecutivo
 
-En este repositorio público se presenta el **microservicio Backend (`Backoffice`)** con su historial completo preservado y los demás integrantes anonimizados (`Team Member 01..N`) por privacidad. Adicionalmente, durante el proyecto trabajé en paralelo sobre el **monorepo Frontend Angular 21** compartido por los 12 equipos (132 contribuidores), desarrollando el módulo administrativo completo.
+En este repositorio público se presenta el **microservicio Backend (`Backoffice`)** con su historial completo preservado y los demás integrantes anonimizados (`Team Member 01..N`) por privacidad. Adicionalmente, durante el proyecto trabajé en paralelo sobre el **monorepo Frontend Angular 22** compartido por los 12 equipos (132 contribuidores), desarrollando el módulo administrativo completo.
 
 Mi labor abarcó cinco frentes en simultáneo:
 1. **Arquitectura y cimientos:** Bootstrap del microservicio, contratos compartidos entre módulos, integración con API Gateway y observabilidad, y liderazgo de decisiones arquitectónicas clave (como evitar la duplicación del dominio LLM actuando como fachada M2M sobre el servicio LLM y rediseñar la auditoría sobre una tabla única *append-only*).
-2. **Desarrollo Full-Stack End-to-End:** Implementación completa desde migraciones SQL en PostgreSQL, servicios/eventos Kafka y seguridad RLS hasta pantallas accesibles WCAG AA en Angular 21 con suites de testing unitario y de integración.
+2. **Desarrollo Full-Stack End-to-End:** Implementación completa desde migraciones SQL en PostgreSQL, servicios/eventos Kafka y seguridad RLS hasta pantallas accesibles WCAG AA en Angular 22 con suites de testing unitario y de integración.
 3. **Integración inter-equipos:** Diseño y cierre de contratos HTTP/Kafka con los microservicios de Usuarios/Gateway, Cursos, Desafíos, Motor LLM, Banco, Roadmap y Notificaciones, incluyendo la migración del contrato de eventos a `snake_case` y el catálogo dinámico de parámetros declarados por microservicios.
 4. **Auditoría, calidad y estabilización:** Conducción de una auditoría funcional exhaustiva del backend en **5 fases** (82 hallazgos, **17 defectos críticos resueltos** en multi-tenancy, RLS, SQL y Kafka), mantenimiento del gate de Checkstyle/PMD/JaCoCo ≥ 90 % y revisión de más de **370 Pull Requests** de compañeros.
 5. **Gestión de releases:** Preparación, estabilización y publicación de **4 de las 6 releases** del microservicio (`v2.0.0`, `v2.1.0`, `v3.0.0`, `v3.1.0`), más el último feature y aprobación de la release final (`v3.2.0`).
@@ -39,7 +39,9 @@ Mi labor abarcó cinco frentes en simultáneo:
 > git log --author="Luciano Paz" --no-merges --stat
 > ```
 
-### 2.2. Contribución complementaria en el Frontend (Monorepo Angular 21 — 12 equipos / 132 devs)
+### 2.2. Contribución complementaria en el Frontend (Monorepo Angular 22 — 12 equipos / 132 devs)
+
+> 👉 **Módulo Frontend Backoffice publicado en:** [`111067-Paz/gamified-learning-backoffice-fe`](https://github.com/111067-Paz/gamified-learning-backoffice-fe)
 
 - **#1 contribuidor del monorepo completo** entre 132 desarrolladores (458 commits no-merge, **89 Pull Requests mergeadas**, **189 PRs de compañeros revisadas**).
 - **47.667 líneas vivas** solo en el módulo administrativo (`features/admin/`: 20.177 producción + 27.490 specs unitarios, **20,5 %** del módulo), más aportes en dashboards compartidos, layout, i18n y preferencias globales de la plataforma.
@@ -109,9 +111,9 @@ flowchart LR
 
 ---
 
-## 5. Resumen de Trabajo Complementario en Frontend (Angular 21)
+## 5. Resumen de Trabajo Complementario en Frontend (Angular 22)
 
-Aunque este repositorio contiene únicamente el microservicio Backend, los principales módulos que construí en paralelo en el Frontend Angular 21 incluyen:
+Aunque este repositorio contiene únicamente el microservicio Backend, los principales módulos que construí en paralelo en el Frontend Angular 22 incluyen:
 - **Resiliencia HTTP y wire:** Interceptor de errores (`ErrorApi`/`ProblemDetail`), proxy local contra Gateway/Tailscale y blindaje contractual `snake_case`.
 - **Gestión de Parámetros:** Editor visual tipado sin JSON crudo, drawer del UI-KIT, **`CourseParametersEditorComponent`** embebible (modo visual + JSON) y flujo de creación dinámica desde catálogo declarado.
 - **Panel Docente (`16-teacher-panel`):** Semáforo de riesgo accesible WCAG AA, buscador por curso/legajo/nombre, ordenamiento por columnas y ficha detallada del estudiante.
